@@ -5,7 +5,7 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
-## Unreleased
+## 1.3.1 — 2026-11-28
 
 ### Guest root filesystems — download any distribution
 
