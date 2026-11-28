@@ -158,5 +158,57 @@ check "the proxy received a flags directory" test -s "$IOSKIT_IMAGES_DIR/proxyim
 check "the flags directory is not left next to the image" equals \
     "$(ls -A "$IOSKIT_IMAGES_DIR" | tr '\n' ' ')" "demo keep.me proxyimg "
 
+# --- 6. archives fakefsify cannot read are converted -------------------------
+# fakefsify reads a gzip'd tar only (archive_read_support_filter_gzip); the
+# Linux Containers images, Void and Gentoo publish .tar.xz. Every import path
+# therefore converts first.
+rootdir="$T/root-src"; mkdir -p "$rootdir/etc/ssl/certs"
+: > "$rootdir/etc/os-release"
+printf 'x' > "$rootdir/etc/ssl/certs/NetLock_Arany_=Class_Gold=_Főtanúsítvány.pem"
+tar -cf "$T/plain.tar" -C "$rootdir" .
+tar -czf "$T/plain.tar.gz" -C "$rootdir" .
+mkdir -p "$T/ascii-src/bin"; : > "$T/ascii-src/bin/sh"
+tar -czf "$T/ascii.tar.gz" -C "$T/ascii-src" .
+
+check "a gzip archive passes through unchanged" equals \
+    "$(systui_ioskit_importable_archive "$T/plain.tar.gz")" "$T/plain.tar.gz"
+is_nonascii() { systui_ioskit_archive_has_nonascii "$1"; }
+is_ascii() { ! systui_ioskit_archive_has_nonascii "$1"; }
+check "a UTF-8 file name is detected" is_nonascii "$T/plain.tar.gz"
+check "an ASCII-only archive is not flagged" is_ascii "$T/ascii.tar.gz"
+
+if command -v xz >/dev/null 2>&1; then
+    xz -c "$T/plain.tar" > "$T/root.tar.xz"
+    conv=$(systui_ioskit_importable_archive "$T/root.tar.xz" 2>/dev/null)
+    check "a .tar.xz is converted to a gzip archive" equals "$conv" "$T/root.tar.gz"
+    check "the conversion keeps every entry" equals \
+        "$(tar -tzf "$conv" | LC_ALL=C sort | tr '\n' ' ')" \
+        "$(tar -tf "$T/plain.tar" | LC_ALL=C sort | tr '\n' ' ')"
+else
+    printf 'skip - xz unavailable for the conversion check\n'
+fi
+
+# PAX headers marked UTF-8 make libarchive abort with "Pathname can't be
+# converted from UTF-8 to current locale"; re-packing drops the flag and keeps
+# the names.
+pax_archive="$T/pax.tar.gz"
+( cd "$rootdir" && tar --format=pax -czf "$pax_archive" . 2>/dev/null ) || cp "$T/plain.tar.gz" "$pax_archive"
+repacked=$(systui_ioskit_repack_pax_free "$pax_archive" 2>/dev/null)
+check "a PAX archive is re-packed" test -s "$repacked"
+check "the re-pack keeps every entry" equals \
+    "$(tar -tzf "$repacked" | LC_ALL=C sort | tr '\n' ' ')" \
+    "$(tar -tzf "$pax_archive" | LC_ALL=C sort | tr '\n' ' ')"
+check "the re-pack leaves no staging directory" equals \
+    "$(ls -d "$T"/.repack.* 2>/dev/null | wc -l | tr -d ' ')" "0"
+
+# The import hands the converted archive to fakefsify, never the .xz.
+if command -v xz >/dev/null 2>&1; then
+    : > "$T/seen-arg"
+    fakefsify 'printf "%s" "$1" > "$SEEN"'
+    SEEN="$T/seen-arg" systui_ioskit_import_tarball "$T/root.tar.xz" convimg >/dev/null 2>&1
+    check "the import passes a .tar.gz to fakefsify" \
+        contains "$(cat "$T/seen-arg")" ".tar.gz"
+fi
+
 printf '%s checks, %s failures\n' "$checks" "$failures"
 [ "$failures" -eq 0 ]

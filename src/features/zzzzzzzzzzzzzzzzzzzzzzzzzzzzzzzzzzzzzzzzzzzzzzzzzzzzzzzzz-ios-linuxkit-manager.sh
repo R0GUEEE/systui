@@ -1655,14 +1655,114 @@ EOF
     fi
 }
 
+# fakefsify reads a gzip'd tar only (archive_read_support_filter_gzip +
+# archive_read_support_format_tar), which is not what every publisher ships:
+# the Linux Containers images are .tar.xz, Gentoo stage3 is .tar.xz, Void is
+# .tar.xz. Converting once, beside the download, keeps one import path instead
+# of a rule per distribution.
+systui_ioskit_importable_archive() { # <path> -> a .tar.gz fakefsify can read
+    local src=$1 base out
+    case "$src" in
+        *.tar.gz|*.tgz) printf '%s\n' "$src"; return 0 ;;
+    esac
+    base=${src%.tar.xz}
+    base=${base%.tar.zst}
+    base=${base%.tar.bz2}
+    base=${base%.tar}
+    out="$base.tar.gz"
+    # A conversion from an earlier run is reused instead of repeating it.
+    if [ -s "$out" ] && [ "$out" -nt "$src" ]; then
+        printf '%s\n' "$out"
+        return 0
+    fi
+    case "$src" in
+        *.tar.xz|*.txz)   systui_ioskit_have xz || return 2 ;;
+        *.tar.zst|*.tzst) systui_ioskit_have zstd || return 2 ;;
+        *.tar.bz2|*.tbz2) systui_ioskit_have bzip2 || return 2 ;;
+        *.tar) ;;
+        *) return 2 ;;
+    esac
+    printf '%s\n' "Converting $src to $out (fakefsify reads .tar.gz)" >&2
+    case "$src" in
+        *.tar.xz|*.txz)   xz -dc -- "$src" | gzip -1 > "$out" ;;
+        *.tar.zst|*.tzst) zstd -dc -- "$src" | gzip -1 > "$out" ;;
+        *.tar.bz2|*.tbz2) bzip2 -dc -- "$src" | gzip -1 > "$out" ;;
+        *.tar)            gzip -1 -c -- "$src" > "$out" ;;
+    esac
+    if [ ! -s "$out" ] || ! tar -tzf "$out" >/dev/null 2>&1; then
+        rm -f -- "$out"
+        return 1
+    fi
+    printf '%s\n' "$out"
+}
+
+# libarchive (and therefore fakefsify) aborts with "Pathname can't be
+# converted from UTF-8 to current locale" when a PAX header marks a name as
+# UTF-8 and the process locale cannot represent it. Debian and Ubuntu ship two
+# Hungarian CA certificates with "ő" in the name, so their rootfs tarballs stop
+# there. Re-packing to GNU/ustar keeps the name bytes and drops the UTF-8 flag,
+# which libarchive then passes through untouched; nothing is renamed or lost.
+systui_ioskit_archive_has_nonascii() { # <tarball> -> 0 when a name is not ASCII
+    tar -tzf "$1" 2>/dev/null | LC_ALL=C awk '/[^ -~]/ { found = 1; exit } END { exit found ? 0 : 1 }'
+}
+
+systui_ioskit_repack_pax_free() { # <tarball.tar.gz> -> path of the repacked archive
+    local src=$1 dir out ver
+    out="${src%.tar.gz}.gnu.tar.gz"
+    if [ -s "$out" ] && [ "$out" -nt "$src" ]; then
+        printf '%s\n' "$out"
+        return 0
+    fi
+    dir=$(mktemp -d "${src%/*}/.repack.XXXXXX" 2>/dev/null) || return 1
+    # run_cmd's own output goes to stderr: this function's stdout is the path.
+    if ! run_cmd "Extract $src for re-packing" tar -xzf "$src" -C "$dir" >&2; then
+        rm -rf -- "$dir"
+        return 1
+    fi
+    ver=$(tar --version 2>/dev/null | head -n1)
+    case "$ver" in
+        *"GNU tar"*)
+            run_cmd "Re-pack without UTF-8 headers" tar --format=gnu -czf "$out" -C "$dir" . >&2 || { rm -rf -- "$dir"; return 1; } ;;
+        *)
+            # busybox tar never writes PAX headers, which is exactly the point.
+            run_cmd "Re-pack without UTF-8 headers" tar -czf "$out" -C "$dir" . >&2 || { rm -rf -- "$dir"; return 1; } ;;
+    esac
+    rm -rf -- "$dir"
+    [ -s "$out" ] || return 1
+    if ! tar -tzf "$out" >/dev/null 2>&1; then
+        rm -f -- "$out"
+        return 1
+    fi
+    printf '%s\n' "$out"
+}
+
 # Import one already-downloaded tarball into the images directory.
 systui_ioskit_import_tarball() { # <tarball> <image-name>
-    local tarball="$1" name="$2" dest fakefsify stage backup proxy=0
+    local tarball="$1" name="$2" dest fakefsify stage backup proxy=0 importable rc
     if ! systui_ioskit_image_name_ok "$name"; then
         tui_msg "Import" "Invalid image name: $name"
         return 1
     fi
     [ -r "$tarball" ] || { tui_msg "Import" "Cannot read:\n$tarball"; return 1; }
+    importable=$(systui_ioskit_importable_archive "$tarball")
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        if [ "$rc" -eq 2 ]; then
+            tui_msg "Import" "fakefsify reads gzip'd tar archives only, and this is not one:\n$tarball\n\nInstall the matching decompressor (xz, zstd, bzip2) and import again, or convert it yourself:\n  xz -dc file.tar.xz | gzip -1 > file.tar.gz"
+        else
+            tui_msg "Import" "Could not convert this archive to a gzip'd tar:\n$tarball\n\nCheck free space and the archive itself."
+        fi
+        return 1
+    fi
+    tarball=$importable
+    if systui_ioskit_archive_has_nonascii "$tarball"; then
+        tui_yesno "Import" "This archive stores some file names as UTF-8 (Debian and Ubuntu both ship a Hungarian CA certificate with \"ő\" in its name).\n\nfakefsify's libarchive aborts on that instead of importing.\n\nRe-pack the archive without UTF-8 headers first? Names and bytes are preserved; it needs free space equal to the unpacked rootfs and a few minutes." || return 0
+        if ! importable=$(systui_ioskit_repack_pax_free "$tarball"); then
+            tui_msg "Import" "Could not re-pack the archive. Extract and re-pack it yourself, then import the result:\n  tar -xzf <archive> -C <dir> && tar -czf new.tar.gz -C <dir> ."
+            return 1
+        fi
+        tarball=$importable
+    fi
     if ! fakefsify=$(systui_ioskit_fakefsify_bin); then
         tui_msg "Import" "fakefsify is not built.\n\nIt is produced by the build in tools/fakefsify. Run Build first, then import."
         return 1

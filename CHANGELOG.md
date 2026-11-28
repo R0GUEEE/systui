@@ -30,6 +30,17 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 - **Index parsing matches both `HREF` and `href`** and strips `./`,
   `../` and query strings; the previous pattern only matched lowercase `href`,
   which no Linux mirror uses.
+- **Archives are converted before import.** `fakefsify` reads a gzip'd tar only
+  (`archive_read_support_filter_gzip`), so a `.tar.xz`, `.tar.zst`, `.tar.bz2`
+  or plain `.tar` is converted once beside the download and reused — every
+  catalogue entry would otherwise fail with "Unrecognized archive format".
+- **PAX archives are re-packed losslessly.** libarchive aborts with "Pathname
+  can't be converted from UTF-8 to current locale" on names marked UTF-8, which
+  Debian and Ubuntu both ship (`NetLock_Arany_=Class_Gold=_Főtanúsítvány`), so
+  the import stopped at 1.7 MB of a 469 MB image. The archive is extracted and
+  re-packed to GNU/ustar — same names, same bytes, no UTF-8 flag — verified by
+  entry count. Importing Debian bookworm and Alpine 3.24.4 now completes and a
+  `fakefsify` → `unfakefsify` round-trip returns the same 15 068 entries.
 
 ### Menus
 

@@ -637,9 +637,14 @@ The package catalogue now includes:
     local tarball, or any URL. Every entry ends in the same path: download,
     SHA-256 check against the published checksum, ELF-header architecture probe
     (busybox, `usr/bin/env` or `/bin/sh`, so a Debian image without busybox is
-    still read correctly), then an atomic import. Nothing is downloaded from a
-    URL the index did not actually list, and a pinned archive the mirror no
-    longer serves resolves to the newest release instead of dead-ending.
+    still read correctly), then an atomic import. Because `fakefsify` reads a
+    gzip'd tar only, an `.xz`/`.zst`/`.bz2`/plain-tar archive is converted once
+    beside the download; and an archive whose PAX headers mark names as UTF-8
+    (Debian and Ubuntu ship a Hungarian CA certificate that libarchive refuses
+    to convert) is re-packed losslessly to GNU/ustar first. Nothing is
+    downloaded from a URL the index did not actually list, and a pinned archive
+    the mirror no longer serves resolves to the newest release instead of
+    dead-ending.
   - **Host integration** — `ISH_BIND_MOUNTS` with per-entry validation (both
     paths absolute, host path must exist, `:ro`/`:rw` shown), and explainer
     pages for the native-offload contracts and the opt-in route-netlink switch
