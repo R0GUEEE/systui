@@ -170,11 +170,35 @@ ios_aot_adopt_artifact() { # <wanted-dir> <built-dir>
     [ -x "$want/ish" ] || { chmod 0755 "$want/ish" 2>/dev/null || true; }
     [ -x "$want/ish" ]
 }
+# A training guest is an imported fakefs image, not a bare tarball: the
+# pipeline boots it with `ish -f`, so data/ and meta.db must exist. Downloading
+# any distribution and importing it is the same flow the guest manager owns, so
+# this screen opens it instead of describing the procedure again.
 ios_aot_rootfs() {
-    ios_aot_defaults; ios_aot_source || return 1
-    tui_yesno 'Linux AOT guest' 'Open the guest manager to import or select a fakefs? Afterwards use Configure paths to set the training fakefs path.' || return 0
-    systui_ioskit_guestfs_menu || return 1
+    local name root
+    ios_aot_defaults
+    tui_msg 'Training rootfs' 'The training guest is a fakefs image (data/ + meta.db) imported from a rootfs tarball.\n\nThe next screen lists imported images and can download any distribution. Pick the image to train on afterwards.'
+    systui_ioskit_images_menu || true
+    if [ "$(systui_ioskit_image_count 2>/dev/null || printf 0)" = 0 ]; then
+        ios_aot_error 'No guest image exists yet, so the training rootfs was left unchanged.'
+        return 1
+    fi
+    name=$(systui_ioskit_choose_image) || {
+        ios_aot_error 'No image was chosen; the training rootfs was left unchanged.'
+        return 1
+    }
+    [ -n "$name" ] || return 1
+    root="$IOSKIT_IMAGES_DIR/$name"
+    if [ ! -d "$root/data" ] || [ ! -f "$root/meta.db" ]; then
+        ios_aot_error "$root is not a bootable fakefs (data/ and meta.db are required)."
+        return 1
+    fi
+    ios_aot_save_paths "$IOSKIT_AOT_DIR" "$root" "$IOSKIT_AOT_RECORDINGS_DIR" \
+        "$IOSKIT_AOT_OUTPUT_DIR" "$IOSKIT_AOT_GADGET_DIR" "$IOSKIT_AOT_RECORDER_DIR" \
+        "$IOSKIT_AOT_EVIDENCE_DIR" || return 1
+    tui_msg 'Training rootfs' "Training guest set to:\n$root"
 }
+
 ios_aot_prepare_guest() {
     ios_aot_ready || return 1
     ios_aot_path "$IOSKIT_AOT_GADGET_DIR" || return 1
@@ -340,10 +364,15 @@ ios_aot_rollback() {
 }
 ios_aot_guided_setup() {
     ios_aot_host || return 1
-    tui_msg 'Guided AOT setup' 'This guided workflow builds and validates an experimental AOT executable for AArch64 Linux. It is not iOS-app JIT. It may install host/guest packages, run guest training workloads, and create new build, recording, and evidence directories. Existing data is never overwritten.'
+    ios_aot_defaults
+    tui_msg 'Guided AOT setup' "This guided workflow builds and validates an experimental AOT executable for AArch64 Linux. It is not iOS-app JIT. It may install host/guest packages, run guest training workloads, and create new build, recording, and evidence directories. Existing data is never overwritten.
+
+Workspace: $IOSKIT_AOT_DIR
+Every other path is derived from it, so no seven-answer prompt is needed."
     tui_yesno 'Guided AOT setup' 'Start at source and dependency setup? You can cancel between every stage.' || return 0
     ios_aot_setup || { ios_aot_error 'Source/dependency setup did not complete. Fix the reported issue, then resume from the matching individual step.'; return 1; }
-    ios_aot_configure || return 1
+    # Only ask for paths when the derivation produced nothing usable.
+    [ -n "$IOSKIT_AOT_DIR" ] || ios_aot_configure || return 1
     ios_aot_build gadget || { ios_aot_error 'Gadget build did not complete; remaining steps were skipped.'; return 1; }
     ios_aot_build recorder || { ios_aot_error 'Recorder build did not complete; remaining steps were skipped.'; return 1; }
     ios_aot_rootfs || return 1
@@ -359,31 +388,30 @@ ios_aot_guided_setup() {
     tui_msg 'Guided AOT setup' 'The upstream linked-AOT validation target returned success. This validates the Linux-host artifact only; it does not enable JIT in the iOS app.'
 }
 
-# The Rootfs > Ahead-of-time JIT entry point: a compact index, with the
-# workflow, the build targets and the toolchain gates one level down.
+# The Rootfs > AOT JIT entry point. Guided first: the pipeline only succeeds
+# when its stages run in order, so the wizard is the default and the individual
+# stages are for resuming after one of them failed.
 menu_ios_linuxkit_aot() {
     local c
     systui_ioskit_load || return 1
     ios_aot_defaults
     while :; do
-        tui_capture_menu c tui_menu_no_tags 'AArch64 Linux AOT' \
+        tui_capture_menu c tui_menu_no_tags 'AOT JIT' \
 "Workspace: $IOSKIT_AOT_DIR
 iOS-app JIT is not provided; this builds and validates a Linux host artifact." \
-          status   'Status — host, source, artifacts and evidence' \
-          workflow 'Guided workflow — setup through linked validation' \
-          stages   'Run one stage — setup, paths, builds, guest, record, link, validate' \
-          toolchain 'Toolchain — Bun workspace, recorder build and gate checks' \
-          rollback 'Run a gadget shell (no persistent changes)' \
-          about    'How the AOT pipeline works' \
-          back     'Back' || return $?
+          guided    'Guided AOT — setup, build, guest, record, link, validate' \
+          status    'Status — host, artifacts and evidence' \
+          stages    'Run one stage — resume after a failure' \
+          toolchain 'Toolchain — workspace paths, Bun, recorder, gates' \
+          about     'How the pipeline works and what it does not do' \
+          back      'Back' || return $?
         case "$c" in
-          status)   ios_aot_status ;;
-          workflow) ios_aot_guided_setup ;;
-          stages)   ios_aot_stages_menu ;;
+          guided)    ios_aot_guided_setup ;;
+          status)    ios_aot_status ;;
+          stages)    ios_aot_stages_menu ;;
           toolchain) systui_ioskit_aot_menu ;;
-          rollback) ios_aot_rollback ;;
-          about)    systui_ioskit_show_text 'AArch64 Linux AOT' systui_ioskit_aot_text ;;
-          back|'')  return 0 ;;
+          about)     systui_ioskit_show_text 'AOT JIT' systui_ioskit_aot_text ;;
+          back|'')   return 0 ;;
         esac
     done
 }
@@ -403,6 +431,7 @@ ios_aot_stages_menu() {
           record   'Record images' \
           link     'Link the AOT executable' \
           validate 'Validate the linked target' \
+          rollback 'Run a gadget shell — no persistent changes' \
           back     'Back' || return $?
         case "$c" in
           setup)    ios_aot_setup ;;
@@ -413,6 +442,7 @@ ios_aot_stages_menu() {
           record)   ios_aot_record ;;
           link)     ios_aot_link ;;
           validate) ios_aot_validate ;;
+          rollback) ios_aot_rollback ;;
           back|'')  return 0 ;;
         esac
     done

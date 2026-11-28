@@ -858,9 +858,8 @@ systui_ioskit_rootfs_pin_state() {
     dir=${url%/*}
     base=${url##*/}
     base=${base%.tar.gz}
-    newest=$(curl -fsSL --connect-timeout "$SYSTUI_IOSKIT_CONNECT_TIMEOUT" "$dir/" 2>/dev/null |
-        grep -oE 'alpine-minirootfs-[0-9][0-9A-Za-z._-]*-aarch64\.tar\.gz' |
-        LC_ALL=C sort -Vu | tail -n1) || newest=""
+    newest=$(systui_ioskit_index_newest "$dir/" \
+        '^alpine-minirootfs-[0-9][0-9A-Za-z._-]*-aarch64[.]tar[.]gz$') || newest=""
     [ -n "$newest" ] || { printf 'unknown\n'; return 0; }
     if [ "${newest%.tar.gz}" = "$base" ]; then
         printf 'latest\n'
@@ -1043,36 +1042,462 @@ systui_ioskit_download_verified() { # <url> <expected-sha256|-> <dest>
     return 0
 }
 
+# Read the header of the binary that is actually packed. A filename or a
+# manifest can lie; the ELF header cannot. Not every distribution puts
+# bin/busybox in its rootfs, so the probe walks a short list of always-present
+# binaries and reports "unknown" only when none of them could be read -- never
+# "wrong".
+_systui_ioskit_untar_member() { # <tarball> <member> <dir>
+    case "$1" in
+        *.tar.xz|*.txz)   tar -xJf "$1" -C "$3" "$2" 2>/dev/null ;;
+        *.tar.bz2|*.tbz2) tar -xjf "$1" -C "$3" "$2" 2>/dev/null ;;
+        *.tar.zst|*.tzst) tar --zstd -xf "$1" -C "$3" "$2" 2>/dev/null ;;
+        *)                tar -xzf "$1" -C "$3" "$2" 2>/dev/null ;;
+    esac
+}
 
-# its architecture. Reading the header of the binary that is actually packed is
-# the only check a filename or a manifest cannot fool. "unknown" means this host
-# lacks the tools to decide -- not that the archive is wrong.
-# Mirror the app's own downloader: unpack just bin/busybox and ask file(1) for
-# its architecture. Reading the header of the binary that is actually packed is
-# the only check a filename or a manifest cannot fool. "unknown" means this host
-# lacks the tools to decide -- not that the archive is wrong.
 systui_ioskit_archive_arch() { # <tarball> -> aarch64|x86_64|unknown
-    local tmp desc rc=0
+    local tmp member path desc
     if ! systui_ioskit_have tar || ! systui_ioskit_have file; then
         printf '%s\n' unknown
         return 0
     fi
     tmp=$(mktemp -d 2>/dev/null) || { printf '%s\n' unknown; return 0; }
-    tar -xzf "$1" -C "$tmp" ./bin/busybox 2>/dev/null || \
-        tar -xzf "$1" -C "$tmp" bin/busybox 2>/dev/null || rc=1
-    if [ "$rc" -ne 0 ] || [ ! -e "$tmp/bin/busybox" ]; then
-        rm -rf -- "$tmp"
-        printf '%s\n' unknown
-        return 0
-    fi
-    desc=$(file "$tmp/bin/busybox" 2>/dev/null) || desc=''
+    for member in ./bin/busybox bin/busybox ./usr/bin/env usr/bin/env \
+                  ./bin/dash bin/dash ./bin/sh bin/sh; do
+        _systui_ioskit_untar_member "$1" "$member" "$tmp" || continue
+        path="$tmp/${member#./}"
+        [ -f "$path" ] || continue
+        desc=$(file "$path" 2>/dev/null) || desc=''
+        case "$desc" in
+            *"ARM aarch64"*) rm -rf -- "$tmp"; printf '%s\n' aarch64; return 0 ;;
+            *x86-64*)        rm -rf -- "$tmp"; printf '%s\n' x86_64; return 0 ;;
+        esac
+    done
     rm -rf -- "$tmp"
-    case "$desc" in
-        *"ARM aarch64"*) printf '%s\n' aarch64 ;;
-        *x86-64*)        printf '%s\n' x86_64 ;;
-        *)               printf '%s\n' unknown ;;
-    esac
+    printf '%s\n' unknown
     return 0
+}
+
+###############################################################################
+# GUEST ROOTFS SOURCES
+#
+# ios-linuxkit boots a root filesystem tarball, so supporting a distribution
+# means naming a URL that returns one. Two families are used here:
+#
+#   * official archives — Alpine minirootfs, Arch Linux ARM, Void ROOTFS,
+#     Gentoo stage3, openSUSE appliances;
+#   * the Linux Containers image catalogue (images.linuxcontainers.org), which
+#     publishes <distro>/<release>/<arch>/<variant>/<date>/rootfs.tar.xz next to
+#     a SHA256SUMS file for Debian, Ubuntu, Fedora, Rocky, Alma, Kali, Arch ...
+#
+# Every row is resolved against the live index; nothing is guessed from a
+# filename. When an index cannot be read the operator is told so and offered
+# the manual URL import, instead of a download that fails later.
+###############################################################################
+
+SYSTUI_IOSKIT_LXC_IMAGES="${SYSTUI_IOSKIT_LXC_IMAGES:-https://images.linuxcontainers.org/images}"
+SYSTUI_IOSKIT_INDEX_MAX_SECONDS="${SYSTUI_IOSKIT_INDEX_MAX_SECONDS:-60}"
+
+# Fetch an index page or checksum sidecar, bounded like the downloader.
+systui_ioskit_http_text() { # <url>
+    if systui_ioskit_have curl; then
+        curl -fsSL --connect-timeout "$SYSTUI_IOSKIT_CONNECT_TIMEOUT" \
+            --max-time "$SYSTUI_IOSKIT_INDEX_MAX_SECONDS" "$1"
+    elif systui_ioskit_have wget; then
+        wget -q -T "$SYSTUI_IOSKIT_INDEX_MAX_SECONDS" -O - "$1"
+    else
+        return 127
+    fi
+}
+
+# Does the server actually serve this URL? A pin that 404s is the difference
+# between "download it" and "this release was removed from the mirror".
+systui_ioskit_url_ok() { # <url>
+    local code
+    if systui_ioskit_have curl; then
+        code=$(curl -sS -o /dev/null -w '%{http_code}' -IL \
+            --connect-timeout "$SYSTUI_IOSKIT_CONNECT_TIMEOUT" \
+            --max-time "$SYSTUI_IOSKIT_INDEX_MAX_SECONDS" "$1" 2>/dev/null) || return 1
+        case "$code" in
+            2??|3??) return 0 ;;
+            *) return 1 ;;
+        esac
+    elif systui_ioskit_have wget; then
+        wget -q --spider -T "$SYSTUI_IOSKIT_INDEX_MAX_SECONDS" "$1" >/dev/null 2>&1
+    else
+        return 127
+    fi
+}
+
+# Names in an HTML index that match an extended regular expression. awk does
+# the matching: busybox grep has hung on this host before, and the index pages
+# are one link per line once split on '<'.
+systui_ioskit_index_names() { # <url> <ere>
+    # Index pages disagree on case: Apache and the Alpine CDN write HREF=,
+    # nginx and the Linux Containers tree use href=. Match case-insensitively
+    # and slice the original line, so the name keeps its real spelling.
+    systui_ioskit_http_text "$1" 2>/dev/null | tr '<' '\n' | awk -v re="$2" '
+        {
+            low = tolower($0)
+            if (match(low, /href="[^"]*"/)) {
+                h = substr($0, RSTART + 6, RLENGTH - 7)
+                sub(/\?.*/, "", h)
+                sub(/\/$/, "", h)
+                # Some servers write href="./name"; "../" links stay dropped.
+                if (h ~ /^\.\.\//) h = ""
+                else sub(/^\.\//, "", h)
+                if (h != "" && h !~ /^\// && h !~ /^\./ && h ~ re) print h
+            }
+        }'
+}
+
+# Newest matching name (version-aware when sort -V exists).
+systui_ioskit_index_newest() { # <url> <ere>
+    local names
+    names=$(systui_ioskit_index_names "$1" "$2") || return 1
+    [ -n "$names" ] || return 1
+    if printf '1\n2\n' | sort -V >/dev/null 2>&1; then
+        printf '%s\n' "$names" | LC_ALL=C sort -Vu | tail -n1
+    else
+        printf '%s\n' "$names" | LC_ALL=C sort -u | tail -n1
+    fi
+}
+
+# Catalogue rows: id;label;kind;base;regex
+#   alpine  - the official Alpine mirror, release chosen at download time
+#   lxc     - Linux Containers images; base is the distro directory
+#   index   - an official directory of rootfs archives, newest is picked
+#   direct  - one stable URL that always points at the newest archive
+systui_ioskit_distro_rows() {
+    cat <<'ROWS'
+alpine;Alpine Linux — official minirootfs (pinned default);alpine;;
+ubuntu;Ubuntu — Linux Containers image;lxc;ubuntu;
+debian;Debian — Linux Containers image;lxc;debian;
+fedora;Fedora — Linux Containers image;lxc;fedora;
+rocky;Rocky Linux — Linux Containers image;lxc;rockylinux;
+arch;Arch Linux — Linux Containers image;lxc;archlinux;
+archarm;Arch Linux ARM — official latest tarball;direct;http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz;
+void;Void Linux — official ROOTFS (glibc);index;https://repo-default.voidlinux.org/live/current/;^void-aarch64-ROOTFS-[0-9][0-9.]*[.]tar[.]xz$
+gentoo;Gentoo — official stage3 (openrc);index;https://distfiles.gentoo.org/releases/arm64/autobuilds/current-stage3-arm64-openrc/;^stage3-arm64-openrc-[0-9][0-9]*T[0-9][0-9]*Z[.]tar[.]xz$
+opensuse;openSUSE Tumbleweed — official ARM rootfs;index;https://download.opensuse.org/ports/aarch64/tumbleweed/appliances/;^openSUSE-Tumbleweed-[0-9][0-9]*[.]aarch64[.]tar[.]xz$
+ROWS
+}
+
+systui_ioskit_distro_row() { # <id> -> row
+    local row
+    row=$(systui_ioskit_distro_rows | while IFS= read -r r; do
+        case "$r" in "$1;"*) printf '%s\n' "$r"; break ;; esac
+    done)
+    [ -n "$row" ] || return 1
+    printf '%s\n' "$row"
+}
+
+# Split "id;label;kind;base;regex" -- field 1..5, empty when absent.
+systui_ioskit_distro_field() { # <id> <n>
+    local row
+    row=$(systui_ioskit_distro_row "$1") || return 1
+    printf '%s\n' "$row" | awk -F';' -v n="$2" '{ print $n }'
+}
+
+# A stable image name from a URL: the archive name without directories and
+# without a double extension, plus a stripped duplicate architecture suffix.
+systui_ioskit_name_for_url() { # <url>
+    local name
+    name=${1##*/}
+    name=${name%%\?*}
+    name=${name%.tar.gz}
+    name=${name%.tar.xz}
+    name=${name%.tar.bz2}
+    name=${name%.tar.zst}
+    name=${name%.tgz}
+    name=${name%.tar}
+    name=${name%-aarch64}
+    case "$name" in ''|*[!A-Za-z0-9._-]*) name=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '-') ;; esac
+    printf '%s\n' "${name:-rootfs}"
+}
+
+###############################################################################
+# ALPINE — the default guest
+###############################################################################
+
+systui_ioskit_alpine_releases() { # v3.24 v3.25 ... (edge excluded on purpose)
+    systui_ioskit_index_names "https://dl-cdn.alpinelinux.org/alpine/" '^v[0-9][0-9]*[.][0-9][0-9]*$' |
+        LC_ALL=C sort -V
+}
+
+# One branch: the newest aarch64 minirootfs in <release>/releases/aarch64.
+_systui_ioskit_alpine_spec_in() { # <release>
+    local rel=$1 dir file base sha
+    [ -n "$rel" ] || return 1
+    dir="https://dl-cdn.alpinelinux.org/alpine/$rel/releases/aarch64"
+    file=$(systui_ioskit_index_newest "$dir/" \
+        '^alpine-minirootfs-[0-9][0-9]*[.][0-9][0-9]*[.][0-9][0-9]*-aarch64[.]tar[.]gz$') || return 1
+    [ -n "$file" ] || return 1
+    base="$dir/$file"
+    sha=$(systui_ioskit_http_text "$base.sha256" 2>/dev/null | awk 'NR == 1 { print $1 }')
+    case "$sha" in
+        *[!0-9a-f]*|'') sha='-' ;;
+    esac
+    [ "${#sha}" -eq 64 ] || sha='-'
+    printf '%s %s %s\n' "$base" "$sha" "$(systui_ioskit_name_for_url "$base")"
+}
+
+# Resolve "newest", "edge" or an explicit branch into "url sha256 name".
+#
+# "newest" walks the branches from the highest down: a branch directory can
+# exist before any image is published in it (v3.25 was empty while v3.24
+# carried 3.24.4), and a newest branch with no archive is not an answer.
+#
+# The checksum comes from the published .sha256 sidecar, so the pin never has
+# to be edited on every patch release.
+systui_ioskit_alpine_spec() { # <newest|edge|vX.Y>
+    local rel=$1 r rels
+    if [ "$rel" = newest ]; then
+        if printf '1\n2\n' | sort -V >/dev/null 2>&1; then
+            rels=$(systui_ioskit_alpine_releases | LC_ALL=C sort -Vr)
+        else
+            rels=$(systui_ioskit_alpine_releases | LC_ALL=C sort -r)
+        fi
+        for r in $rels; do
+            _systui_ioskit_alpine_spec_in "$r" && return 0
+        done
+        return 1
+    fi
+    _systui_ioskit_alpine_spec_in "$rel"
+}
+
+systui_ioskit_alpine_menu() {
+    local c v pin note='' newest='' state
+    pin=$(systui_ioskit_rootfs_pin)
+    # Both probes hit the mirror. They are skipped when a caller has said there
+    # is no network (tests, offline hosts), and the menu still works: the
+    # pinned entry never needs them.
+    if [ "${SYSTUI_IOSKIT_NO_NET:-0}" != 1 ]; then
+        newest=$(systui_ioskit_alpine_spec newest 2>/dev/null || true)
+        state=$(systui_ioskit_rootfs_pin_state)
+        case "$state" in
+            outdated*) note="\n\nNewer release on the mirror: ${state#outdated }" ;;
+        esac
+    fi
+    while true; do
+        tui_capture_menu c tui_menu_no_tags "Alpine Linux rootfs" \
+            "Pinned archive ($(systui_ioskit_rootfs_pin_source)):\n${pin%% *}$note" \
+            pinned "Use the pinned release — checksum from the pin" \
+            newest "Download the newest stable release${newest:+ — ${newest##* }}" \
+            edge   "Download edge (rolling branch)" \
+            custom "Pick a release branch from the mirror" \
+            back   "Back" || return $?
+        case "$c" in
+            pinned) systui_ioskit_download_pinned ;;
+            newest) systui_ioskit_download_alpine newest ;;
+            edge)   systui_ioskit_download_alpine edge ;;
+            custom)
+                v=$(tui_input "Alpine rootfs" "Release branch (for example v3.24, or edge):" "${pin%% *}") || continue
+                v=${v##*/alpine/}
+                v=${v%%/*}
+                [ -n "$v" ] || continue
+                systui_ioskit_download_alpine "$v"
+                ;;
+            back|'') return 0 ;;
+        esac
+    done
+}
+
+systui_ioskit_download_alpine() { # <newest|edge|vX.Y>
+    local spec url sha name
+    spec=$(systui_ioskit_alpine_spec "$1") || {
+        tui_msg "Alpine rootfs" "The Alpine mirror index could not be read, so the newest archive is unknown.\n\nCheck the network (or the mirror), or import the archive with \"Import from a URL\"."
+        return 1
+    }
+    url=${spec%% *}
+    sha=${spec#* }
+    name=${sha#* }
+    sha=${sha%% *}
+    systui_ioskit_fetch_and_import "$url" "${name:-alpine}" "$sha"
+}
+
+###############################################################################
+# LINUX CONTAINERS IMAGES — one schema, every distribution
+###############################################################################
+
+systui_ioskit_lxc_distros() {
+    systui_ioskit_index_names "$SYSTUI_IOSKIT_LXC_IMAGES/" '^[a-z0-9][a-z0-9._-]*$' | LC_ALL=C sort
+}
+
+systui_ioskit_lxc_releases() { # <distro>
+    systui_ioskit_index_names "$SYSTUI_IOSKIT_LXC_IMAGES/$1/" '^[a-z0-9][a-z0-9._-]*$' | LC_ALL=C sort -V
+}
+
+systui_ioskit_lxc_variants() { # <distro> <release>
+    systui_ioskit_index_names "$SYSTUI_IOSKIT_LXC_IMAGES/$1/$2/arm64/" '^[a-z0-9][a-z0-9._-]*$' | LC_ALL=C sort -u
+}
+
+systui_ioskit_lxc_dates() { # <distro> <release> <variant>
+    systui_ioskit_index_names "$SYSTUI_IOSKIT_LXC_IMAGES/$1/$2/arm64/$3/" \
+        '^[0-9][0-9]*_[0-9][0-9]%3[Aa][0-9][0-9]$' | LC_ALL=C sort
+}
+
+# Newest build of one distribution: "url sha256 name".
+systui_ioskit_lxc_spec() { # <distro> <release> <variant>
+    local d=$1 r=$2 v=$3 date base sha
+    date=$(systui_ioskit_lxc_dates "$d" "$r" "$v" | tail -n1)
+    [ -n "$date" ] || return 1
+    base="$SYSTUI_IOSKIT_LXC_IMAGES/$d/$r/arm64/$v/$date"
+    sha=$(systui_ioskit_http_text "$base/SHA256SUMS" 2>/dev/null |
+        awk '$2 == "rootfs.tar.xz" { print $1; exit }')
+    case "$sha" in
+        *[!0-9a-f]*|'') sha='-' ;;
+    esac
+    [ "${#sha}" -eq 64 ] || sha='-'
+    printf '%s %s %s\n' "$base/rootfs.tar.xz" "$sha" "$d-$r"
+}
+
+# Ask for release/variant with a menu built from whatever the index offered.
+systui_ioskit_pick_from_list() { # <outvar> <title> <text> <value desc>...
+    local out=$1 title=$2 text=$3 c
+    shift 3
+    tui_capture_menu c tui_menu_no_tags "$title" "$text" "$@" "back" "Back" || return 1
+    [ -n "$c" ] && [ "$c" != back ] || return 1
+    printf -v "$out" '%s' "$c"
+}
+
+systui_ioskit_lxc_flow() { # <distro>
+    local d=$1 rels=() r vars=() v spec
+    while IFS= read -r x; do [ -n "$x" ] && rels+=("$x" "$x"); done <<EOF
+$(systui_ioskit_lxc_releases "$d")
+EOF
+    if [ "${#rels}" -eq 0 ]; then
+        tui_msg "Rootfs download" "No releases were listed for \"$d\".\n\nThe index may be unreachable, or this distribution has no arm64 images. Use \"Import from a URL\" with a tarball you already have."
+        return 1
+    fi
+    if [ "${#rels}" -eq 2 ]; then
+        r=${rels[0]}
+    else
+        systui_ioskit_pick_from_list r "Rootfs: $d" \
+            "Choose a release. Only arm64 images are offered." "${rels[@]}" || return 0
+    fi
+    while IFS= read -r x; do [ -n "$x" ] && vars+=("$x" "$x"); done <<EOF
+$(systui_ioskit_lxc_variants "$d" "$r")
+EOF
+    if [ "${#vars}" -eq 0 ]; then
+        tui_msg "Rootfs download" "No arm64 variants exist for $d $r."
+        return 1
+    fi
+    if [ "${#vars}" -eq 2 ]; then
+        v=${vars[0]}
+    else
+        systui_ioskit_pick_from_list v "Rootfs: $d $r" \
+            "Choose a variant. \"default\" is the minimal one." "${vars[@]}" || return 0
+    fi
+    spec=$(systui_ioskit_lxc_spec "$d" "$r" "$v") || {
+        tui_msg "Rootfs download" "No dated build was found for $d $r $v."
+        return 1
+    }
+    systui_ioskit_fetch_and_import "${spec%% *}" "$(printf '%s' "${spec##* }" | tr -c 'A-Za-z0-9._-' '-')" \
+        "$(printf '%s' "$spec" | awk '{ print $2 }')"
+}
+
+# Any distribution the catalogue does not list by name.
+systui_ioskit_lxc_any_menu() {
+    local args=() c d
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        args+=("$d" "$d")
+    done <<EOF
+$(systui_ioskit_lxc_distros)
+EOF
+    if [ "${#args}" -eq 0 ]; then
+        tui_msg "Rootfs catalogue" "The Linux Containers index could not be read.\n\nUse \"Import from a URL\" instead."
+        return 1
+    fi
+    systui_ioskit_pick_from_list c "Rootfs catalogue" \
+        "Distributions published for arm64 by images.linuxcontainers.org:" "${args[@]}" || return 0
+    systui_ioskit_lxc_flow "$c"
+}
+
+###############################################################################
+# ONE DOWNLOAD PATH
+###############################################################################
+
+# Download, verify, check the architecture and import. Every catalogue entry
+# ends here, so a new distribution cannot skip a step the others take.
+systui_ioskit_fetch_and_import() { # <url> <name> [sha256|-] [ask 0|1]
+    local url=$1 name=$2 sha=${3:--} ask=${4:-1} dl arch
+    name=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '-')
+    name=${name#-}
+    [ -n "$name" ] || { tui_msg "Download rootfs" "Could not derive an image name from:\n$url"; return 1; }
+    if ! systui_ioskit_have curl && ! systui_ioskit_have wget; then
+        tui_msg "Download rootfs" "Neither curl nor wget is installed.\n\nInstall one, or fetch the archive yourself and use \"Import a local rootfs tarball\":\n\n$url"
+        return 1
+    fi
+    [ "$ask" = 0 ] ||
+        tui_yesno "Download rootfs" "URL:\n$url\n\nSHA-256: ${sha}\n\nSave to: $IOSKIT_DOWNLOAD_DIR/${url##*/}\nImport as: $name" || return 0
+    mkdir -p "$IOSKIT_DOWNLOAD_DIR" 2>/dev/null || true
+    dl="$IOSKIT_DOWNLOAD_DIR/${url##*/}"
+    if [ "$sha" = '-' ]; then
+        tui_yesno "Download rootfs" "No checksum is published for this archive, so the download cannot be verified.\n\nContinue anyway?" || return 0
+    fi
+    systui_ioskit_download_verified "$url" "$sha" "$dl" || return 1
+    if ! systui_ioskit_have tar; then
+        tui_msg "Download rootfs" "tar is not installed; cannot inspect the archive.\n\nArchive: $dl"
+        return 1
+    fi
+    arch=$(systui_ioskit_archive_arch "$dl")
+    case "$arch" in
+        aarch64) ;;
+        unknown)
+            tui_yesno "Download rootfs" "The archive architecture could not be determined (tar, xz or file is missing).\n\nios-linuxkit runs ARM64 guests only. Import it anyway?" || return 0
+            ;;
+        *)
+            tui_yesno "Download rootfs" "The archive reports \"$arch\", not aarch64.\n\nios-linuxkit runs ARM64 guests only. Import it anyway?" || return 0
+            ;;
+    esac
+    systui_ioskit_import_tarball "$dl" "$name"
+}
+
+# The catalogue front door: a fixed list of first-class distributions plus an
+# entry for everything else the Linux Containers index publishes.
+systui_ioskit_download_catalogue() {
+    local args=() c id label rest
+    while IFS=';' read -r id label rest; do
+        [ -n "$id" ] || continue
+        args+=("$id" "$label")
+    done <<EOF
+$(systui_ioskit_distro_rows)
+EOF
+    args+=(more "More distributions — browse the full arm64 catalogue" \
+            url  "Download a rootfs tarball from any URL")
+    while true; do
+        systui_ioskit_pick_from_list c "Download a guest rootfs" \
+            "Every entry downloads an arm64 rootfs tarball and imports it with fakefsify." "${args[@]}" || return 0
+        case "$c" in
+            alpine) systui_ioskit_alpine_menu ;;
+            more) systui_ioskit_lxc_any_menu ;;
+            url)  systui_ioskit_import_url ;;
+            *)
+                case "$(systui_ioskit_distro_field "$c" 3)" in
+                    lxc)   systui_ioskit_lxc_flow "$(systui_ioskit_distro_field "$c" 4)" ;;
+                    index)
+                        id=$(systui_ioskit_index_newest "$(systui_ioskit_distro_field "$c" 4)" \
+                            "$(systui_ioskit_distro_field "$c" 5)") || id=''
+                        if [ -z "$id" ]; then
+                            tui_msg "Rootfs download" "No archive matched on:\n$(systui_ioskit_distro_field "$c" 4)"
+                            continue
+                        fi
+                        systui_ioskit_fetch_and_import \
+                            "$(systui_ioskit_distro_field "$c" 4)$id" \
+                            "$(systui_ioskit_name_for_url "$id")" -
+                        ;;
+                    direct)
+                        systui_ioskit_fetch_and_import \
+                            "$(systui_ioskit_distro_field "$c" 4)" \
+                            "$(systui_ioskit_name_for_url "$(systui_ioskit_distro_field "$c" 4)")" -
+                        ;;
+                esac
+                ;;
+        esac
+    done
 }
 
 # Show the output of a report function in a textbox without leaking temp files.
@@ -1094,7 +1519,7 @@ systui_ioskit_images_menu() {
         tui_capture_menu c tui_menu_no_tags "Guest root filesystems" \
             "Directory: $IOSKIT_IMAGES_DIR\nImages: $(systui_ioskit_image_count)   default: ${IOSKIT_DEFAULT_IMAGE:-none}" \
             list    "List images" \
-            add     "Add an image — pinned download, local tarball or URL" \
+            add     "Add an image — Alpine, any distribution, local file or URL" \
             export  "Export an image to a portable tarball" \
             default "Set the default image" \
             verify  "Verify an image" \
@@ -1113,23 +1538,19 @@ systui_ioskit_images_menu() {
 }
 
 systui_ioskit_image_add_menu() {
-    local c pin state note=""
+    local c pin
     pin=$(systui_ioskit_rootfs_pin)
-    # A pin several patch releases behind the mirror is worth flagging here,
-    # where the choice is actually made, rather than only in the docs.
-    state=$(systui_ioskit_rootfs_pin_state)
-    case "$state" in
-        outdated*) note="\nUpdate available: ${state#outdated }" ;;
-    esac
     while true; do
-        tui_capture_menu c tui_menu_no_tags "Add an image" \
-            "Pinned Alpine rootfs (from $(systui_ioskit_rootfs_pin_source)):\n${pin%% *}$note" \
-            pinned "Download and import the pinned Alpine rootfs" \
+        tui_capture_menu c tui_menu_no_tags "Add a guest image" \
+            "Pinned Alpine rootfs ($(systui_ioskit_rootfs_pin_source)):\n${pin%% *}" \
+            alpine "Alpine Linux — pinned, newest stable or edge" \
+            distro "Any distribution — browse the rootfs catalogue" \
             local  "Import a local rootfs tarball" \
-            url    "Import from a URL (with optional SHA-256 check)" \
+            url    "Download from any URL (optional SHA-256)" \
             back   "Back" || return $?
         case "$c" in
-            pinned) systui_ioskit_download_pinned ;;
+            alpine) systui_ioskit_alpine_menu ;;
+            distro) systui_ioskit_download_catalogue ;;
             local)  systui_ioskit_import_local ;;
             url)    systui_ioskit_import_url ;;
             back|'') return 0 ;;
@@ -1207,8 +1628,8 @@ systui_ioskit_images_text() {
     printf 'Default   : %s\n' "${default:-none}"
     printf '\n'
     if [ ! -d "$IOSKIT_IMAGES_DIR" ]; then
-        printf 'No images directory yet. Use "Download and import the pinned\n'
-        printf 'Alpine rootfs" or "Import a local rootfs tarball".\n'
+        printf 'No images directory yet. Use "Add an image" — Alpine, any\n'
+        printf 'distribution, a local tarball or a URL.\n'
         return 0
     fi
     if [ "$(systui_ioskit_image_count)" = 0 ]; then
@@ -1310,46 +1731,35 @@ Check ${LOGFILE:-the systui log}."
     return 0
 }
 
+# The pinned Alpine archive. One recovery path: a mirror that no longer serves
+# the pinned file (a pruned branch, a deleted patch release) is resolved to the
+# newest release instead of dead-ending, and the swap is announced rather than
+# silent.
 systui_ioskit_download_pinned() {
-    local pin url sha name dl existing arch
+    local pin url sha name spec branch msg
     pin=$(systui_ioskit_rootfs_pin)
     url=${pin%% *}
     sha=${pin#* }
     name=${sha#* }
     sha=${sha%% *}
     name=${name%.tar.gz}
-    [ -n "$name" ] || name="rootfs"
-
-    tui_yesno "Download rootfs" "Source: $(systui_ioskit_rootfs_pin_source)\n\nURL:\n$url\n\nSHA-256:\n$sha\n\nArchive: $IOSKIT_DOWNLOAD_DIR/${url##*/}\nImport as: $name\n\nA stalled transfer is abandoned after ${SYSTUI_IOSKIT_STALL_SECONDS}s without data, so this cannot hang at 100%." || return 0
-
-    mkdir -p "$IOSKIT_DOWNLOAD_DIR" 2>/dev/null || true
-    dl="$IOSKIT_DOWNLOAD_DIR/${url##*/}"
-
-    # Re-running after an interrupted import must not download again: a
-    # complete archive is kept next to the images and verified on every use.
-    existing=''
-    [ -f "$dl" ] && existing=$(systui_ioskit_sha256 "$dl" || true)
-    if [ "$existing" = "$sha" ] && [ -n "$sha" ]; then
-        printf 'Download: %s already present and verified\n' "$dl"
-    else
-        [ -n "$existing" ] && [ "$existing" != "$sha" ] &&
-            printf 'Download: existing archive does not match the pin; fetching again\n'
-        if ! systui_ioskit_have curl && ! systui_ioskit_have wget; then
-            tui_msg "Download rootfs" "Neither curl nor wget is installed.\n\nInstall one, or download the archive yourself and use \"Import a local rootfs tarball\":\n\n$url"
+    msg="Source: $(systui_ioskit_rootfs_pin_source)\n\nURL:\n$url\n\nSHA-256:\n$sha\n\nArchive: $IOSKIT_DOWNLOAD_DIR/${url##*/}\nImport as: ${name:-alpine}"
+    if ! systui_ioskit_url_ok "$url"; then
+        branch=${url#*alpine/}
+        branch=${branch%%/*}
+        spec=$(systui_ioskit_alpine_spec "$branch" 2>/dev/null || true)
+        [ -n "$spec" ] || spec=$(systui_ioskit_alpine_spec newest 2>/dev/null || true)
+        if [ -z "$spec" ]; then
+            tui_msg "Download rootfs" "The pinned archive is not reachable:\n$url\n\nand the mirror index could not be read either.\n\nFetch the archive yourself and use \"Import a local rootfs tarball\", or \"Download from any URL\"."
             return 1
         fi
-        systui_ioskit_download_verified "$url" "$sha" "$dl" || return 1
+        url=${spec%% *}
+        sha=$(printf '%s' "$spec" | awk '{ print $2 }')
+        name=$(systui_ioskit_name_for_url "$url")
+        msg="The pinned archive is no longer served on the mirror.\n\nUse this release instead?\n\nURL:\n$url\n\nSHA-256:\n$sha\n\nArchive: $IOSKIT_DOWNLOAD_DIR/${url##*/}\nImport as: ${name:-alpine}"
     fi
-
-    if ! systui_ioskit_have tar; then
-        tui_msg "Download rootfs" "tar is not installed; cannot inspect the archive.\n\nArchive: $dl"
-        return 1
-    fi
-    arch=$(systui_ioskit_archive_arch "$dl")
-    if [ "$arch" != aarch64 ]; then
-        tui_yesno "Download rootfs" "The archive architecture reported as \"$arch\", not aarch64.\n\nios-linuxkit runs ARM64 guests only. Import it anyway?" || return 0
-    fi
-    systui_ioskit_import_tarball "$dl" "$name"
+    tui_yesno "Download rootfs" "$msg\n\nA stalled transfer is abandoned after ${SYSTUI_IOSKIT_STALL_SECONDS}s without data." || return 0
+    systui_ioskit_fetch_and_import "$url" "${name:-alpine}" "$sha" 0
 }
 
 systui_ioskit_import_local() {
@@ -2774,18 +3184,20 @@ menu_ios_linuxkit() {
     while true; do
         tui_capture_menu c tui_menu_no_tags "iOS-linuxkit configuration" \
             "Configure iOS-linuxkit for iSH-AOK.\n\n$(systui_ioskit_state_summary)\n\n$(systui_ioskit_recommendation)" \
-            setup    "Install / setup iOS-linuxkit — guided quick setup or advanced controls" \
+            setup    "Install / quick start — one guided run (profile, build, guest)" \
+            guestfs  "Guest root filesystems — download any distro, import, run" \
+            aot      "AOT JIT — guided pipeline, stages and toolchain" \
+            verify   "Validate and release — gates, versions, packaging" \
             status   "Status and diagnostics — host, source, tools, limits" \
-            guestfs  "Guest root filesystems — import, export, run, host access" \
-            verify   "Validate and release — gates, versions, AOT" \
-            settings "Settings — paths, branch, pin, session switches" \
+            settings "Settings — paths, branch, rootfs pin, session switches" \
             about    "About iOS LinuxKit" \
             back     "Back" || return $?
         case "$c" in
-            status)   systui_ioskit_status_menu ;;
             setup)    systui_ioskit_setup_menu; systui_ioskit_cache_warm ;;
             guestfs)  systui_ioskit_guestfs_menu; systui_ioskit_cache_warm ;;
+            aot)      menu_ios_linuxkit_aot ;;
             verify)   systui_ioskit_verify_menu ;;
+            status)   systui_ioskit_status_menu ;;
             settings) systui_ioskit_settings_menu ;;
             about)    systui_ioskit_about ;;
             back|'')  return 0 ;;
@@ -2815,7 +3227,7 @@ systui_ioskit_recommendation() {
         return 0
     fi
     if [ "$(systui_ioskit_image_count)" = 0 ]; then
-        printf 'Next: Guest root filesystems — download the pinned Alpine rootfs.\n'
+        printf 'Next: Guest root filesystems — download a guest rootfs (Alpine by default).\n'
         return 0
     fi
     printf 'Ready: %s image(s), %s runtime.\n' \
@@ -2887,17 +3299,15 @@ systui_ioskit_verify_menu() {
     local c
     while true; do
         tui_capture_menu c tui_menu_no_tags "Validate and release" \
-            "Gates, versions and the Apple and AOT paths." \
+            "Gates, versions and the Apple packaging paths." \
             gates    "Validation gates — list, run, failure rules" \
             versions "Versions, bundle and release provenance" \
             app      "Build the iOS application — requirements and steps" \
-            aot      "Native / AOT pipeline" \
             back     "Back" || return $?
         case "$c" in
             gates)    systui_ioskit_validation_menu ;;
             versions) systui_ioskit_app_menu ;;
             app)      systui_ioskit_show_text "iOS application" systui_ioskit_app_text ;;
-            aot)      systui_ioskit_aot_menu ;;
             back|'')  return 0 ;;
         esac
     done

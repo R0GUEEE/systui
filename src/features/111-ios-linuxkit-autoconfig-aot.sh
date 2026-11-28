@@ -366,15 +366,18 @@ systui_ioskit_aot_paths_prompt() {
 systui_ioskit_aot_menu() {
     local c
     while true; do
-        tui_capture_menu c tui_menu_no_tags "Native / AOT setup"             "Workspace: $(systui_ioskit_aot_root)   Bun: $(systui_ioskit_aot_bun | xargs basename 2>/dev/null || printf missing)"             status   "Status — detected toolchain, paths and source targets"             setup    "Set up AOT — auto configure workspace, Bun and submodules"             recorder "Build recorder — native/AOT Linux build (-Djit=true)"             verify   "Verify AOT — generator, kit and emitter gates"             freeze   "Freeze/export a guest for recording"             paths    "Configure AOT workspace paths"             about    "Pipeline guide and current limitations"             back     "Back" || return $?
+        tui_capture_menu c tui_menu_no_tags "AOT toolchain" \
+            "Workspace: $(systui_ioskit_aot_root)   Bun: $(systui_ioskit_aot_bun | xargs basename 2>/dev/null || printf missing)" \
+            paths    "Workspace paths — one directory root, everything derived" \
+            setup    "Set up the workspace — directories, Bun and submodules" \
+            recorder "Build the recorder — native build with -Djit=true" \
+            verify   "Run the AOT gates — generator, kit and emitter" \
+            back     "Back" || return $?
         case "$c" in
-            status)   systui_ioskit_show_text "AOT status" systui_ioskit_aot_status_text ;;
+            paths)    systui_ioskit_aot_paths_prompt ;;
             setup)    systui_ioskit_aot_setup ;;
             recorder) systui_ioskit_aot_build_recorder ;;
             verify)   systui_ioskit_aot_verify ;;
-            freeze)   systui_ioskit_freeze_guest ;;
-            paths)    systui_ioskit_aot_paths_prompt ;;
-            about)    systui_ioskit_show_text "Native / AOT" systui_ioskit_aot_text ;;
             back|'')  return 0 ;;
         esac
     done
@@ -388,13 +391,13 @@ systui_ioskit_setup_menu() {
 
 Checkout: $(systui_ioskit_version)
 Profile : $(systui_ioskit_profile_label)" \
-            auto     "Quick setup (recommended) — run the saved profile" \
-            profile  "Change the setup profile — runtime, runtime + AOT, or full" \
-            detect   "Auto-detect configuration — populate paths and tools only" \
-            advanced "Advanced setup — source, build, AOT and maintenance" \
+            quick    "Install and build — run the saved profile now" \
+            profile  "Setup profile — runtime, runtime + AOT, or full" \
+            detect   "Re-detect paths and tools — changes no builds" \
+            advanced "Advanced — source, dependencies, build, maintenance" \
             back     "Back" || return $?
         case "$c" in
-            auto)     systui_ioskit_run_profile ;;
+            quick)    systui_ioskit_run_profile ;;
             profile)  systui_ioskit_profile_menu ;;
             detect)   systui_ioskit_autoconfigure ;;
             advanced) systui_ioskit_advanced_setup_menu ;;

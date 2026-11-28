@@ -254,6 +254,9 @@ pass 'dev library state distinguishes missing from unknown'
     tui_msg() { :; }
     tui_yesno() { return 1; }
     tui_input() { return 1; }
+    # No mirror probes: the menus must render on an offline host too.
+    SYSTUI_IOSKIT_NO_NET=1
+    export SYSTUI_IOSKIT_NO_NET
     # tui_capture_menu is called as: dest widget title text tag desc tag desc ...
     tui_capture_menu() {
         local dest="$1"
@@ -283,6 +286,7 @@ pass 'dev library state distinguishes missing from unknown'
               systui_ioskit_source_menu systui_ioskit_build_menu systui_ioskit_maintenance_menu \
               systui_ioskit_settings_config_menu systui_ioskit_settings_guest_menu \
               systui_ioskit_settings_pin_menu systui_ioskit_images_menu systui_ioskit_image_add_menu \
+              systui_ioskit_alpine_menu \
               systui_ioskit_run_menu systui_ioskit_session_menu systui_ioskit_host_menu \
               systui_ioskit_validation_menu systui_ioskit_app_menu systui_ioskit_app_guides_menu \
               systui_ioskit_aot_menu systui_ioskit_about systui_ioskit_pin_text ; do
@@ -300,6 +304,7 @@ pass 'dev library state distinguishes missing from unknown'
               systui_ioskit_source_menu systui_ioskit_build_menu systui_ioskit_maintenance_menu \
               systui_ioskit_settings_config_menu systui_ioskit_settings_guest_menu \
               systui_ioskit_settings_pin_menu systui_ioskit_images_menu systui_ioskit_image_add_menu \
+              systui_ioskit_alpine_menu \
               systui_ioskit_run_menu systui_ioskit_session_menu systui_ioskit_host_menu \
               systui_ioskit_validation_menu systui_ioskit_app_menu systui_ioskit_app_guides_menu \
               systui_ioskit_aot_menu; do

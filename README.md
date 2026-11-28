@@ -626,11 +626,20 @@ The package catalogue now includes:
   Xcode bridge disables the native JIT/AOT backend. The manager covers:
   check out the source with submodules, check and install the build
   dependencies against the detected package manager, build the release or debug
-  runtime, download and verify the pinned Alpine root filesystem (SHA-256 plus a
-  `bin/busybox` architecture check, mirroring the app's own downloader), import
-  it with `fakefsify`, **export it back to a portable tarball with
-  `unfakefsify`** (with the quiescence and `meta.db`/WAL/SHM caveats stated up
-  front), and run guest shells or commands.
+  runtime, download a guest root filesystem, import it with `fakefsify`, **export
+  it back to a portable tarball with `unfakefsify`** (with the quiescence and
+  `meta.db`/WAL/SHM caveats stated up front), and run guest shells or commands.
+  - **Guest root filesystems — any distribution.** *Add an image* offers
+    Alpine (the pinned release, the newest stable branch or edge), a catalogue
+    of official archives (Alpine, Arch Linux ARM, Void, Gentoo stage3, openSUSE
+    Tumbleweed), the whole arm64 **Linux Containers** catalogue (Debian, Ubuntu,
+    Fedora, Rocky, Alma, Kali, Arch, … release → variant → newest build), a
+    local tarball, or any URL. Every entry ends in the same path: download,
+    SHA-256 check against the published checksum, ELF-header architecture probe
+    (busybox, `usr/bin/env` or `/bin/sh`, so a Debian image without busybox is
+    still read correctly), then an atomic import. Nothing is downloaded from a
+    URL the index did not actually list, and a pinned archive the mirror no
+    longer serves resolves to the newest release instead of dead-ending.
   - **Host integration** — `ISH_BIND_MOUNTS` with per-entry validation (both
     paths absolute, host path must exist, `:ro`/`:rw` shown), and explainer
     pages for the native-offload contracts and the opt-in route-netlink switch
@@ -645,10 +654,13 @@ The package catalogue now includes:
     read from `app/AppARM64.xcconfig` and the project file, the bundle
     identifier, the effective packaging rootfs pin, tag provenance, the Xcode
     build path with its requirements, and the gadget-guard gate.
-  - **Native / AOT pipeline** — the recorder → seed → generated set → build
-    stages, the `jit_aot` kit commands, the freeze checklist and the honest
-    limits (images are not executable on iOS today; no scheme enables the
-    backend).
+  - **AOT JIT** — its own front-door entry, guided first: one wizard runs
+    source setup → gadget build → recorder build → training guest → guest
+    packages → record → link → validate, and stops at the first failure with the
+    stage named. *Stages* runs any single step to resume, *Toolchain* holds the
+    workspace paths, the Bun workspace, the recorder build and the gates, and
+    *About* carries the pipeline description and the honest limits (images are
+    not executable on iOS today; no scheme enables the backend).
   Settings — repository, branch, directories, default image, root filesystem
   pin, bind mounts, the netlink switch and the preferred runtime — live in
   `/etc/systui/ios-linuxkit.conf`, and the checkout's own

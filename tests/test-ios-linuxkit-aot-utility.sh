@@ -64,7 +64,7 @@ systui_ioskit_load() { :; }
 menu_ios_linuxkit_aot
 # The top-level menu is now an index; the guided workflow is one entry among
 # status/workflow/stages/advanced/rollback/about.
-grep -qx -- 'workflow' "$T/menu" || fail 'guided workflow is absent from the AOT menu'
+grep -qx -- 'guided' "$T/menu" || fail 'guided workflow is absent from the AOT menu'
 GUIDE_LOG=$T/guide
 : > "$GUIDE_LOG"
 tui_msg() { :; }
@@ -106,7 +106,7 @@ menu_ios_linuxkit_aot
 # Pure-shell matching: grep is slow on some hosts and not worth the risk in a
 # unit test.
 has_line() { local want=$1 line; while IFS= read -r line; do [ "$line" = "$want" ] && return 0; done < "$2"; return 1; }
-for tag in status workflow stages toolchain rollback about back; do
+for tag in guided status stages toolchain about back; do
     has_line "$tag" "$T/menu-tags" || fail "AOT menu lacks $tag"
 done
 subs=0

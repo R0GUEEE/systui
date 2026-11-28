@@ -5,6 +5,55 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## Unreleased
+
+### Guest root filesystems — download any distribution
+
+- **The guest image picker downloads distributions, not just Alpine.** *Add an
+  image* now offers the pinned/newest/edge Alpine release, a catalogue of
+  official arm64 archives (Alpine, Arch Linux ARM, Void, Gentoo stage3, openSUSE
+  Tumbleweed), the full Linux Containers catalogue (Debian, Ubuntu, Fedora,
+  Rocky, Alma, Kali, Arch, …), a local tarball and any URL. Release and variant
+  lists come from the live index, and every entry ends in one path: download →
+  SHA-256 → architecture probe → atomic import.
+- **Checksums are taken from the publisher**, not from a constant: the Alpine
+  `.sha256` sidecar and the Linux Containers `SHA256SUMS` are read at download
+  time, so a new patch release needs no code change.
+- **The default Alpine pin is probed before use.** When the mirror no longer
+  serves the pinned archive, the newest release in the same branch (then the
+  newest branch that actually publishes an aarch64 minirootfs) is offered
+  instead of failing; v3.25 is empty today while v3.24 carries 3.24.4.
+- **The architecture probe reads real distributions.** It checks `bin/busybox`,
+  then `usr/bin/env`, `/bin/dash` and `/bin/sh`, and handles `.tar.xz`,
+  `.tar.bz2` and `.tar.zst` — a Debian image without busybox no longer reads as
+  "unknown".
+- **Index parsing matches both `HREF` and `href`** and strips `./`,
+  `../` and query strings; the previous pattern only matched lowercase `href`,
+  which no Linux mirror uses.
+
+### Menus
+
+- **AOT JIT is a front-door entry** instead of a child of *Validate and
+  release*: guided workflow → status → stages → toolchain → about, with the
+  gadget shell moved next to the stages it inspects.
+- **Guided AOT asks nothing twice.** Paths derive from one workspace, so the
+  seven-answer prompt is gone from the wizard; it runs setup, both builds, the
+  training guest, preparation, record, link and validate, and stops at the
+  first failure naming the stage.
+- **The AOT toolchain screen** keeps only workspace paths, setup, recorder and
+  gates — status and the pipeline description live on the index above it.
+- **Setup** now leads with *Install and build* (runs the saved profile), then
+  the profile, re-detection and advanced controls.
+- **The AOT training guest uses the guest manager**, so the distribution
+  catalogue is one menu away, and the chosen image is persisted as
+  `IOSKIT_AOT_ROOT` after checking `data/` and `meta.db`.
+
+### Tests
+
+- `tests/test-ios-linuxkit-guest-catalogue.sh` covers index parsing, release
+  resolution, checksum extraction, catalogue rows, the shared download path and
+  the offline menu rendering, with no network.
+
 ## 1.3.0 — 2026-11-27
 
 ### Ahead-of-time JIT — deep-analysis fixes
