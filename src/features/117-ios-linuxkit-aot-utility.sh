@@ -398,7 +398,7 @@ menu_ios_linuxkit_aot() {
     while :; do
         tui_capture_menu c tui_menu_no_tags 'AOT JIT' \
 "Workspace: $IOSKIT_AOT_DIR
-iOS-app JIT is not provided; this builds and validates a Linux host artifact." \
+iOS-app JIT is not provided; this builds and validates a Linux host artifact.$(tui_hint_line Open)" \
           guided    'Guided AOT — setup, build, guest, record, link, validate' \
           status    'Status — host, artifacts and evidence' \
           stages    'Run one stage — resume after a failure' \

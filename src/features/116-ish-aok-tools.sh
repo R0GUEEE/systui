@@ -202,6 +202,10 @@ menu_ish_aok_tools() {
         else
             message="Browse tools in $dir by category; lists refresh on each draw."
         fi
+        # Standalone harnesses source this module without the widget core.
+        if declare -F tui_hint_line >/dev/null 2>&1; then
+            message="$message$(tui_hint_line Open)"
+        fi
         tui_capture_menu choice tui_menu_no_tags 'iSH-AOK Tools' "$message" "${entries[@]}" || return $?
         case $choice in
             provision) if declare -F menu_ultimate_provision >/dev/null; then menu_ultimate_provision; else tui_msg 'Unavailable' 'Ultimate Provision menu is not loaded.'; fi ;;
