@@ -10,7 +10,7 @@ menu_sysconfig_basics() {
         tz=unknown
         [ ! -r /etc/timezone ] || read -r tz < /etc/timezone || true
         tui_capture_menu c tui_menu_no_tags "System basics" \
-            "Core host settings that do not belong to a dedicated section:" \
+            "Core host settings that do not belong to a dedicated section:$(tui_hint_line Open)" \
             hostname "Set hostname ($host)" \
             timezone "Set timezone ($tz)" \
             scan     "Run full system scan" \
@@ -84,7 +84,7 @@ menu_package_managers() {
         fi
         opts+=(back "Back")
         tui_capture_menu c tui_menu_no_tags "Package Managers" \
-            "Install, remove and configure package-manager ecosystems:" \
+            "Install, remove and configure package-manager ecosystems:$(tui_hint_line Open)" \
             "${opts[@]}" || return $?
         case "$c" in
             native) tui_call_menu _systui_package_managers_before_menu_consolidation "Native package managers" ;;
@@ -128,7 +128,7 @@ systui_catalogue_categories_menu() {
     opts+=(back "Back")
     while true; do
         tui_capture_menu c tui_menu_no_tags "Software categories" \
-            "Browse software by category:" "${opts[@]}" || return $?
+            "Browse software by category:$(tui_hint_line Open)" "${opts[@]}" || return $?
         [ "$c" = back ] || [ -z "$c" ] && return 0
         tui_call_menu browse_category "Software category: $c" "$c"
     done
@@ -138,7 +138,7 @@ systui_catalogue_manage_menu() {
     local c
     while true; do
         tui_capture_menu c tui_menu_no_tags "Catalogue management" \
-            "Package discovery and maintenance tools:" \
+            "Package discovery and maintenance tools:$(tui_hint_line Open)" \
             installed "Installed catalogue software" \
             updates   "Available package updates" \
             search    "Search package repositories" \
@@ -173,7 +173,7 @@ pkg_catalogue() {
     fi
     while true; do
         tui_capture_menu c tui_menu_no_tags "Software Catalogue [${PM}]" \
-            "Browse and manage software:" \
+            "Browse and manage software:$(tui_hint_line Open)" \
             featured    "Featured software" \
             categories  "Browse all categories" \
             collections "Curated software collections" \

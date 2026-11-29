@@ -62,7 +62,7 @@ systui_aok_profiles_menu() {
     [ -n "$i" ] || return 0
     while true; do
         tui_capture_menu c tui_menu_no_tags "iSH-AOK profile management — $i" \
-            "Manage SystUI's saved per-image tuning profile:" \
+            "Manage SystUI's saved per-image tuning profile:$(tui_hint_line Open)" \
             edit   "Open the full optimizer for this image" \
             export "Export profile" \
             import "Import supported profile values" \
@@ -82,7 +82,7 @@ systui_aok_diagnostics_menu() {
     local c i
     while true; do
         tui_capture_menu c tui_menu_no_tags "iSH-AOK diagnostics" \
-            "Inspect runtime capabilities and image-specific configuration:" \
+            "Inspect runtime capabilities and image-specific configuration:$(tui_hint_line Open)" \
             env    "Environment and detected runtime interfaces" \
             image  "Inspect an image profile" \
             ioskit "iOS LinuxKit diagnostics" \
@@ -102,7 +102,7 @@ systui_aok_ioskit_menu() {
     local c
     while true; do
         tui_capture_menu c tui_menu_no_tags "iSH-AOK image tuning" \
-            "Tune iOS-linuxkit guest images specifically for the iSH-AOK runtime:" \
+            "Tune iOS-linuxkit guest images specifically for the iSH-AOK runtime:$(tui_hint_line Open)" \
             optimize "Image optimizer — presets, accelerators, JIT, memory and advanced features" \
             profiles "Profile management — edit, import, export and reset" \
             diag     "iSH-AOK diagnostics and capability detection" \
@@ -150,7 +150,7 @@ menu_rootfs_acquire() {
     local c
     while true; do
         tui_capture_menu c tui_menu_no_tags "Rootfs — build or acquire" \
-"Every route here ends with a rootfs tree you can open in the Workbench." \
+"Every route here ends with a rootfs tree you can open in the Workbench.$(tui_hint_line Open)" \
             build     "Build a new local rootfs (guided; not an app install)" \
             download  "Download a prebuilt rootfs (always tar.gz)" \
             bootstrap "Bootstrap tools — debootstrap, mmdebstrap, pacstrap and friends" \
@@ -169,7 +169,7 @@ menu_rootfs_manage() {
     local c
     while true; do
         tui_capture_menu c tui_menu_no_tags "Rootfs — use an existing tree" \
-"Enter, mount, modify, package or delete a rootfs that is already on disk." \
+"Enter, mount, modify, package or delete a rootfs that is already on disk.$(tui_hint_line Open)" \
             workbench "Chroot workbench — enter, mount, pack, configure and delete" \
             back      "Back" || return $?
         case "$c" in
@@ -185,7 +185,7 @@ menu_rootfs_ish_aok() {
     local c
     while true; do
         tui_capture_menu c tui_menu_no_tags "Rootfs — iSH-AOK" \
-"iOS-linuxkit and its AOT JIT pipeline, Bedrock-AOK and app roots." \
+"iOS-linuxkit and its AOT JIT pipeline, Bedrock-AOK and app roots.$(tui_hint_line Open)" \
             ioskit     "iOS-linuxkit — runtime, guest images, AOT and tuning" \
             bedrock    "Bedrock-AOK — install and manage a multi-distro environment" \
             guestroots "AOK app roots — catalog, install, mount or enter" \
@@ -208,7 +208,7 @@ menu_ios_linuxkit() {
     systui_ioskit_cache_warm
     while true; do
         tui_capture_menu c tui_menu_no_tags "iOS-linuxkit for iSH-AOK" \
-            "Install, configure and operate iOS-linuxkit guest root filesystems.\n\n$(systui_ioskit_state_summary)\n\n$(systui_ioskit_recommendation)" \
+            "Install, configure and operate iOS-linuxkit guest root filesystems.\n\n$(systui_ioskit_state_summary)\n\n$(systui_ioskit_recommendation)$(tui_hint_line Open)" \
             setup    "Install / configure — guided setup, profile and paths" \
             guestfs  "Guest root filesystems — import, export, run and host access" \
             optimize "iSH-AOK image tuning — performance profiles and runtime features" \
