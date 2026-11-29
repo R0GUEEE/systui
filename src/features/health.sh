@@ -328,7 +328,7 @@ menu_health_repairs() {
 menu_health() {
     while true; do
         local c out
-        c=$(tui_menu "System Health" "Scan system health, review diagnostics, or run conservative repairs:" \
+        c=$(tui_menu "System Health" "Scan system health, review diagnostics, or run conservative repairs:$(tui_hint_line Run)" \
             dashboard "Quick health dashboard" \
             full "Run full health scan" \
             packages "Package integrity and dependency scan" \

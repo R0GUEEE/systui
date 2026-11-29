@@ -125,7 +125,7 @@ menu_rootfs() {
     while true; do
         tui_capture_menu c tui_menu_no_tags "Rootfs" \
 "Build, acquire, run and inspect Linux root filesystems.
-iSH-AOK features and container resources are their own groups." \
+iSH-AOK features and container resources are their own groups.$(tui_hint_line Open)" \
             acquire   "Build or download a rootfs — local build, prebuilt images, bootstrap tools" \
             manage    "Use an existing rootfs — chroot workbench" \
             distros   "Distro managers — tools that install and own distributions" \

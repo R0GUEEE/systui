@@ -37,7 +37,7 @@ menu_sysconfig() {
     local c
     while true; do
         tui_capture_menu c tui_menu_no_tags "System Configuration" \
-            "Detected: package manager = ${PM:-unknown}, init = ${INIT:-unknown}" \
+            "Detected: package manager = ${PM:-unknown}, init = ${INIT:-unknown}$(tui_hint_line Open)" \
             system       "System basics — hostname, timezone, system scan" \
             packages     "Packages, catalogue, repositories and managers" \
             shells       "Shells, prompts and plugins" \
@@ -99,7 +99,7 @@ menu_packages() {
     local c
     while true; do
         tui_capture_menu c tui_menu_no_tags "Package Configuration [${PM:-unknown}]" \
-            "Select a package-management section:" \
+            "Select a package-management section:$(tui_hint_line Open)" \
             packages  "Install, remove, search and update packages" \
             catalogue "Software catalogue" \
             repos      "Repositories and signing keys" \
