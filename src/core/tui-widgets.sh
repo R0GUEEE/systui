@@ -99,11 +99,10 @@ tui_geometry() { # <kind> -> "height width list-height" and TUI_H/TUI_W/TUI_LIST
 ###############################################################################
 # THEME AND KEY HINTS
 ###############################################################################
-# dialog 1.3 understands light/dark colour themes (`--theme auto` follows the
-# terminal). Brush-based theming needs a dialogrc, which this project does not
-# install, so the theme flag is the only colour control that works on every
-# supported build. `SYSTUI_TUI_THEME=none` disables it for plain terminals and
-# test harnesses; unknown theme names fall back to auto.
+# Standard dialog builds do not support a `--theme` option. Keep this helper
+# for compatibility with the shared spawn path, but leave palette selection to
+# dialog's own configuration instead of passing an option that prevents it
+# from opening.
 
 # systui_tui_opt <option> [value...] — append an option unless it is disabled.
 systui_tui_opt() {
@@ -116,19 +115,7 @@ systui_tui_opt() {
 # Each widget asks this once per call; the result is a short option string that
 # systui_tui_run splices into the command line.
 tui_theme_options() {
-    local theme="${SYSTUI_TUI_THEME:-auto}"
-    case " ${SYSTUI_TUI_DISABLE:-} " in *" theme "*) return 0 ;; esac
-    case "$theme" in
-        light|dark)
-            printf '%s\n' "--theme $theme" ;;
-        none)
-            return 0 ;;
-        *)
-            # auto: ask dialog for the palette that matches the terminal
-            # background. Dialog picks light or dark from the terminal itself,
-            # so this is safe on hosts without a dialogrc.
-            printf '%s\n' "--theme auto" ;;
-    esac
+    return 0
 }
 
 # systui_tui_run <widget-args...> — the single place every widget is spawned.

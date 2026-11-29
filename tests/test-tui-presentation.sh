@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TUI presentation guards: theme selection, the hint footer and the single
+# TUI presentation guards: supported dialog options, the hint footer and the single
 # widget spawn point. These are what a user notices on a light terminal or a
 # narrow iSH screen, and they are easy to break without a test.
 set -euo pipefail
@@ -22,21 +22,15 @@ others=$(grep -nE '^[[:space:]]*"?\$\{?DIALOG' "$FILE" | grep -v -- '--backtitle
 [ -z "$others" ] || fail "unexpected \$DIALOG use: $others"
 pass 'single spawn point'
 
-# --- theme selection ---------------------------------------------------------
-export SYSTUI_TUI_THEME=dark
-[ "$(tui_theme_options)" = '--theme dark' ] || fail 'dark theme not selected'
-export SYSTUI_TUI_THEME=light
-[ "$(tui_theme_options)" = '--theme light' ] || fail 'light theme not selected'
-export SYSTUI_TUI_THEME=auto
-[ "$(tui_theme_options)" = '--theme auto' ] || fail 'auto theme not selected'
-export SYSTUI_TUI_THEME=none
-[ -z "$(tui_theme_options)" ] || fail 'none still emits options'
-export SYSTUI_TUI_THEME=purple
-[ "$(tui_theme_options)" = '--theme auto' ] || fail 'unknown theme does not fall back to auto'
-export SYSTUI_TUI_THEME=dark SYSTUI_TUI_DISABLE=theme
-[ -z "$(tui_theme_options)" ] || fail 'disable switch ignored'
+# --- no unsupported dialog theme option --------------------------------------
+for theme in auto light dark none purple; do
+    SYSTUI_TUI_THEME="$theme"
+    [ -z "$(tui_theme_options)" ] || fail "theme setting emitted unsupported options: $theme"
+done
+SYSTUI_TUI_DISABLE=theme
+[ -z "$(tui_theme_options)" ] || fail 'theme disable switch emitted options'
 unset SYSTUI_TUI_THEME SYSTUI_TUI_DISABLE
-pass 'theme selection'
+pass 'no unsupported theme option'
 
 # --- hint footer -------------------------------------------------------------
 export SYSTUI_TUI_HINTS=1
@@ -65,9 +59,10 @@ export DIALOG="$REC" SYSTUI_TUI_THEME=light SYSTUI_TUI_HINTS=1 BACKTITLE='test �
 tui_msg 'Title' 'Body'
 line=$(cat "$TUI_REC_OUT")
 case "$line" in
-    '--backtitle test · systui --theme light --title Title --msgbox Body '*) ;;
+    '--backtitle test · systui --title Title --msgbox Body '*) ;;
     *) fail "widget option order changed: $line" ;;
 esac
+case "$line" in *'--theme'*) fail 'widget passed unsupported --theme option' ;; esac
 pass 'widget option order'
 
 # --- narrow terminals keep a usable list -------------------------------------
