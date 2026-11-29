@@ -181,6 +181,19 @@ tui_geometry
 
 The UI must remain usable on narrow iSH terminals.
 
+Every widget spawns through `systui_tui_run`, which adds the colour theme
+(`--theme auto|light|dark`, or none) and the backtitle. Do not call `$DIALOG`
+from a feature: a direct call bypasses the theme and the error reporter.
+
+- `SYSTUI_TUI_THEME=auto|light|dark|none` — palette. `auto` follows the
+  terminal; `none` is for plain terminals and test harnesses.
+- `SYSTUI_TUI_DISABLE=theme` — drop the theme switch without changing the name.
+- `SYSTUI_TUI_HINTS=0` — hide the `tui_hint_line` footer (dialog has no footer
+  field, so the hint is the last line of the menu text).
+
+`tui_hint_line <enter-label> [extra]` appends keys that work in every dialog
+build. Do not advertise keys that depend on a dialogrc or a newer dialog.
+
 ## Testing requirements
 
 Every new module must pass:

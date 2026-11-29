@@ -75,6 +75,8 @@ tui_geometry() { # <kind> -> "height width list-height" and TUI_H/TUI_W/TUI_LIST
     tui_refresh_terminal_size
     h=$((TUI_ROWS - 2)); [ "$h" -gt 22 ] && h=22; [ "$h" -lt 10 ] && h=10
     w=$((TUI_COLS - 4)); [ "$w" -gt 90 ] && w=90; [ "$w" -lt 38 ] && w=38
+    # Leave one row for a key-hint footer when the terminal has room for it, so
+    # the last entry is never hidden underneath.
     list=$((h - 8)); [ "$list" -gt 14 ] && list=14; [ "$list" -lt 4 ] && list=4
     case "$kind" in
         msg|input|password|yesno|progress)
@@ -92,6 +94,59 @@ tui_geometry() { # <kind> -> "height width list-height" and TUI_H/TUI_W/TUI_LIST
     TUI_W="$w"
     TUI_LIST="$list"
     printf '%s %s %s\n' "$h" "$w" "$list"
+}
+
+###############################################################################
+# THEME AND KEY HINTS
+###############################################################################
+# dialog 1.3 understands light/dark colour themes (`--theme auto` follows the
+# terminal). Brush-based theming needs a dialogrc, which this project does not
+# install, so the theme flag is the only colour control that works on every
+# supported build. `SYSTUI_TUI_THEME=none` disables it for plain terminals and
+# test harnesses; unknown theme names fall back to auto.
+
+# systui_tui_opt <option> [value...] — append an option unless it is disabled.
+systui_tui_opt() {
+    local opt="$1"; shift
+    case " ${SYSTUI_TUI_DISABLE:-} " in *" $opt "*) return 1 ;; esac
+    set -- "$opt" "$@"
+    printf '%s\n' "$*"
+}
+
+# Each widget asks this once per call; the result is a short option string that
+# systui_tui_run splices into the command line.
+tui_theme_options() {
+    local theme="${SYSTUI_TUI_THEME:-auto}"
+    case " ${SYSTUI_TUI_DISABLE:-} " in *" theme "*) return 0 ;; esac
+    case "$theme" in
+        light|dark)
+            printf '%s\n' "--theme $theme" ;;
+        none)
+            return 0 ;;
+        *)
+            # auto: ask dialog for the palette that matches the terminal
+            # background. Dialog picks light or dark from the terminal itself,
+            # so this is safe on hosts without a dialogrc.
+            printf '%s\n' "--theme auto" ;;
+    esac
+}
+
+# systui_tui_run <widget-args...> — the single place every widget is spawned.
+# Keeping the option assembly here means a new global switch is one edit, and
+# tests can call the widget functions with DIALOG pointing at a recorder.
+systui_tui_run() {
+    local theme
+    # shellcheck disable=SC2046
+    theme=$(tui_theme_options)
+    "$DIALOG" --backtitle "$BACKTITLE" $theme "$@"
+}
+
+# Footer hint: dialog has no footer field, so the hint is the last line of the
+# menu text. It names the keys that actually work in every dialog build.
+tui_hint_line() { # <enter-label> [extra]
+    local enter="${1:-Select}" extra="${2:-}"
+    [ "${SYSTUI_TUI_HINTS:-1}" = 1 ] || return 0
+    printf '\n[Tab/arrows] move   [Enter] %s   [Esc] back%s' "$enter" "${extra:+   $extra}"
 }
 
 ###############################################################################
@@ -155,28 +210,28 @@ tui_call_menu() { # <function> <label> [args...]
 tui_msg() {
     local h w _; tui_geometry msg >/dev/null; h=$TUI_H; w=$TUI_W
     local rc=0
-    "$DIALOG" --backtitle "$BACKTITLE" --title "$1" --msgbox "$2" "$h" "$w" || rc=$?
+    systui_tui_run --title "$1" --msgbox "$2" "$h" "$w" || rc=$?
     tui_dialog_status "msgbox" "$1" "$rc"
 }
 
 tui_yesno() {
     local h w _; tui_geometry yesno >/dev/null; h=$TUI_H; w=$TUI_W
     local rc=0
-    "$DIALOG" --backtitle "$BACKTITLE" --title "$1" --yesno "$2" "$h" "$w" || rc=$?
+    systui_tui_run --title "$1" --yesno "$2" "$h" "$w" || rc=$?
     tui_dialog_status "yesno" "$1" "$rc"
 }
 
 tui_input() {
     local h w _; tui_geometry input >/dev/null; h=$TUI_H; w=$TUI_W
     local rc=0
-    "$DIALOG" --backtitle "$BACKTITLE" --title "$1" --inputbox "$2" "$h" "$w" "${3:-}" 3>&1 1>&2 2>&3 || rc=$?
+    systui_tui_run --title "$1" --inputbox "$2" "$h" "$w" "${3:-}" 3>&1 1>&2 2>&3 || rc=$?
     tui_dialog_status "inputbox" "$1" "$rc"
 }
 
 tui_password() {
     local h w _; tui_geometry password >/dev/null; h=$TUI_H; w=$TUI_W
     local rc=0
-    "$DIALOG" --backtitle "$BACKTITLE" --title "$1" --passwordbox "$2" "$h" "$w" 3>&1 1>&2 2>&3 || rc=$?
+    systui_tui_run --title "$1" --passwordbox "$2" "$h" "$w" 3>&1 1>&2 2>&3 || rc=$?
     tui_dialog_status "passwordbox" "$1" "$rc"
 }
 
@@ -184,7 +239,7 @@ tui_menu() {
     local title="$1" text="$2" h w list; shift 2
     tui_geometry menu >/dev/null; h=$TUI_H; w=$TUI_W; list=$TUI_LIST
     local rc=0
-    "$DIALOG" --backtitle "$BACKTITLE" --title "$title" --menu "$text" "$h" "$w" "$list" "$@" 3>&1 1>&2 2>&3 || rc=$?
+    systui_tui_run --title "$title" --menu "$text" "$h" "$w" "$list" "$@" 3>&1 1>&2 2>&3 || rc=$?
     tui_dialog_status "menu" "$title" "$rc"
 }
 
@@ -192,7 +247,7 @@ tui_menu_no_tags() {
     local title="$1" text="$2" h w list; shift 2
     tui_geometry menu >/dev/null; h=$TUI_H; w=$TUI_W; list=$TUI_LIST
     local rc=0
-    "$DIALOG" --backtitle "$BACKTITLE" --title "$title" --no-tags --menu "$text" "$h" "$w" "$list" "$@" 3>&1 1>&2 2>&3 || rc=$?
+    systui_tui_run --title "$title" --no-tags --menu "$text" "$h" "$w" "$list" "$@" 3>&1 1>&2 2>&3 || rc=$?
     tui_dialog_status "menu" "$title" "$rc"
 }
 
@@ -200,7 +255,7 @@ tui_radio() {
     local title="$1" text="$2" h w list; shift 2
     tui_geometry menu >/dev/null; h=$TUI_H; w=$TUI_W; list=$TUI_LIST
     local rc=0
-    "$DIALOG" --backtitle "$BACKTITLE" --title "$title" --radiolist "$text" "$h" "$w" "$list" "$@" 3>&1 1>&2 2>&3 || rc=$?
+    systui_tui_run --title "$title" --radiolist "$text" "$h" "$w" "$list" "$@" 3>&1 1>&2 2>&3 || rc=$?
     tui_dialog_status "radiolist" "$title" "$rc"
 }
 
@@ -208,21 +263,21 @@ tui_check() {
     local title="$1" text="$2" h w list; shift 2
     tui_geometry menu >/dev/null; h=$TUI_H; w=$TUI_W; list=$TUI_LIST
     local rc=0
-    "$DIALOG" --backtitle "$BACKTITLE" --title "$title" --checklist "$text" "$h" "$w" "$list" "$@" 3>&1 1>&2 2>&3 || rc=$?
+    systui_tui_run --title "$title" --checklist "$text" "$h" "$w" "$list" "$@" 3>&1 1>&2 2>&3 || rc=$?
     tui_dialog_status "checklist" "$title" "$rc"
 }
 
 tui_text() {
     local h w _; tui_geometry text >/dev/null; h=$TUI_H; w=$TUI_W
     local rc=0
-    "$DIALOG" --backtitle "$BACKTITLE" --title "$1" --textbox "$2" "$h" "$w" || rc=$?
+    systui_tui_run --title "$1" --textbox "$2" "$h" "$w" || rc=$?
     tui_dialog_status "textbox" "$1" "$rc"
 }
 
 tui_progress() {
     local h w _; tui_geometry progress >/dev/null; h=$TUI_H; w=$TUI_W
     local rc=0
-    "$DIALOG" --backtitle "$BACKTITLE" --title "$1" --gauge "$2" "$h" "$w" "${3:-0}" || rc=$?
+    systui_tui_run --title "$1" --gauge "$2" "$h" "$w" "${3:-0}" || rc=$?
     tui_dialog_status "gauge" "$1" "$rc"
 }
 

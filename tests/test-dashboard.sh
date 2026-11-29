@@ -8,6 +8,8 @@ bash -n src/features/dashboard.sh
 
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 # shellcheck disable=SC1091
+. src/core/tui-widgets.sh
+# shellcheck disable=SC1091
 . src/features/dashboard.sh
 
 fail() { echo "FAIL: $*" >&2; exit 1; }

@@ -276,7 +276,8 @@ systui_dash_menu() {
     local c text
     while true; do
         text=$(systui_dash_collect)
-        tui_capture_menu c tui_menu_no_tags "systui dashboard" "$(systui_dash_text "$text")" \
+        tui_capture_menu c tui_menu_no_tags "systui dashboard" \
+            "$(systui_dash_text "$text")$(tui_hint_line Open)" \
             health   "System health — full report, repairs and cleanup" \
             rootfs   "Root filesystems — build, acquire and workbench" \
             ish_aok  "iSH-AOK — iOS-linuxkit runtime, AOT JIT and optimization" \
@@ -304,7 +305,7 @@ main_menu() {
     local choice runtime rc
     runtime="${SYSTUI_ENVIRONMENT:-unknown}"
     while true; do
-        choice=$(tui_menu "Main Menu" "Runtime: $runtime  ·  Init: ${INIT:-unknown}  ·  Packages: ${PM:-unknown}\n\nOpen the live dashboard for a one-screen overview, or jump straight to a section." \
+        choice=$(tui_menu "Main Menu" "Runtime: $runtime  ·  Init: ${INIT:-unknown}  ·  Packages: ${PM:-unknown}\n\nOpen the live dashboard for a one-screen overview, or jump straight to a section.$(tui_hint_line Open 'Quit on quit')" \
             dashboard "Dashboard — system overview and status" \
             health "System Health & diagnostics" \
             ish_aok "iSH-AOK Tools" \
