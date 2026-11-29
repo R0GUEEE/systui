@@ -670,7 +670,8 @@ main_menu() {
     while true; do
         local choice runtime rc
         runtime="${SYSTUI_ENVIRONMENT:-unknown}"
-        choice=$(tui_menu "Main Menu" "Runtime: $runtime  ·  Init: ${INIT:-unknown}  ·  Packages: ${PM:-unknown}\n\nsystui — choose a section:" \
+        choice=$(tui_menu "Main Menu" "Runtime: $runtime  ·  Init: ${INIT:-unknown}  ·  Packages: ${PM:-unknown}\n\nOpen the live dashboard for a one-screen overview, or jump straight to a section." \
+            dashboard "Dashboard — system overview and status" \
             health "System Health & diagnostics" \
             ish_aok "iSH-AOK Tools" \
             rootfs "Root Filesystems — build, enter and manage" \
@@ -687,6 +688,7 @@ main_menu() {
                 ;;
         esac
         case "$choice" in
+            dashboard) systui_dash_menu ;;
             health) tui_call_menu menu_health "System Health" ;;
             ish_aok) tui_call_menu menu_ish_aok_tools "iSH-AOK Tools" ;;
             rootfs) tui_call_menu menu_rootfs "Root Filesystems" ;;

@@ -20,13 +20,13 @@ tui_menu_no_tags() {
     depth=0; [ -e "$tmp/selected" ] && depth=$(wc -l < "$tmp/selected")
     case "$depth" in
         0) echo ish; printf 'x\n' >> "$tmp/selected" ;;
-        1) echo aot; printf 'x\n' >> "$tmp/selected" ;;
+        1) echo ioskit; printf 'x\n' >> "$tmp/selected" ;;
         *) echo back; printf 'x\n' >> "$tmp/selected" ;;
     esac
 }
-menu_ios_linuxkit_aot() { echo invoked > "$tmp/opened"; }
+menu_ios_linuxkit() { echo invoked > "$tmp/opened"; }
 menu_rootfs
-[ -f "$tmp/opened" ] || { echo 'AOT not dispatched through the iSH-AOK group' >&2; exit 1; }
+[ -f "$tmp/opened" ] || { echo 'combined iOS-linuxkit/AOT entry not dispatched through iSH-AOK group' >&2; exit 1; }
 for tag in acquire manage distros containers ish back; do
     grep -qx "$tag" "$tmp/rootfs-args" || { echo "Missing rootfs group: $tag" >&2; exit 1; }
 done
@@ -58,7 +58,7 @@ guestroots_state=closed; menu_rootfs; [ "$guestroots_state" = opened ]
 printf 'x\n' > "$tmp/selected"
 tui_menu_no_tags() { printf '%s\n' "$@" > "$tmp/ish-args"; echo back; return 0; }
 menu_rootfs_ish_aok
-for tag in aot bedrock guestroots ioskit back; do
+for tag in ioskit bedrock guestroots back; do
     grep -qx "$tag" "$tmp/ish-args" || { echo "Missing iSH-AOK entry: $tag" >&2; exit 1; }
 done
 # The acquire group still offers the guided builder.

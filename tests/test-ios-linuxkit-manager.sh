@@ -58,17 +58,15 @@ pass 'no exported functions'
 bash -n "$integration"
 
 grep -Fq 'menu_rootfs()' "$integration" || fail 'late integration does not own the Rootfs menu'
-# Rootfs is an index of groups; the iSH-AOK features (AOT, Bedrock, app roots,
-# iOS-linuxkit) live in menu_rootfs_ish_aok inside the same module.
+# Rootfs groups iSH-AOK applications under one iOS-linuxkit entry; the
+# iOS-linuxkit front door in turn owns the AOT JIT pipeline.
 grep -Fq 'ish       "iSH-AOK — AOT, Bedrock-AOK, app roots and iOS-linuxkit"' "$integration" || fail 'Rootfs does not expose the iSH-AOK group'
-grep -Fq 'aot        "Ahead-of-time JIT — status, guided workflow and stages"' "$integration" || fail 'iSH-AOK group does not expose AOT'
-grep -Fq 'tui_call_menu menu_ios_linuxkit_aot "Ahead-of-time JIT"' "$integration" || fail 'Rootfs iOS-linuxkit entry is not dispatched'
-grep -Fq 'ioskit     "iOS-linuxkit — setup, guest images, tuning and diagnostics"' "$integration" || fail 'iSH-AOK group does not expose iOS-linuxkit'
-grep -Fq 'tui_call_menu menu_ios_linuxkit "iOS-linuxkit"' "$integration" || fail 'iOS-linuxkit front door is not dispatched from the iSH-AOK group'
+grep -Fq 'ioskit     "iOS-linuxkit — runtime, guest images, AOT and tuning"' "$integration" || fail 'iSH-AOK group does not expose the combined runtime and AOT tool'
+grep -Fq 'tui_call_menu menu_ios_linuxkit "iOS-linuxkit / AOT JIT"' "$integration" || fail 'Rootfs combined entry is not dispatched'
+grep -Fq 'aot      "AOT JIT — guided pipeline, stages, workspace and status"' "$integration" || fail 'Unified iOS-linuxkit menu does not expose the AOT pipeline'
 # The System Configuration front door must not grow its own iOS-Linuxkit entry.
-# Only $base_file is inspected: the Rootfs integration legitimately owns an
-# `aot ... "Ahead-of-time JIT"` line (asserted above), so including it
-# here made this guard reject the very entry the check above requires.
+# Only $base_file is inspected: the Rootfs integration owns the AOT section,
+# so include it only in the route assertions above, not in this legacy check.
 if grep -Eq '^[[:space:]]*aok[[:space:]]+.*iSH-AOK / iOS LinuxKit|^[[:space:]]*ioskit[[:space:]]+.*iOS-linuxkit' "$base_file"; then
     fail 'iOS-linuxkit leaked back into System Configuration'
 fi
@@ -251,6 +249,7 @@ pass 'dev library state distinguishes missing from unknown'
     # shellcheck disable=SC1090
     . "$module"
     . "$repo_root/src/features/111-ios-linuxkit-autoconfig-aot.sh"
+    . "$repo_root/src/features/117-ios-linuxkit-aot-utility.sh"
     tui_text() { :; }
     tui_msg() { :; }
     tui_yesno() { return 1; }
@@ -283,7 +282,7 @@ pass 'dev library state distinguishes missing from unknown'
 
     # Every menu, so a re-nesting cannot leave a page unreachable.
     for fn in menu_ios_linuxkit systui_ioskit_status_menu systui_ioskit_setup_menu systui_ioskit_setup_config_menu \
-              systui_ioskit_guestfs_menu systui_ioskit_verify_menu systui_ioskit_settings_menu \
+              menu_ios_linuxkit_aot ios_aot_stages_menu systui_ioskit_guestfs_menu systui_ioskit_verify_menu systui_ioskit_settings_menu \
               systui_ioskit_source_menu systui_ioskit_build_menu systui_ioskit_maintenance_menu \
               systui_ioskit_settings_config_menu systui_ioskit_settings_guest_menu \
               systui_ioskit_settings_pin_menu systui_ioskit_images_menu systui_ioskit_image_add_menu \

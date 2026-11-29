@@ -185,18 +185,15 @@ menu_rootfs_ish_aok() {
     local c
     while true; do
         tui_capture_menu c tui_menu_no_tags "Rootfs — iSH-AOK" \
-"iOS-linuxkit, Bedrock and the AOT toolchain. None of these install an
-app image for you." \
-            aot        "Ahead-of-time JIT — status, guided workflow and stages" \
+"iOS-linuxkit and its AOT JIT pipeline, Bedrock-AOK and app roots." \
+            ioskit     "iOS-linuxkit — runtime, guest images, AOT and tuning" \
             bedrock    "Bedrock-AOK — install and manage a multi-distro environment" \
             guestroots "AOK app roots — catalog, install, mount or enter" \
-            ioskit     "iOS-linuxkit — setup, guest images, tuning and diagnostics" \
             back       "Back" || return $?
         case "$c" in
-            aot)        tui_call_menu menu_ios_linuxkit_aot "Ahead-of-time JIT" ;;
+            ioskit)     tui_call_menu menu_ios_linuxkit "iOS-linuxkit / AOT JIT" ;;
             bedrock)    tui_call_menu menu_bedrock_aok "Bedrock-AOK" ;;
             guestroots) tui_call_menu systui_aok_roots_menu "AOK app roots" ;;
-            ioskit)     tui_call_menu menu_ios_linuxkit "iOS-linuxkit" ;;
             back|'')    return 0 ;;
         esac
     done
@@ -212,11 +209,12 @@ menu_ios_linuxkit() {
     while true; do
         tui_capture_menu c tui_menu_no_tags "iOS-linuxkit for iSH-AOK" \
             "Install, configure and operate iOS-linuxkit guest root filesystems.\n\n$(systui_ioskit_state_summary)\n\n$(systui_ioskit_recommendation)" \
-            setup    "Install / setup — guided quick setup or advanced controls" \
+            setup    "Install / configure — guided setup, profile and paths" \
             guestfs  "Guest root filesystems — import, export, run and host access" \
             optimize "iSH-AOK image tuning — performance profiles and runtime features" \
-            status   "Status and diagnostics — host, source, tools and limits" \
-            verify   "Validate and release — gates, versions and AOT" \
+            aot      "AOT JIT — guided pipeline, stages, workspace and status" \
+            status   "Status and diagnostics — host, source, tools, limits and AOT" \
+            verify   "Validate and release — gates and packaging" \
             settings "Settings — paths, branch, pin and session switches" \
             about    "About iOS LinuxKit" \
             back     "Back to Rootfs" || return $?
@@ -224,6 +222,7 @@ menu_ios_linuxkit() {
             setup)    systui_ioskit_setup_menu; systui_ioskit_cache_warm ;;
             guestfs)  systui_ioskit_guestfs_menu; systui_ioskit_cache_warm ;;
             optimize) systui_aok_ioskit_menu ;;
+            aot)      menu_ios_linuxkit_aot ;;
             status)   systui_ioskit_status_menu ;;
             verify)   systui_ioskit_verify_menu ;;
             settings) systui_ioskit_settings_menu ;;
