@@ -250,6 +250,7 @@ pass 'dev library state distinguishes missing from unknown'
 (
     # shellcheck disable=SC1090
     . "$module"
+    . "$repo_root/src/features/111-ios-linuxkit-autoconfig-aot.sh"
     tui_text() { :; }
     tui_msg() { :; }
     tui_yesno() { return 1; }
