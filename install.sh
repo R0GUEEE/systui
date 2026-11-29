@@ -632,10 +632,12 @@ BACKTITLE="${SYSTUI_ENVIRONMENT:-linux} · systui v${SYSTUI_VERSION:-dev}"
 export BACKTITLE
 require_root || startup_die "root privileges are required"
 
-# A terminal UI cannot draw without a terminal. Some launchers (an app exec
-# channel, a wrapper that captures output) hand over only some descriptors: if
-# /dev/tty exists, the missing ones are attached to it instead of refusing to
-# start. Only when no controlling terminal exists is this a real error.
+# A terminal UI only needs somewhere to draw (stdout) and a terminal for
+# input. dialog itself reads keystrokes from the tty device, so a launcher that
+# pipes stdin in (an app exec channel, `... | systui`) still works; the strict
+# three-descriptor gate did not, and refused to start on a host that had
+# "tty yes/no/yes". Missing descriptors are attached to /dev/tty when one
+# exists; only a process with no controlling terminal is a real error.
 systui_ensure_tty() {
     local fd
     for fd in 0 1 2; do
@@ -649,10 +651,12 @@ systui_ensure_tty() {
 systui_startup_check() {
     command -v "$DIALOG" >/dev/null 2>&1 || startup_die "dialog executable not found: $DIALOG"
     systui_ensure_tty
-    [ -t 0 ] || startup_die "stdin is not a terminal and /dev/tty is unavailable — start systui from an interactive terminal"
-    [ -t 1 ] || startup_die "stdout is not a terminal and /dev/tty is unavailable — start systui from an interactive terminal"
-    [ -t 2 ] || startup_die "stderr is not a terminal and /dev/tty is unavailable — start systui from an interactive terminal"
     [ -n "${TERM:-}" ] || startup_die "TERM is not set"
+    # stdout/stderr carry the interface and stdin is its input. Reattached
+    # descriptors above also satisfy this; only a process with no terminal at
+    # all reaches the message.
+    [ -t 1 ] || [ -t 2 ] || startup_die "neither stdout nor stderr is a terminal — start systui from an interactive terminal"
+    [ -t 0 ] || [ -t 2 ] || startup_die "neither stdin nor stderr is a terminal — start systui from an interactive terminal"
     if command -v tput >/dev/null 2>&1 && ! tput cols >/dev/null 2>&1; then
         startup_die "terminal type '$TERM' has no usable terminfo entry"
     fi
