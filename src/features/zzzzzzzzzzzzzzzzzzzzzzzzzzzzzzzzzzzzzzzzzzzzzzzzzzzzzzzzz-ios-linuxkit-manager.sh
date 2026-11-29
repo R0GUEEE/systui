@@ -3284,7 +3284,7 @@ menu_ios_linuxkit() {
     while true; do
         tui_capture_menu c tui_menu_no_tags "iOS-linuxkit configuration" \
             "Configure iOS-linuxkit for iSH-AOK.\n\n$(systui_ioskit_state_summary)\n\n$(systui_ioskit_recommendation)" \
-            setup    "Install / quick start — one guided run (profile, build, guest)" \
+            setup    "Install / configure — guided setup, profile and paths" \
             guestfs  "Guest root filesystems — download any distro, import, run" \
             aot      "AOT JIT — guided pipeline, stages and toolchain" \
             verify   "Validate and release — gates, versions, packaging" \

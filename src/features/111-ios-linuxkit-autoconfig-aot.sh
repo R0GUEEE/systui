@@ -387,21 +387,43 @@ systui_ioskit_setup_menu() {
     local c
     while true; do
         tui_capture_menu c tui_menu_no_tags "iOS-linuxkit setup" \
-            "Configure and install iOS-linuxkit for iSH-AOK.
-
-Checkout: $(systui_ioskit_version)
-Profile : $(systui_ioskit_profile_label)" \
-            quick    "Install and build — run the saved profile now" \
-            profile  "Setup profile — runtime, runtime + AOT, or full" \
-            detect   "Re-detect paths and tools — changes no builds" \
-            advanced "Advanced — source, dependencies, build, maintenance" \
-            back     "Back" || return $?
+            "A simple path from empty checkout to a working iSH-AOK guest.\n\nCheckout: $(systui_ioskit_version)\nRuntime: $(systui_ioskit_ish_bin || printf 'not built')\nProfile: $(systui_ioskit_profile_label)" \
+            install    "Install / update and build — guided, recommended" \
+            configure "Choose setup profile and working directories" \
+            diagnose  "Check host, tools and current setup" \
+            advanced  "Advanced controls — source, individual builds, maintenance" \
+            back      "Back" || return $?
         case "$c" in
-            quick)    systui_ioskit_run_profile ;;
-            profile)  systui_ioskit_profile_menu ;;
-            detect)   systui_ioskit_autoconfigure ;;
+            install)
+                if tui_yesno "Install iOS-linuxkit" "Run the guided $(systui_ioskit_profile_label) workflow now?\n\nThis may download source, install build dependencies, compile the runtime and create the selected guest setup."; then
+                    systui_ioskit_run_profile || tui_msg "Install iOS-linuxkit" "Setup stopped after a failed step. Read the command output above, fix the reported issue, then run Install again. Completed steps are retained."
+                fi ;;
+            configure) systui_ioskit_setup_config_menu ;;
+            diagnose) systui_ioskit_status_screen ;;
             advanced) systui_ioskit_advanced_setup_menu ;;
-            back|'')  return 0 ;;
+            back|'') return 0 ;;
+        esac
+    done
+}
+
+# Normal users configure only the intent and workspace; source/build controls
+# remain available under Advanced.
+systui_ioskit_setup_config_menu() {
+    local c
+    while true; do
+        tui_capture_menu c tui_menu_no_tags "Configure installation" \
+            "Select how much to set up. Current: $(systui_ioskit_profile_label)\n\nThe profile controls install steps; the workspace is shared by the AOT tools." \
+            profile   "Setup profile — runtime, runtime + AOT, or full guest" \
+            paths     "Auto-detect and save project paths" \
+            workspace "Set AOT workspace ($(systui_ioskit_aot_root))" \
+            settings  "Source repository, branch and image paths" \
+            back      "Back" || return $?
+        case "$c" in
+            profile) systui_ioskit_profile_menu ;;
+            paths) systui_ioskit_autoconfigure ;;
+            workspace) systui_ioskit_aot_paths_prompt ;;
+            settings) systui_ioskit_settings_config_menu ;;
+            back|'') return 0 ;;
         esac
     done
 }

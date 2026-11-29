@@ -281,7 +281,7 @@ pass 'dev library state distinguishes missing from unknown'
     }
 
     # Every menu, so a re-nesting cannot leave a page unreachable.
-    for fn in menu_ios_linuxkit systui_ioskit_status_menu systui_ioskit_setup_menu \
+    for fn in menu_ios_linuxkit systui_ioskit_status_menu systui_ioskit_setup_menu systui_ioskit_setup_config_menu \
               systui_ioskit_guestfs_menu systui_ioskit_verify_menu systui_ioskit_settings_menu \
               systui_ioskit_source_menu systui_ioskit_build_menu systui_ioskit_maintenance_menu \
               systui_ioskit_settings_config_menu systui_ioskit_settings_guest_menu \
@@ -299,7 +299,7 @@ pass 'dev library state distinguishes missing from unknown'
     #
     # The count comes from the tui_capture_menu call itself, not from the
     # reformatted output of `declare -f`, which re-wraps the arguments.
-    for fn in menu_ios_linuxkit systui_ioskit_status_menu systui_ioskit_setup_menu \
+    for fn in menu_ios_linuxkit systui_ioskit_status_menu systui_ioskit_setup_menu systui_ioskit_setup_config_menu \
               systui_ioskit_guestfs_menu systui_ioskit_verify_menu systui_ioskit_settings_menu \
               systui_ioskit_source_menu systui_ioskit_build_menu systui_ioskit_maintenance_menu \
               systui_ioskit_settings_config_menu systui_ioskit_settings_guest_menu \
