@@ -94,9 +94,12 @@ systui_pkg_native_search_pm() {
 # substitution subshell; the version this shell started with is restored below
 # so the lookup still sees a function the caller exported.
 _systui_pkg_fx() { # <tag> → 0 when a function with that name exists
-    local init="${_SYSTUI_PKG_INIT_FUNCS:-}"
+    local init="${_SYSTUI_PKG_INIT_FUNCS:-}" kind
     [ -n "$init" ] && case "$init" in *" $1 "*) return 0 ;; esac
-    type -t "$1" 2>/dev/null | grep -qx function
+    # Builtin test, not `type | grep`: the external grep stops answering
+    # after a few of these in a row under iSH and stalls the caller.
+    kind=$(type -t "$1" 2>/dev/null) || return 1
+    [ "$kind" = function ]
 }
 
 # Run a manager command. When it was a shell function at load time it is
@@ -596,12 +599,15 @@ systui_pkg_unified_search() { # [preset term]
 # that only checked `command -v` would quietly fall back to "/usr/bin/npm" —
 # not the wrapper the caller installed (or, in tests, not the stub).
 _systui_pkg_record_functions() {
-    local tag cmd label _kind found=''
+    local tag cmd label _kind found='' kind
     while IFS='|' read -r tag cmd label _kind; do
         [ -n "$tag" ] || continue
-        if type -t "$cmd" 2>/dev/null | grep -qx function; then
-            found="$found $cmd"
-        fi
+        # Ask the shell itself instead of piping `type` into grep. iSH's
+        # sandboxed /bin/grep stops answering after a short loop of
+        # `type | grep` pairs, which hung the whole feature load before the
+        # first menu appeared; the builtin cannot hang and forks nothing.
+        kind=$(type -t "$cmd" 2>/dev/null) || continue
+        [ "$kind" = function ] && found="$found $cmd"
     done <<< "$SYSTUI_PKG_SEARCH_BACKENDS"
     _SYSTUI_PKG_INIT_FUNCS=" $found "
     export _SYSTUI_PKG_INIT_FUNCS
