@@ -157,6 +157,52 @@ systui_ioskit_profile_label() {
     esac
 }
 
+# One line of "what this step does and what to do when it fails". Printed right
+# before the step runs so a failed run can be read back without guessing, and
+# repeated verbatim by the failure report.
+systui_ioskit_step_advice() { # <step>
+    case "$1" in
+        source) printf 'check that the repository URL and branch are reachable, then run Install again' ;;
+        deps)   printf 'install the build dependencies (Advanced → Build), then run Install again' ;;
+        build)  printf 'read the compiler errors above; fix them or pick another branch, then run Install again' ;;
+        aot)    printf 'check that Bun and clang are installed (Advanced → AOT → Workspace), then run Install again' ;;
+        guest)  printf 'check the download directory and network access, then run Install again' ;;
+        *)      printf 'run Install again after fixing the step above' ;;
+    esac
+}
+
+# The last lines of the run log, which is where the failing command's own
+# output landed. Read backwards so a long log costs one pass over its tail
+# rather than a full parse, and never echo a line that is only a separator.
+systui_ioskit_log_tail() { # [lines]
+    local n="${1:-12}"
+    [ -r "${LOGFILE:-}" ] || return 0
+    tail -n "$n" "$LOGFILE" 2>/dev/null |
+        sed -e 's/^\[[0-9-]* [0-9:]*\] //' -e '/^=*$/d' -e '/^\s*$/d' || true
+}
+
+# Report a failed guided step the way an operator needs it: which step, why it
+# — not the run — failed, and what the retry costs. The old dialog only said
+# "a failed step" and left the operator to scroll a terminal that dialog had
+# already cleared.
+systui_ioskit_report_step_failure() { # <step> <status> [detail]
+    local step="$1" rc="$2" detail="${3:-}" body
+    body="Install stopped at step: $step (exit $rc)
+"
+    [ -n "$detail" ] && body="$body
+$detail
+"
+    body="$body
+What to do: $(systui_ioskit_step_advice "$step").
+
+Completed steps are kept, so running Install again continues from here.
+
+Last output:
+$(systui_ioskit_log_tail 12)"
+    log "GUIDED SETUP: step '$step' failed with status $rc"
+    tui_msg "Install iOS-linuxkit" "$body"
+}
+
 systui_ioskit_profile_menu() {
     local c
     while true; do
@@ -197,44 +243,60 @@ AOT workspace: $(systui_ioskit_aot_root)" || return 0
             "$(systui_ioskit_profile_label "$profile")" "$(systui_ioskit_profile_steps "$profile")"
         return 0
     fi
-    systui_ioskit_apply_discovery || return 1
+    local _disc
+    systui_ioskit_apply_discovery || _disc=$?
+    if [ -n "${_disc:-}" ]; then
+        systui_ioskit_report_step_failure "configure" "$_disc" "The detected paths could not be written to the systui configuration."
+        return "$_disc"
+    fi
+    local rc step_started
     for step in $(systui_ioskit_profile_steps "$profile"); do
+        printf '>>> step %s — %s\n' "$step" "$(systui_ioskit_step_advice "$step")"
+        log "GUIDED SETUP: starting step '$step'"
+        step_started=$(date +%s 2>/dev/null || printf 0)
+        rc=0
         case "$step" in
             source)
                 if [ ! -d "$IOSKIT_SRC_DIR/.git" ]; then
-                    systui_ioskit_source_clone "$IOSKIT_REPO_URL" "$IOSKIT_BRANCH" "$IOSKIT_SRC_DIR" || return 1
+                    systui_ioskit_source_clone "$IOSKIT_REPO_URL" "$IOSKIT_BRANCH" "$IOSKIT_SRC_DIR" || rc=$?
                 elif ! systui_ioskit_source_update; then
                     # A checkout that is not a usable git repository (a copied
                     # tree, a broken .git) is a normal situation here, not a
                     # fatal one: say so and continue with the build.
                     printf 'Could not update the checkout at %s; continuing with it as it is.\n' "$IOSKIT_SRC_DIR"
                 fi
-                if [ -d "$IOSKIT_SRC_DIR/.git" ]; then
+                if [ "$rc" -eq 0 ] && [ -d "$IOSKIT_SRC_DIR/.git" ]; then
                     run_cmd "Initialise ios-linuxkit submodules" git -C "$IOSKIT_SRC_DIR" submodule update --init --recursive || \
                         printf 'Submodule initialisation failed; the build may report missing sources.\n'
                 fi
                 ;;
             deps)
                 if [ "${IOSKIT_AUTO_DEPS:-1}" = 1 ]; then
-                    systui_ioskit_install_dependencies || return 1
+                    # The installer lives in the manager module; 4b87157 renamed
+                    # it from …_install_dependencies to …_install_deps and this
+                    # call site kept the old name, so the step always died 127.
+                    systui_ioskit_install_deps || rc=$?
                 else
                     printf 'Skipped dependencies: IOSKIT_AUTO_DEPS=0\n'
                 fi
                 ;;
             build)
                 if [ "$arch" = aarch64 ]; then
-                    systui_ioskit_run_build "$(systui_ioskit_build_target_for release)" || return 1
+                    systui_ioskit_run_build "$(systui_ioskit_build_target_for release)" || rc=$?
                 else
                     printf 'Skipped the runtime build: this host is %s, the build needs AArch64.\n' "$arch"
                 fi
                 ;;
             aot)
                 if [ "$arch" = aarch64 ]; then
+                    # ios_aot_defaults fills every IOSKIT_AOT_* path it can
+                    # derive; read them as ${x:-} so a shell running with -u and
+                    # a helper that could not derive one is not a fatal error.
                     ios_aot_defaults 2>/dev/null || true
-                    ios_aot_save_paths "$IOSKIT_AOT_DIR" "$IOSKIT_AOT_ROOT" "$IOSKIT_AOT_RECORDINGS_DIR" \
-                        "$IOSKIT_AOT_OUTPUT_DIR" "$IOSKIT_AOT_GADGET_DIR" "$IOSKIT_AOT_RECORDER_DIR" \
-                        "$IOSKIT_AOT_EVIDENCE_DIR" || return 1
-                    ios_aot_build recorder || return 1
+                    ios_aot_save_paths "${IOSKIT_AOT_DIR:-}" "${IOSKIT_AOT_ROOT:-}" "${IOSKIT_AOT_RECORDINGS_DIR:-}" \
+                        "${IOSKIT_AOT_OUTPUT_DIR:-}" "${IOSKIT_AOT_GADGET_DIR:-}" "${IOSKIT_AOT_RECORDER_DIR:-}" \
+                        "${IOSKIT_AOT_EVIDENCE_DIR:-}" || rc=$?
+                    if [ "$rc" -eq 0 ]; then ios_aot_build recorder || rc=$?; fi
                 else
                     printf 'Skipped the AOT recorder: it needs an AArch64 Linux host (this is %s).\nThe workspace is configured and can be built elsewhere.\n' "$arch"
                 fi
@@ -245,10 +307,18 @@ AOT workspace: $(systui_ioskit_aot_root)" || return 0
                 elif [ "$(systui_ioskit_image_count)" -gt 0 ]; then
                     printf 'Guest images already present (%s); nothing to import.\n' "$(systui_ioskit_image_count)"
                 else
-                    systui_ioskit_download_pinned || return 1
+                    systui_ioskit_download_pinned || rc=$?
                 fi
                 ;;
         esac
+        # A bare "return 1" lost the reason: the caller could only say that
+        # *some* step failed. Report the step, its status and its output now,
+        # while the dialog still has the operator's attention.
+        if [ "$rc" -ne 0 ]; then
+            log "GUIDED SETUP: step '$step' took $(( $(date +%s 2>/dev/null || printf 0) - step_started ))s and failed"
+            systui_ioskit_report_step_failure "$step" "$rc"
+            return "$rc"
+        fi
     done
     systui_ioskit_cache_invalidate
     tui_msg "Guided setup" "Profile \"$profile\" finished.
@@ -271,7 +341,7 @@ systui_ioskit_complete_setup() {
     fi
     run_cmd "Initialise ios-linuxkit submodules" git -C "$IOSKIT_SRC_DIR" submodule update --init --recursive || return 1
     if [ "${IOSKIT_AUTO_DEPS:-1}" = 1 ]; then
-        systui_ioskit_install_dependencies || return 1
+        systui_ioskit_install_deps || return 1
     fi
     if [ "$arch" = aarch64 ]; then
         systui_ioskit_run_build "$(systui_ioskit_build_target_for release)" || return 1
@@ -396,7 +466,10 @@ systui_ioskit_setup_menu() {
         case "$c" in
             install)
                 if tui_yesno "Install iOS-linuxkit" "Run the guided $(systui_ioskit_profile_label) workflow now?\n\nThis may download source, install build dependencies, compile the runtime and create the selected guest setup."; then
-                    systui_ioskit_run_profile || tui_msg "Install iOS-linuxkit" "Setup stopped after a failed step. Read the command output above, fix the reported issue, then run Install again. Completed steps are retained."
+                    # run_profile reports the failing step itself (name, status,
+                    # output tail); a plain failure without a report means the
+                    # operator cancelled the opening summary, which is not an error.
+                    systui_ioskit_run_profile || true
                 fi ;;
             configure) systui_ioskit_setup_config_menu ;;
             diagnose) systui_ioskit_status_screen ;;
