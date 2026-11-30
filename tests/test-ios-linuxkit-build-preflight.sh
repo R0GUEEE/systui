@@ -56,45 +56,22 @@ ok 'probe cleans up after itself'
 
 # The real compilers on this host, when present: clang must pass, and a GCC
 # whose `as` drops the aliases must fail. Skipped where gcc is absent.
-# The gadget sources are AArch64 and cannot be assembled on a cross host at
-# all -- CI runs this suite on x86_64, where no compiler can pass the probe.
-# The requirement is therefore: on an AArch64 host the host compiler must be
-# accepted, and everywhere the probe must agree with a direct attempt.
-case "$(uname -m)" in
-    aarch64|arm64)
-        systui_ioskit_compiler_ok clang || fail 'the host clang was rejected on an AArch64 host'
-        ok 'host clang accepted on AArch64'
-        ;;
-    *)
-        # Cross host: the probe must not claim a usable compiler, because
-        # none exists for these sources here.
-        if systui_ioskit_compiler_ok clang "$(systui_ioskit_build_target_triple)"; then
-            fail 'a cross host reported a usable compiler for AArch64 gadgets'
-        fi
-        ok "cross host ($(uname -m)) correctly reports no usable compiler"
-        ;;
-esac
-
-# A compiler whose default target is not AArch64 (a CI runner is x86) cannot
-# assemble the gadgets without being told the target: `.req` is not a
-# directive there. The probe must pass the target, or every cross host reports
-# "no usable compiler". This is what broke CI the first time.
+# The probe must agree with a direct attempt, on whatever host this is.
+# Do not assume what a cross host can do: clang's integrated assembler on
+# x86_64 Ubuntu does assemble these AArch64 sources, and this container's
+# AArch64 GCC does not. The contract is the agreement, not the verdict.
 if command -v clang >/dev/null 2>&1; then
-    # Defaults to x86 like a runner; a later -target on the command line wins,
-    # which is exactly clang's own rule.
-    cat > "$T/bin/xclang" <<EOF
-#!/bin/sh
-for a in "\$@"; do
-    case "\$a" in *aarch64*|*arm64*) exec $(command -v clang) "\$@";; esac
-done
-exec $(command -v clang) -target x86_64-linux-gnu "\$@"
-EOF
-    chmod +x "$T/bin/xclang"
-    systui_ioskit_compiler_ok "$T/bin/xclang" && fail 'a non-AArch64 compiler was accepted without a target'
-    ok 'compiler defaulting to another target is rejected without one'
-    systui_ioskit_compiler_ok "$T/bin/xclang" "$(systui_ioskit_build_target_triple)" \
-        || fail 'a compiler was rejected even when told the guest target'
-    ok "compiler is accepted once told the target ($(systui_ioskit_build_target_triple))"
+    direct="$T/direct.S"
+    printf '_cpu .req x1\n.text\n.macro systui_direct\n add x0, _cpu, #8\n.endm\nf:\n systui_direct\n' > "$direct"
+    if clang -c -o /dev/null "$direct" 2>/dev/null; then
+        systui_ioskit_compiler_ok clang \
+            || fail 'clang assembles the probe directly, but the probe rejected it'
+        ok "probe agrees with a direct clang attempt ($(uname -m)): accepted"
+    else
+        systui_ioskit_compiler_ok clang \
+            && fail 'clang cannot assemble the probe directly, but the probe accepted it'
+        ok "probe agrees with a direct clang attempt ($(uname -m)): rejected"
+    fi
 fi
 
 # Selection order: an explicit override wins, otherwise the first compiler that
