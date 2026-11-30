@@ -80,9 +80,43 @@ IOSKIT_BUILD_CC="$T/bin/goodcc"
 [ "$(systui_ioskit_build_cc)" = "$T/bin/goodcc" ] || fail 'IOSKIT_BUILD_CC was ignored'
 ok 'IOSKIT_BUILD_CC overrides detection'
 unset IOSKIT_BUILD_CC
-chosen=$(systui_ioskit_build_cc) || fail 'no compiler chosen on a host that has clang'
-systui_ioskit_compiler_ok "$chosen" || fail "chosen compiler does not pass its own probe: $chosen"
-ok "chosen compiler passes the probe ($chosen)"
+# chosen, when one is chosen, must be one that passes with the same target the
+# selector used -- re-probing without the target would test a different thing.
+chosen=$(systui_ioskit_build_cc) || chosen=""
+if [ -n "$chosen" ]; then
+    systui_ioskit_compiler_ok "$chosen" "$(systui_ioskit_build_target_triple)" \
+        || fail "chosen compiler does not pass its own probe: $chosen"
+    ok "chosen compiler passes the probe ($chosen)"
+else
+    # No usable compiler here: then no compiler may pass either.
+    if systui_ioskit_compiler_ok clang "$(systui_ioskit_build_target_triple)"; then
+        fail 'no compiler was chosen although clang passes the probe'
+    fi
+    ok 'no compiler chosen, and none passes — consistent'
+fi
+
+###############################################################################
+# The build variables actually reach make
+###############################################################################
+# NINJA is deliberately unexported by the tree's Makefile, so it only arrives
+# as a command-line assignment. A function that printed "CC=x NINJA=y" and was
+# called unquoted sets CC and silently loses NINJA — the build then runs with
+# the default job count. Assert the array form carries both.
+mkdir -p "$T/mk"
+printf 'build-arm64-linux:\n\t@printf "CC=[%%s] NINJA=[%%s]\\n" "$(CC)" "$(NINJA)"\n' > "$T/mk/Makefile"
+systui_ioskit_build_vars
+[ "${#SYSTUI_IOSKIT_BUILD_VARS[@]}" -eq 2 ] || fail "build vars array has ${#SYSTUI_IOSKIT_BUILD_VARS[@]} entries, want 2"
+ok 'build vars are two separate words'
+got=$(make -s -C "$T/mk" build-arm64-linux "${SYSTUI_IOSKIT_BUILD_VARS[@]}")
+case "$got" in
+    'CC=[]'*|*'NINJA=[]') fail "a build variable did not reach make: $got" ;;
+    CC=\[*\]*NINJA=\[ninja*) ;;
+    *) fail "unexpected make environment: $got" ;;
+esac
+ok "both variables reach make ($got)"
+got=$(env "${SYSTUI_IOSKIT_BUILD_VARS[@]}" make -s -C "$T/mk" build-arm64-linux)
+case "$got" in *'NINJA=[ninja'*) ;; *) fail "env form lost NINJA: $got" ;; esac
+ok 'env form carries both variables too'
 
 ###############################################################################
 # Job count

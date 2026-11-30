@@ -1,6 +1,9 @@
 # shellcheck shell=bash
 # AArch64 Linux AOT workflow. No iOS-app JIT entitlement is implied.
 
+
+# shellcheck source=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-build-env.sh
+. "$(dirname "${BASH_SOURCE[0]}")/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-build-env.sh"
 ios_aot_error() { tui_msg 'Linux AOT' "$1"; return 1; }
 ios_aot_host() {
     [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ] ||
@@ -154,17 +157,10 @@ The build uses $target with $var=$dir." || return 0
     mkdir -p "$dir" || return 1
     # Same preflight as the guided build: the compiler must assemble this
     # tree's gadget aliases, and the host must survive that many clang jobs.
-    local bcc bjobs
     # The manager module owns the preflight; fall back to plain clang when
     # this file is loaded on its own (its unit test does exactly that).
-    if declare -F systui_ioskit_build_cc >/dev/null 2>&1; then
-        bcc=$(systui_ioskit_build_cc) || { ios_aot_error 'No compiler that can assemble the gadget sources was found.'; return 1; }
-        bjobs=$(systui_ioskit_build_jobs)
-    else
-        bcc=clang
-        bjobs=${IOSKIT_BUILD_JOBS:-1}
-    fi
-    run_cmd "Build $1" env CC="$bcc" NINJA="ninja -j$bjobs" make -C "$IOSKIT_SRC_DIR" "$target" "$var=$dir" || return 1
+    systui_ioskit_build_vars
+    run_cmd "Build $1" env "${SYSTUI_IOSKIT_BUILD_VARS[@]}" make -C "$IOSKIT_SRC_DIR" "$target" "$var=$dir" || return 1
     ios_aot_adopt_artifact "$dir" "$IOSKIT_SRC_DIR/$target" ||
         ios_aot_error "Build reported success but no ish executable was found in $dir or $IOSKIT_SRC_DIR/$target."
 }
@@ -251,17 +247,10 @@ A previous recording set is kept until this one passes verification.' || return 
     _rec_stage="$IOSKIT_AOT_RECORDINGS_DIR.new.$$"
     rm -rf -- "$_rec_stage"
     mkdir -p "$_rec_stage" || return 1
-    local bcc bjobs
     # The manager module owns the preflight; fall back to plain clang when
     # this file is loaded on its own (its unit test does exactly that).
-    if declare -F systui_ioskit_build_cc >/dev/null 2>&1; then
-        bcc=$(systui_ioskit_build_cc) || { ios_aot_error 'No compiler that can assemble the gadget sources was found.'; return 1; }
-        bjobs=$(systui_ioskit_build_jobs)
-    else
-        bcc=clang
-        bjobs=${IOSKIT_BUILD_JOBS:-1}
-    fi
-    if ! run_cmd 'Record AOT images' env CC="$bcc" NINJA="ninja -j$bjobs" make -C "$IOSKIT_SRC_DIR" record-arm64-aot \
+    systui_ioskit_build_vars
+    if ! run_cmd 'Record AOT images' env "${SYSTUI_IOSKIT_BUILD_VARS[@]}" make -C "$IOSKIT_SRC_DIR" record-arm64-aot \
             "NATIVE_BUILD_DIR=$IOSKIT_AOT_RECORDER_DIR" "ROOTFS_DIR=$IOSKIT_AOT_ROOT" "AOT_RECORD_DIR=$_rec_stage"; then
         rm -rf -- "$_rec_stage"
         ios_aot_error 'Recording did not complete; any previous recording set was kept.'
@@ -317,22 +306,15 @@ Replace it? A failed rebuild leaves you with no linked executable." || return 0
 
 Meson configures the build in $d, then make builds into the same path." || return 0
     mkdir -p "$d" || return 1
-    local bcc bjobs
     # The manager module owns the preflight; fall back to plain clang when
     # this file is loaded on its own (its unit test does exactly that).
-    if declare -F systui_ioskit_build_cc >/dev/null 2>&1; then
-        bcc=$(systui_ioskit_build_cc) || { ios_aot_error 'No compiler that can assemble the gadget sources was found.'; return 1; }
-        bjobs=$(systui_ioskit_build_jobs)
-    else
-        bcc=clang
-        bjobs=${IOSKIT_BUILD_JOBS:-1}
-    fi
-    if ! run_cmd 'Configure linked AOT' env CC="$bcc" NINJA="ninja -j$bjobs" meson setup "$d" "$IOSKIT_SRC_DIR" --buildtype=release -Djit=true -Djit_emit=false "-Dcli_aot=$images"; then
+    systui_ioskit_build_vars
+    if ! run_cmd 'Configure linked AOT' env "${SYSTUI_IOSKIT_BUILD_VARS[@]}" meson setup "$d" "$IOSKIT_SRC_DIR" --buildtype=release -Djit=true -Djit_emit=false "-Dcli_aot=$images"; then
         rm -rf -- "$d"
         ios_aot_error 'meson setup failed; the half-configured build was removed so the step can be retried.'
         return 1
     fi
-    if ! run_cmd 'Build linked AOT' env CC="$bcc" NINJA="ninja -j$bjobs" make -C "$IOSKIT_SRC_DIR" build-arm64-linux "RELEASE_BUILD_DIR=$d"; then
+    if ! run_cmd 'Build linked AOT' env "${SYSTUI_IOSKIT_BUILD_VARS[@]}" make -C "$IOSKIT_SRC_DIR" build-arm64-linux "RELEASE_BUILD_DIR=$d"; then
         rm -rf -- "$d"
         ios_aot_error 'The linked build failed; its output directory was removed so the step can be retried.'
         return 1
@@ -353,7 +335,7 @@ $IOSKIT_AOT_EVIDENCE_DIR?" || return 0
     # the previous attempt.
     _stamp="$SYSTUI_TMP/ios-aot-stamp.$$"
     : > "$_stamp" 2>/dev/null || _stamp=""
-    run_cmd 'Validate linked AOT' env CC="$bcc" NINJA="ninja -j$bjobs" "EVIDENCE_DIR=$IOSKIT_AOT_EVIDENCE_DIR" make -C "$IOSKIT_SRC_DIR" test-arm64-linked-aot "RELEASE_BUILD_DIR=$IOSKIT_AOT_OUTPUT_DIR" "ROOTFS_DIR=$IOSKIT_AOT_ROOT" "AOT_RECORD_DIR=$IOSKIT_AOT_RECORDINGS_DIR" || { rm -f "$_stamp"; return 1; }
+    run_cmd 'Validate linked AOT' env "${SYSTUI_IOSKIT_BUILD_VARS[@]}" "EVIDENCE_DIR=$IOSKIT_AOT_EVIDENCE_DIR" make -C "$IOSKIT_SRC_DIR" test-arm64-linked-aot "RELEASE_BUILD_DIR=$IOSKIT_AOT_OUTPUT_DIR" "ROOTFS_DIR=$IOSKIT_AOT_ROOT" "AOT_RECORD_DIR=$IOSKIT_AOT_RECORDINGS_DIR" || { rm -f "$_stamp"; return 1; }
     if [ -n "$_stamp" ]; then
         if ! find "$IOSKIT_AOT_EVIDENCE_DIR" -newer "$_stamp" -type f 2>/dev/null | head -n1 | grep -q .; then
             rm -f "$_stamp"

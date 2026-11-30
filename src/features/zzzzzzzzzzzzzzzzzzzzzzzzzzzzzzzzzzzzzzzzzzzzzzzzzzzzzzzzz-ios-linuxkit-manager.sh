@@ -27,6 +27,9 @@
 
 # Standalone safety: pull in the alias helper when this feature is sourced
 # without core/common.sh (tests, reduced builds).
+
+# shellcheck source=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-build-env.sh
+. "$(dirname "${BASH_SOURCE[0]}")/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-build-env.sh"
 if ! declare -F systui_alias_function >/dev/null 2>&1; then
     _systui_ioskit_alias_mod="${SYSTUI_LIBDIR:-$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)}/src/core/alias.sh"
     # shellcheck disable=SC1090
@@ -670,6 +673,18 @@ systui_ioskit_build_cc() {
 # explanation in the build menu cannot drift apart.
 systui_ioskit_build_target_triple() {
     printf 'aarch64-linux-gnu\n'
+}
+
+# Ninja runs one clang per core by default, and this tree's two biggest
+# translation units are not small. On a memory-constrained host that is an
+# OOM, not a slow build: measure what is available and cap the jobs.
+# The AOT and recorder builds launch the same compiler/ninja pair. One helper
+# keeps the choice identical everywhere and lets a caller print the reason once.
+# The array form lives in zzzz…-build-env.sh; this only forwards to it so the
+# manager stays usable if that file is loaded late.
+systui_ioskit_build_env() {
+    systui_ioskit_build_vars
+    printf '%s\n' "${SYSTUI_IOSKIT_BUILD_VARS[@]}"
 }
 
 # Ninja runs one clang per core by default, and this tree's two biggest
@@ -1735,7 +1750,8 @@ systui_ioskit_fakefs_tool_warning() {
     local pkg
     pkg=$(systui_ioskit_pkg_for libarchive "$(systui_ioskit_pm_family)")
     printf '    %s\n' "${pkg:-<libarchive development package>}"
-    printf '    make -C %s build-arm64-linux %s\n' "$IOSKIT_SRC_DIR" "$(_systui_ioskit_build_env_words)"
+    systui_ioskit_build_vars
+    printf '    make -C %s build-arm64-linux %s\n' "$IOSKIT_SRC_DIR" "${SYSTUI_IOSKIT_BUILD_VARS[*]}"
 }
 
 systui_ioskit_export_image() {
@@ -2643,10 +2659,13 @@ systui_ioskit_commands_text() {
     printf '    %s %s\n' "$IOSKIT_REPO_URL" "$IOSKIT_SRC_DIR"
     printf '  git -C %s submodule update --init --recursive\n\n' "$IOSKIT_SRC_DIR"
     printf 'Build (AArch64 Linux host; Clang uses its integrated assembler)\n'
-    printf '  %s make -C %s build-arm64-linux\n' "$(_systui_ioskit_build_env_words)" "$IOSKIT_SRC_DIR"
-    printf '  %s make -C %s build-arm64-linux-debug\n' "$(_systui_ioskit_build_env_words)" "$IOSKIT_SRC_DIR"
+    systui_ioskit_build_vars
+    printf '  %s make -C %s build-arm64-linux\n' "${SYSTUI_IOSKIT_BUILD_VARS[*]}" "$IOSKIT_SRC_DIR"
+    systui_ioskit_build_vars
+    printf '  %s make -C %s build-arm64-linux-debug\n' "${SYSTUI_IOSKIT_BUILD_VARS[*]}" "$IOSKIT_SRC_DIR"
     printf '  # first-time equivalent:\n'
-    printf '  %s meson setup %s/build-arm64-linux -Dguest_arch=arm64 --buildtype=release\n' "$(_systui_ioskit_build_env_words)" "$IOSKIT_SRC_DIR"
+    systui_ioskit_build_vars
+    printf '  %s meson setup %s/build-arm64-linux -Dguest_arch=arm64 --buildtype=release\n' "${SYSTUI_IOSKIT_BUILD_VARS[*]}" "$IOSKIT_SRC_DIR"
     printf '  ninja -C %s/build-arm64-linux\n\n' "$IOSKIT_SRC_DIR"
     printf 'Import a root filesystem tarball\n'
     printf '  %s <tarball> %s/<name>\n\n' "$fakefsify" "$IOSKIT_IMAGES_DIR"
@@ -2796,7 +2815,8 @@ EOF
             [ -n "${LOGFILE:-}" ] && printf 'gate %s skipped: not defined in this checkout\n' "$target" >> "$LOGFILE"
             continue
         fi
-        run_cmd "Gate: $target" make -C "$IOSKIT_SRC_DIR" "$target" $(_systui_ioskit_build_env_words) || {
+        systui_ioskit_build_vars
+        run_cmd "Gate: $target" make -C "$IOSKIT_SRC_DIR" "$target" "${SYSTUI_IOSKIT_BUILD_VARS[@]}" || {
             tui_yesno "Validation" "Gate $target failed.\n\nStop here, or continue with the remaining gates?" || break
         }
     done
@@ -3027,7 +3047,8 @@ systui_ioskit_run_single_gate() { # <make-target>
         tui_msg "Gate" "$1 is not defined in this checkout's Makefile."
         return 1
     fi
-    run_cmd "Gate: $1" make -C "$IOSKIT_SRC_DIR" "$1" $(_systui_ioskit_build_env_words)
+    systui_ioskit_build_vars
+    run_cmd "Gate: $1" make -C "$IOSKIT_SRC_DIR" "$1" "${SYSTUI_IOSKIT_BUILD_VARS[@]}"
 }
 
 ###############################################################################
@@ -3214,7 +3235,8 @@ systui_ioskit_about_text() {
     printf 'Typical Linux-host flow (AArch64 host, Clang, Meson, Ninja)\n'
     printf '  1. install clang, make, meson, ninja, pkg-config, git, curl, file,\n'
     printf '     tar, libsqlite3-dev and libarchive-dev\n'
-    printf '  2. %s make build-arm64-linux\n' "$(_systui_ioskit_build_env_words)"
+    systui_ioskit_build_vars
+    printf '  2. %s make build-arm64-linux\n' "${SYSTUI_IOSKIT_BUILD_VARS[*]}"
     printf '  3. download an Alpine aarch64 minirootfs and import it with fakefsify\n'
     printf '  4. ish -f ./alpine-arm64-fakefs /bin/sh\n\n'
     printf 'Guides behind this manager\n'

@@ -2,6 +2,9 @@
 # iOS LinuxKit manager v2: discovery, automatic configuration and AOT setup.
 # Loaded after the base manager and intentionally overrides only menu functions.
 
+
+# shellcheck source=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-build-env.sh
+. "$(dirname "${BASH_SOURCE[0]}")/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-build-env.sh"
 systui_ioskit_auto_conf_file() {
     printf '%s\n' "${SYSTUI_IOSKIT_AUTO_CONF:-${SYSTUI_STATE_DIR:-/etc/systui}/ios-linuxkit-auto.conf}"
 }
@@ -404,9 +407,11 @@ systui_ioskit_aot_build_recorder() {
     [ "$(systui_ioskit_host_arch)" = aarch64 ] || { tui_msg "AOT recorder" "The recorder build requires an AArch64 Linux host."; return 1; }
     systui_ioskit_repo_present || { tui_msg "AOT recorder" "No source checkout."; return 1; }
     if systui_ioskit_gate_available build-arm64-native; then
-        run_cmd "Build native/AOT recorder" make -C "$IOSKIT_SRC_DIR" build-arm64-native $(_systui_ioskit_build_env_words)
+        systui_ioskit_build_vars
+        run_cmd "Build native/AOT recorder" make -C "$IOSKIT_SRC_DIR" build-arm64-native "${SYSTUI_IOSKIT_BUILD_VARS[@]}"
     else
-        run_cmd "Build native/AOT recorder" env $(_systui_ioskit_build_env_words) meson setup "$IOSKIT_SRC_DIR/build-arm64-native" "$IOSKIT_SRC_DIR" -Dguest_arch=arm64 -Djit=true --buildtype=release &&
+        systui_ioskit_build_vars
+        run_cmd "Build native/AOT recorder" env "${SYSTUI_IOSKIT_BUILD_VARS[@]}" meson setup "$IOSKIT_SRC_DIR/build-arm64-native" "$IOSKIT_SRC_DIR" -Dguest_arch=arm64 -Djit=true --buildtype=release &&
         run_cmd "Compile native/AOT recorder" ninja -C "$IOSKIT_SRC_DIR/build-arm64-native"
     fi
 }
