@@ -61,6 +61,28 @@ if command -v clang >/dev/null 2>&1; then
     ok 'host clang accepted'
 fi
 
+# A compiler whose default target is not AArch64 (a CI runner is x86) cannot
+# assemble the gadgets without being told the target: `.req` is not a
+# directive there. The probe must pass the target, or every cross host reports
+# "no usable compiler". This is what broke CI the first time.
+if command -v clang >/dev/null 2>&1; then
+    # Defaults to x86 like a runner; a later -target on the command line wins,
+    # which is exactly clang's own rule.
+    cat > "$T/bin/xclang" <<EOF
+#!/bin/sh
+for a in "\$@"; do
+    case "\$a" in *aarch64*|*arm64*) exec $(command -v clang) "\$@";; esac
+done
+exec $(command -v clang) -target x86_64-linux-gnu "\$@"
+EOF
+    chmod +x "$T/bin/xclang"
+    systui_ioskit_compiler_ok "$T/bin/xclang" && fail 'a non-AArch64 compiler was accepted without a target'
+    ok 'compiler defaulting to another target is rejected without one'
+    systui_ioskit_compiler_ok "$T/bin/xclang" "$(systui_ioskit_build_target_triple)" \
+        || fail 'a compiler was rejected even when told the guest target'
+    ok "compiler is accepted once told the target ($(systui_ioskit_build_target_triple))"
+fi
+
 # Selection order: an explicit override wins, otherwise the first compiler that
 # passes wins — never blindly clang.
 IOSKIT_BUILD_CC="$T/bin/goodcc"

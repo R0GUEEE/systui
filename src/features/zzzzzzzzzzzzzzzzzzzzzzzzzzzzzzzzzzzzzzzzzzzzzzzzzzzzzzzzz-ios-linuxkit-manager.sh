@@ -608,9 +608,21 @@ systui_ioskit_check_tools() {
 # aliases (some binutils builds do, silently — no warning, just "expected a
 # base register" on every gadget file) cannot build asbestos at all. GCC here
 # means whatever `as` it drives, so the check has to assemble, not ask.
-systui_ioskit_compiler_ok() { # <cc>
-    local cc="$1" d src out rc
+systui_ioskit_compiler_ok() { # <cc> [target]
+    local cc="$1" target="${2:-}" d src out rc tflag=""
     command -v "$cc" >/dev/null 2>&1 || return 1
+    # The gadgets are AArch64 whatever the host runs on: a CI runner is x86,
+    # and a compiler there assembles for x86 by default, where `.req` is not
+    # even a directive. Ask for the guest target explicitly. GCC rejects
+    # -target, so only clang gets it -- and a compiler that does not take the
+    # flag is judged by what it produces without it.
+    # Ask the compiler, do not trust its filename: a wrapper, a versioned name
+    # (clang-19) or a prefixed binary (xclang) would all be misjudged by a
+    # name match, and passing an unknown flag to GCC turns a good compiler
+    # into a rejected one.
+    if [ -n "$target" ] && "$cc" --version 2>/dev/null | head -n 1 | grep -qi clang; then
+        tflag="-target $target"
+    fi
     d="${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-cc-probe.$$"
     mkdir -p "$d" || return 1
     src="$d/probe.S"
@@ -627,7 +639,8 @@ systui_probe:
     systui_probe_alias
 PROBE
     # -c only: this is about the assembler, not the linker.
-    "$cc" -c -o "$out" "$src" >"$d/probe.log" 2>&1
+    # shellcheck disable=SC2086
+    $cc $tflag -c -o "$out" "$src" >"$d/probe.log" 2>&1
     rc=$?
     [ "$rc" -eq 0 ] && [ -s "$out" ] || rc=1
     rm -rf "$d"
@@ -644,12 +657,19 @@ systui_ioskit_build_cc() {
         return 0
     fi
     for cc in clang gcc cc; do
-        if systui_ioskit_compiler_ok "$cc"; then
+        if systui_ioskit_compiler_ok "$cc" "$(systui_ioskit_build_target_triple)"; then
             printf '%s\n' "$cc"
             return 0
         fi
     done
     return 1
+}
+
+# The tree's guest is AArch64 on every host upstream supports, so the probe
+# always asks for that target. Kept in one place so the probe and the
+# explanation in the build menu cannot drift apart.
+systui_ioskit_build_target_triple() {
+    printf 'aarch64-linux-gnu\n'
 }
 
 # Ninja runs one clang per core by default, and this tree's two biggest
