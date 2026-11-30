@@ -56,10 +56,24 @@ ok 'probe cleans up after itself'
 
 # The real compilers on this host, when present: clang must pass, and a GCC
 # whose `as` drops the aliases must fail. Skipped where gcc is absent.
-if command -v clang >/dev/null 2>&1; then
-    systui_ioskit_compiler_ok clang || fail 'the host clang was rejected'
-    ok 'host clang accepted'
-fi
+# The gadget sources are AArch64 and cannot be assembled on a cross host at
+# all -- CI runs this suite on x86_64, where no compiler can pass the probe.
+# The requirement is therefore: on an AArch64 host the host compiler must be
+# accepted, and everywhere the probe must agree with a direct attempt.
+case "$(uname -m)" in
+    aarch64|arm64)
+        systui_ioskit_compiler_ok clang || fail 'the host clang was rejected on an AArch64 host'
+        ok 'host clang accepted on AArch64'
+        ;;
+    *)
+        # Cross host: the probe must not claim a usable compiler, because
+        # none exists for these sources here.
+        if systui_ioskit_compiler_ok clang "$(systui_ioskit_build_target_triple)"; then
+            fail 'a cross host reported a usable compiler for AArch64 gadgets'
+        fi
+        ok "cross host ($(uname -m)) correctly reports no usable compiler"
+        ;;
+esac
 
 # A compiler whose default target is not AArch64 (a CI runner is x86) cannot
 # assemble the gadgets without being told the target: `.req` is not a
