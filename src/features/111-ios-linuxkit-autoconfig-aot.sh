@@ -404,9 +404,9 @@ systui_ioskit_aot_build_recorder() {
     [ "$(systui_ioskit_host_arch)" = aarch64 ] || { tui_msg "AOT recorder" "The recorder build requires an AArch64 Linux host."; return 1; }
     systui_ioskit_repo_present || { tui_msg "AOT recorder" "No source checkout."; return 1; }
     if systui_ioskit_gate_available build-arm64-native; then
-        run_cmd "Build native/AOT recorder" make -C "$IOSKIT_SRC_DIR" build-arm64-native CC=clang
+        run_cmd "Build native/AOT recorder" make -C "$IOSKIT_SRC_DIR" build-arm64-native $(_systui_ioskit_build_env_words)
     else
-        run_cmd "Build native/AOT recorder" env CC=clang meson setup "$IOSKIT_SRC_DIR/build-arm64-native" "$IOSKIT_SRC_DIR" -Dguest_arch=arm64 -Djit=true --buildtype=release &&
+        run_cmd "Build native/AOT recorder" env $(_systui_ioskit_build_env_words) meson setup "$IOSKIT_SRC_DIR/build-arm64-native" "$IOSKIT_SRC_DIR" -Dguest_arch=arm64 -Djit=true --buildtype=release &&
         run_cmd "Compile native/AOT recorder" ninja -C "$IOSKIT_SRC_DIR/build-arm64-native"
     fi
 }

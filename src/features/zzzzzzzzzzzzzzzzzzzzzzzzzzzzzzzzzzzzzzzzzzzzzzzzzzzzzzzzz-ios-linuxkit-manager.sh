@@ -602,6 +602,128 @@ systui_ioskit_check_tools() {
     [ -z "$missing" ]
 }
 
+# A compiler is only usable for this tree if its assembled output actually
+# honours `.req` register aliases. The gadget sources define `_pc .req x28`
+# and friends and use them inside macros; an assembler that drops those
+# aliases (some binutils builds do, silently — no warning, just "expected a
+# base register" on every gadget file) cannot build asbestos at all. GCC here
+# means whatever `as` it drives, so the check has to assemble, not ask.
+systui_ioskit_compiler_ok() { # <cc>
+    local cc="$1" d src out rc
+    command -v "$cc" >/dev/null 2>&1 || return 1
+    d="${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-cc-probe.$$"
+    mkdir -p "$d" || return 1
+    src="$d/probe.S"
+    out="$d/probe.o"
+    cat > "$src" <<'PROBE'
+_cpu .req x1
+_pc  .req x28
+.text
+.macro systui_probe_alias
+    ldr x8, [_pc], #8
+    add x12, _cpu, #8
+.endm
+systui_probe:
+    systui_probe_alias
+PROBE
+    # -c only: this is about the assembler, not the linker.
+    "$cc" -c -o "$out" "$src" >"$d/probe.log" 2>&1
+    rc=$?
+    [ "$rc" -eq 0 ] && [ -s "$out" ] || rc=1
+    rm -rf "$d"
+    return "$rc"
+}
+
+# The first compiler that can assemble this tree's gadget sources. clang is
+# preferred because its integrated assembler is self-contained; GCC is
+# accepted only when the assembler behind it passes the alias probe.
+systui_ioskit_build_cc() {
+    local cc
+    if [ -n "${IOSKIT_BUILD_CC:-}" ]; then
+        printf '%s\n' "$IOSKIT_BUILD_CC"
+        return 0
+    fi
+    for cc in clang gcc cc; do
+        if systui_ioskit_compiler_ok "$cc"; then
+            printf '%s\n' "$cc"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Ninja runs one clang per core by default, and this tree's two biggest
+# translation units are not small. On a memory-constrained host that is an
+# OOM, not a slow build: measure what is available and cap the jobs.
+# The AOT and recorder builds launch the same compiler/ninja pair. One helper
+# keeps the choice identical everywhere and lets a caller print the reason once.
+#
+#     systui_ioskit_build_env   -> prints "CC=<cc> NINJA=ninja -j<N>"
+systui_ioskit_build_env() {
+    local cc jobs
+    cc=$(systui_ioskit_build_cc) || return 1
+    jobs=$(systui_ioskit_build_jobs)
+    printf 'CC=%s\nNINJA=ninja -j%s\n' "$cc" "$jobs"
+}
+
+systui_ioskit_build_jobs() {
+    local kb cores
+    case "${IOSKIT_BUILD_JOBS:-}" in
+        ''|*[!0-9]*) ;;
+        *) printf '%s\n' "$IOSKIT_BUILD_JOBS"; return 0 ;;
+    esac
+    cores=$(nproc 2>/dev/null || printf '1')
+    case "$cores" in ''|*[!0-9]*) cores=1 ;; esac
+    # MemAvailable first (kernel estimate incl. reclaimable cache); fall back to
+    # MemFree where the kernel does not provide it.
+    kb=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo 2>/dev/null)
+    [ -n "$kb" ] || kb=$(awk '/^MemFree:/{print $2}' /proc/meminfo 2>/dev/null)
+    case "$kb" in ''|*[!0-9]*) printf '%s\n' "$cores"; return 0 ;; esac
+    # ~1 GiB per concurrent compiler is the observed ceiling here (two survive
+    # on a 4 GiB container, six do not).
+    local by_mem=$(( kb / 1048576 ))
+    [ "$by_mem" -ge 1 ] || by_mem=1
+    [ "$by_mem" -lt "$cores" ] && cores=$by_mem
+    printf '%s\n' "$cores"
+}
+
+# Is another make/ninja already working in this checkout? Two builds sharing a
+# build directory corrupt it — one rewrites build.ninja while the other reads
+# it, and the loss shows up later as "ninja: open build.ninja: No such file or
+# directory" from a tree that looks fine. Returns the PIDs so the message can
+# name them.
+systui_ioskit_build_running() { # <source dir>
+    local dir="$1" p cmd pid seen=""
+    [ -d /proc ] || return 1
+    # Match on the source directory appearing anywhere in a build-related
+    # command line, not just next to `-C`: make/ninja are usually started as
+    # `-C build-arm64-linux` (relative), while the compilers they spawn carry
+    # the absolute source path. Either one proves the tree is busy.
+    for p in /proc/[0-9]*/cmdline; do
+        [ -r "$p" ] || continue
+        cmd=$(tr '\0' ' ' < "$p" 2>/dev/null) || continue
+        case "$cmd" in
+            *ninja*|*make*|*clang*|*gcc*) ;;
+            *) continue ;;
+        esac
+        case "$cmd" in
+            *"$dir"*) ;;
+            *) continue ;;
+        esac
+        pid=${p#/proc/}
+        pid=${pid%/cmdline}
+        case " $seen " in *" $pid "*) continue ;; esac
+        [ "$pid" = "$$" ] && continue
+        # A shell or a test harness that merely mentions the path is not a
+        # build: require the process to look like a compiler or a build driver.
+        case "$cmd" in
+            *bash*|*"/sh "*|*dialog*) continue ;;
+        esac
+        seen="$seen $pid"
+        printf '%s\n' "$pid"
+    done 2>/dev/null
+}
+
 systui_ioskit_build_menu() {
     local c target plan
     while true; do
@@ -727,8 +849,28 @@ systui_ioskit_run_build() { # <make-target>
         tui_yesno "Build" "This host is $(systui_ioskit_host_arch), not aarch64.\n\nUpstream documents the Linux-host build for AArch64. The build may fail or produce a binary that cannot run here.\n\nRun it anyway?" || return 0
     fi
 
+    # Refuse to start a second build in the same tree. The damage is not
+    # immediate: it appears later as a missing or truncated build.ninja.
+    local running
+    running=$(systui_ioskit_build_running "$IOSKIT_SRC_DIR")
+    if [ -n "$running" ]; then
+        tui_msg "Build" "A build is already running in this checkout (PID $(printf '%s' "$running" | tr '\n' ' ')).\n\nTwo builds sharing one build directory corrupt it — one rewrites build.ninja while the other reads it, and the next run fails with \"ninja: open build.ninja: No such file or directory\".\n\nLet the running build finish, then run this again."
+        return 1
+    fi
+
+    # Choose a compiler that can actually assemble this tree, and a job count
+    # the host can afford. Both are recorded so the entry in the log explains
+    # the command that follows instead of leaving it to a guess.
+    local cc jobs
+    cc=$(systui_ioskit_build_cc) || {
+        tui_msg "Build" "No usable compiler was found.\n\nA compiler here must assemble the gadget sources, whose registers are .req aliases beginning with an underscore (e.g. \"_pc .req x28\"). Some binutils builds silently drop those aliases and fail every gadget file with \"expected a base register\".\n\nInstall clang (its integrated assembler is self-contained), or set IOSKIT_BUILD_CC to a compiler that works."
+        return 1
+    }
+    jobs=$(systui_ioskit_build_jobs)
+    log "BUILD: compiler $cc, jobs $jobs"
+
     run_cmd "Build ios-linuxkit ($target)" \
-        make -C "$IOSKIT_SRC_DIR" "$target" CC=clang || return 1
+        make -C "$IOSKIT_SRC_DIR" "$target" CC="$cc" NINJA="ninja -j$jobs" || return 1
 
     systui_ioskit_cache_invalidate
     if binary=$(systui_ioskit_ish_bin); then
@@ -1573,7 +1715,7 @@ systui_ioskit_fakefs_tool_warning() {
     local pkg
     pkg=$(systui_ioskit_pkg_for libarchive "$(systui_ioskit_pm_family)")
     printf '    %s\n' "${pkg:-<libarchive development package>}"
-    printf '    make -C %s build-arm64-linux CC=clang\n' "$IOSKIT_SRC_DIR"
+    printf '    make -C %s build-arm64-linux %s\n' "$IOSKIT_SRC_DIR" "$(_systui_ioskit_build_env_words)"
 }
 
 systui_ioskit_export_image() {
@@ -2481,10 +2623,10 @@ systui_ioskit_commands_text() {
     printf '    %s %s\n' "$IOSKIT_REPO_URL" "$IOSKIT_SRC_DIR"
     printf '  git -C %s submodule update --init --recursive\n\n' "$IOSKIT_SRC_DIR"
     printf 'Build (AArch64 Linux host; Clang uses its integrated assembler)\n'
-    printf '  CC=clang make -C %s build-arm64-linux\n' "$IOSKIT_SRC_DIR"
-    printf '  CC=clang make -C %s build-arm64-linux-debug\n' "$IOSKIT_SRC_DIR"
+    printf '  %s make -C %s build-arm64-linux\n' "$(_systui_ioskit_build_env_words)" "$IOSKIT_SRC_DIR"
+    printf '  %s make -C %s build-arm64-linux-debug\n' "$(_systui_ioskit_build_env_words)" "$IOSKIT_SRC_DIR"
     printf '  # first-time equivalent:\n'
-    printf '  CC=clang meson setup %s/build-arm64-linux -Dguest_arch=arm64 --buildtype=release\n' "$IOSKIT_SRC_DIR"
+    printf '  %s meson setup %s/build-arm64-linux -Dguest_arch=arm64 --buildtype=release\n' "$(_systui_ioskit_build_env_words)" "$IOSKIT_SRC_DIR"
     printf '  ninja -C %s/build-arm64-linux\n\n' "$IOSKIT_SRC_DIR"
     printf 'Import a root filesystem tarball\n'
     printf '  %s <tarball> %s/<name>\n\n' "$fakefsify" "$IOSKIT_IMAGES_DIR"
@@ -2634,7 +2776,7 @@ EOF
             [ -n "${LOGFILE:-}" ] && printf 'gate %s skipped: not defined in this checkout\n' "$target" >> "$LOGFILE"
             continue
         fi
-        run_cmd "Gate: $target" make -C "$IOSKIT_SRC_DIR" "$target" CC=clang || {
+        run_cmd "Gate: $target" make -C "$IOSKIT_SRC_DIR" "$target" $(_systui_ioskit_build_env_words) || {
             tui_yesno "Validation" "Gate $target failed.\n\nStop here, or continue with the remaining gates?" || break
         }
     done
@@ -2865,7 +3007,7 @@ systui_ioskit_run_single_gate() { # <make-target>
         tui_msg "Gate" "$1 is not defined in this checkout's Makefile."
         return 1
     fi
-    run_cmd "Gate: $1" make -C "$IOSKIT_SRC_DIR" "$1" CC=clang
+    run_cmd "Gate: $1" make -C "$IOSKIT_SRC_DIR" "$1" $(_systui_ioskit_build_env_words)
 }
 
 ###############################################################################
@@ -3052,7 +3194,7 @@ systui_ioskit_about_text() {
     printf 'Typical Linux-host flow (AArch64 host, Clang, Meson, Ninja)\n'
     printf '  1. install clang, make, meson, ninja, pkg-config, git, curl, file,\n'
     printf '     tar, libsqlite3-dev and libarchive-dev\n'
-    printf '  2. CC=clang make build-arm64-linux\n'
+    printf '  2. %s make build-arm64-linux\n' "$(_systui_ioskit_build_env_words)"
     printf '  3. download an Alpine aarch64 minirootfs and import it with fakefsify\n'
     printf '  4. ish -f ./alpine-arm64-fakefs /bin/sh\n\n'
     printf 'Guides behind this manager\n'
