@@ -3,9 +3,9 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-FEATURE="$ROOT/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-rootfs-bootstrap-config.sh"
+FEATURE="$ROOT/src/features/123-rootfs-bootstrap-config.sh"
 LOAD="$ROOT/src/features/.load-order"
-MULTI="$ROOT/src/features/zzzzzzzzzzzzzz-multi-install-optimizer.sh"
+MULTI="$ROOT/src/features/021-multi-install-optimizer.sh"
 
 pass=0
 fail=0
@@ -17,7 +17,7 @@ contains() { grep -Fq -- "$2" "$1"; }
 
 check "bootstrap configuration layer is registered once" bash -c '[ "$(grep -Fxc "$2" "$1")" = 1 ]' _ "$LOAD" "$(basename "$FEATURE")"
 check "layer loads after the automatic-build feature" bash -c '
-    a=$(grep -nFx "zzzzzzzzzzzzzzz-rootfs-build-autoconfig.sh" "$1" | cut -d: -f1)
+    a=$(grep -nFx "022-rootfs-build-autoconfig.sh" "$1" | cut -d: -f1)
     b=$(grep -nFx "$2" "$1" | cut -d: -f1)
     [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$LOAD" "$(basename "$FEATURE")"
 check "layer passes bash syntax" bash -n "$FEATURE"
@@ -58,9 +58,9 @@ check "stored defaults win over computed ones" bash -c '
 check "the packer for the chosen archive is required" bash -c '
     body=$(awk "/^rootfs_backend_missing_cmds\(\)/,/^}/" "$1")
     grep -q "zstd (tar.zst archives)" <<<"$body" &&
-    grep -q "xz-utils (tar.xz archives)" <<<"$body"' _ "$ROOT/src/features/rootfs.sh"
+    grep -q "xz-utils (tar.xz archives)" <<<"$body"' _ "$ROOT/src/features/003-rootfs.sh"
 check "the packer is verified after the format is chosen" bash -c '
-    grep -q "rootfs_check_host_deps \"\$distro\" \"\$backend\" \"\$arch\" \"\$comp\"" "$1"' _ "$ROOT/src/features/rootfs.sh"
+    grep -q "rootfs_check_host_deps \"\$distro\" \"\$backend\" \"\$arch\" \"\$comp\"" "$1"' _ "$ROOT/src/features/003-rootfs.sh"
 
 # --- behaviour ---------------------------------------------------------------
 tmp=$(mktemp -d)

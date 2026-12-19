@@ -5,9 +5,9 @@ repo=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
 # Source only the build implementation and its target helper; the full feature
 # intentionally initializes unrelated package catalogues and may perform host probes.
-sed -n '/^rootfs_new_target_available()/,/^}/p; /^rootfs_builder()/,/^}/p; /^rootfs_builder_impl()/,/^}/p' "$repo/src/features/rootfs.sh" > "$tmp/builder-functions.sh"
+sed -n '/^rootfs_new_target_available()/,/^}/p; /^rootfs_builder()/,/^}/p; /^rootfs_builder_impl()/,/^}/p' "$repo/src/features/003-rootfs.sh" > "$tmp/builder-functions.sh"
 source "$tmp/builder-functions.sh"
-source "$repo/src/features/113-ish-aok-sysconfig-integration.sh"
+source "$repo/src/features/130-ish-aok-sysconfig-integration.sh"
 ROOTFS_BASE="$tmp/base"; mkdir "$ROOTFS_BASE"
 SYSTUI_TMP=$tmp; target_fixture="$ROOTFS_BASE/Devuan image"; confirm=no
 run_strict() { shift; "$@"; }
@@ -39,7 +39,7 @@ confirm=race; unset menu_choice; menu_rootfs; [[ -f $target_fixture/foreign && !
 target_fixture="$ROOTFS_BASE/Fresh build"; confirm=yes; unset menu_choice; menu_rootfs; [[ $(cat "$tmp/calls") == "recovery $target_fixture" ]]
 ln -s "$ROOTFS_BASE" "$tmp/link"; ! rootfs_new_target_available "$tmp/link/fresh" || exit 1
 ! rootfs_new_target_available "$ROOTFS_BASE/../new" || exit 1
-source "$repo/src/features/zzzzzzzzzzzzzzz-rootfs-build-autoconfig.sh"; ROOTFS_BASE="$tmp/base"
+source "$repo/src/features/022-rootfs-build-autoconfig.sh"; ROOTFS_BASE="$tmp/base"
 tui_menu_no_tags() { echo next; }
 [[ $(rootfs_target_collision_resolve devuan excalibur arm64 "$target_fixture") == "$target_fixture-2" && -f $target_fixture/state ]]
 printf 'PASS rootfs build: cancel, concurrent collision, dispatch, symlinks and numbered alternative\n'

@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Bedrock-AOK menu correctness fixes.
-# Loaded after zzz-bedrock-aok.sh so these definitions replace the initial
+# Loaded after 009-bedrock-aok.sh so these definitions replace the initial
 # integration handlers without duplicating the main-menu injection.
 
 # Return the installed Bedrock-AOK strata, one per line.

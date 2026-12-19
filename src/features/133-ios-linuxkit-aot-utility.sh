@@ -2,8 +2,8 @@
 # AArch64 Linux AOT workflow. No iOS-app JIT entitlement is implied.
 
 
-# shellcheck source=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-build-env.sh
-. "$(dirname "${BASH_SOURCE[0]}")/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-build-env.sh"
+# shellcheck source=126-build-env.sh
+. "${BASH_SOURCE[0]%/*}/126-build-env.sh"
 ios_aot_error() { tui_msg 'Linux AOT' "$1"; return 1; }
 ios_aot_host() {
     [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ] ||

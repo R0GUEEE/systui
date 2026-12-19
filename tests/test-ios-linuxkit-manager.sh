@@ -11,11 +11,11 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-module_name='zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-ios-linuxkit-manager.sh'
+module_name='127-ios-linuxkit-manager.sh'
 module="$repo_root/src/features/$module_name"
 manifest="$repo_root/src/features/.load-order"
-base_file="$repo_root/src/features/96-menu-consolidation-final.sh"
-integration="$repo_root/src/features/113-ish-aok-sysconfig-integration.sh"
+base_file="$repo_root/src/features/102-menu-consolidation.sh"
+integration="$repo_root/src/features/130-ish-aok-sysconfig-integration.sh"
 
 [ -f "$module" ] || { echo "missing $module" >&2; exit 1; }
 bash -n "$module"
@@ -248,8 +248,8 @@ pass 'dev library state distinguishes missing from unknown'
 (
     # shellcheck disable=SC1090
     . "$module"
-    . "$repo_root/src/features/111-ios-linuxkit-autoconfig-aot.sh"
-    . "$repo_root/src/features/117-ios-linuxkit-aot-utility.sh"
+    . "$repo_root/src/features/128-ios-linuxkit-autoconfig-aot.sh"
+    . "$repo_root/src/features/133-ios-linuxkit-aot-utility.sh"
     tui_text() { :; }
     tui_msg() { :; }
     tui_yesno() { return 1; }

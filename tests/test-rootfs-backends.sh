@@ -2,8 +2,8 @@
 set -euo pipefail
 
 PROJECT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# shellcheck source=../src/features/rootfs.sh
-source "$PROJECT_DIR/src/features/rootfs.sh"
+# shellcheck source=../src/features/003-rootfs.sh
+source "$PROJECT_DIR/src/features/003-rootfs.sh"
 
 failures=0
 checks=0
@@ -239,7 +239,7 @@ world_cmds() {
 check "world menu function is exposed"    declare -F rootfs_bedrock_world_menu
 check "strata manager exposes fuse preflight" declare -F rootfs_bedrock_preflight_fuse
 check "world menu terminates on back"     world_cmds
-world_flag_ok() { grep -q -- "--${1:-diff}-world" src/features/rootfs.sh; }
+world_flag_ok() { grep -q -- "--${1:-diff}-world" src/features/003-rootfs.sh; }
 check "world diff/update/apply flags wired" world_flag_ok diff
 
 all_managers_have_hints() {
@@ -313,7 +313,7 @@ check "multistrap config includes selected packages" contains "$multistrap_conf"
 # --- config menu radios must reflect the value actually in effect -----------
 # They used to hard-code the first option "on", so opening the menu and
 # pressing ENTER silently discarded rootfs_backend_auto_optimize's choice.
-# rootfs.sh's logging helpers live in core/config.sh, which this test does not
+# 003-rootfs.sh's logging helpers live in core/config.sh, which this test does not
 # source; stub them the way the other test files do.
 log() { :; }; warn() { :; }; LOGFILE=/dev/null
 rootfs_backend_auto_optimize ubuntu mmdebstrap

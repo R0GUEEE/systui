@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-F="$ROOT/src/features/100-archlinuxarm-download-final.sh"
+F="$ROOT/src/features/106-archlinuxarm-download.sh"
 LOAD="$ROOT/src/features/.load-order"
 
 bash -n "$F"
-grep -Fqx '100-archlinuxarm-download-final.sh' "$LOAD"
+grep -Fqx '106-archlinuxarm-download.sh' "$LOAD"
 grep -Fq 'http://os.archlinuxarm.org' "$F"
 grep -Fq 'https://ca.us.mirror.archlinuxarm.org' "$F"
 ! grep -Fq -- '--insecure' "$F"

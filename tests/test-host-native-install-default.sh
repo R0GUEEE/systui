@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-F="$ROOT/src/features/77-host-native-install-default.sh"
+F="$ROOT/src/features/081-host-native-install-default.sh"
 LOAD="$ROOT/src/features/.load-order"
 
 [ -r "$F" ]
 bash -n "$F"
-grep -Fq '77-host-native-install-default.sh' "$LOAD"
+grep -Fq '081-host-native-install-default.sh' "$LOAD"
 
-a=$(grep -nFx '76-sysconfig-multi-init-services.sh' "$LOAD" | cut -d: -f1)
-b=$(grep -nFx '77-host-native-install-default.sh' "$LOAD" | cut -d: -f1)
-c=$(grep -nFx '90-install-guard-final.sh' "$LOAD" | cut -d: -f1)
+a=$(grep -nFx '080-sysconfig-multi-init-services.sh' "$LOAD" | cut -d: -f1)
+b=$(grep -nFx '081-host-native-install-default.sh' "$LOAD" | cut -d: -f1)
+c=$(grep -nFx '095-install-guard.sh' "$LOAD" | cut -d: -f1)
 [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]
 
 # Load only the policy with small stubs so package resolution can be tested

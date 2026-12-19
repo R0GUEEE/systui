@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-F="$ROOT/src/features/69-sysconfig-init-service-manager.sh"
+F="$ROOT/src/features/073-sysconfig-init-service-manager.sh"
 
 grep -Fq 'initmgr "Init Manager"' "$F"
 grep -Fq 'config "Configure service"' "$F"

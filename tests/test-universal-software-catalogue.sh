@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-F="$ROOT/src/features/94-universal-software-catalogue.sh"
+F="$ROOT/src/features/099-universal-software-catalogue.sh"
 ORDER="$ROOT/src/features/.load-order"
 
 [ -f "$F" ]
@@ -18,8 +18,8 @@ grep -q '^pkg_list_files()' "$F"
 grep -q '^pkg_reinstall()' "$F"
 grep -q '^pkg_catalogue()' "$F"
 
-p93=$(grep -n '^93-runtime-routing-cleanup\.sh$' "$ORDER" | cut -d: -f1)
-p94=$(grep -n '^94-universal-software-catalogue\.sh$' "$ORDER" | cut -d: -f1)
+p93=$(grep -n '^098-runtime-routing-cleanup\.sh$' "$ORDER" | cut -d: -f1)
+p94=$(grep -n '^099-universal-software-catalogue\.sh$' "$ORDER" | cut -d: -f1)
 [ -n "$p93" ] && [ -n "$p94" ] && [ "$p93" -lt "$p94" ]
 
 bash -c '

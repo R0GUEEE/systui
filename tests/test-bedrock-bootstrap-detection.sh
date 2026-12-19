@@ -11,7 +11,7 @@ ok() { printf 'ok: %s\n' "$1"; pass=$((pass + 1)); }
 not_ok() { printf 'not ok: %s\n' "$1" >&2; fail=$((fail + 1)); }
 check() { local name="$1"; shift; if "$@"; then ok "$name"; else not_ok "$name"; fi; }
 
-# Stand in for rootfs.sh's native host detector. The Bedrock layer must retain
+# Stand in for 003-rootfs.sh's native host detector. The Bedrock layer must retain
 # this result before checking any stratum.
 rootfs_bs_installed() {
     [ "$1" = native-only ]
@@ -50,7 +50,7 @@ for f in \
 done
 
 # shellcheck source=/dev/null
-source "$ROOT/src/features/zzzzzzzzzzz-bedrock-bootstrap-detection.sh"
+source "$ROOT/src/features/017-bedrock-bootstrap-detection.sh"
 
 check "native bootstrap detection is preserved" rootfs_bs_installed native-only
 check "debootstrap is found in a Debian stratum" rootfs_bs_installed debootstrap
@@ -91,7 +91,7 @@ else
     not_ok "bootstrap menu status enumerates Bedrock strata once"
 fi
 
-if grep -Fxq 'zzzzzzzzzzz-bedrock-bootstrap-detection.sh' "$ROOT/src/features/.load-order"; then
+if grep -Fxq '017-bedrock-bootstrap-detection.sh' "$ROOT/src/features/.load-order"; then
     ok "Bedrock bootstrap scanner is in explicit feature load order"
 else
     not_ok "Bedrock bootstrap scanner is in explicit feature load order"

@@ -11,7 +11,7 @@ bedrock_sysconfig_strata() { printf 'debian\nubuntu\nkali\n'; }
 bedrock_sysconfig_sh_quote() { printf "'%s'" "$1"; }
 run_cmd() { :; }
 
-source "$PROJECT_DIR/src/features/zzzzzzzzz-bedrock-sysconfig-latest.sh"
+source "$PROJECT_DIR/src/features/015-bedrock-sysconfig-latest.sh"
 
 failures=0
 checks=0

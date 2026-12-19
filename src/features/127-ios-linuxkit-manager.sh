@@ -28,8 +28,8 @@
 # Standalone safety: pull in the alias helper when this feature is sourced
 # without core/common.sh (tests, reduced builds).
 
-# shellcheck source=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-build-env.sh
-. "$(dirname "${BASH_SOURCE[0]}")/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-build-env.sh"
+# shellcheck source=126-build-env.sh
+. "${BASH_SOURCE[0]%/*}/126-build-env.sh"
 if ! declare -F systui_alias_function >/dev/null 2>&1; then
     _systui_ioskit_alias_mod="${SYSTUI_LIBDIR:-$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)}/src/core/alias.sh"
     # shellcheck disable=SC1090

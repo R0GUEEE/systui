@@ -1,6 +1,6 @@
 # Systui Architecture
 
-Systui is migrating from a historical feature-override stack to explicit core modules and phase-based integrations. New code should follow this document even while legacy `zz...` features remain during the transition.
+Systui is migrating from a historical feature-override stack to explicit core modules and phase-based integrations. New code should follow this document even while transition override modules remain during the migration.
 
 ## Runtime layers
 
@@ -12,7 +12,7 @@ The installed wrapper loads:
 4. `src/core/loader.sh` — the single feature-manifest loader.
 5. `src/features/.load-order` — compatibility/features in an explicit order.
 
-`00-platform-bootstrap.sh` loads the modern internal modules:
+`000-platform-bootstrap.sh` loads the modern internal modules:
 
 - `src/core/platform.sh`
 - `src/core/loader.sh`
@@ -36,20 +36,26 @@ Private helpers should use `_systui_` where practical.
 
 Legacy names remain callable while features migrate, but new code should not add additional generic names or redefine an existing function solely to patch one edge case.
 
-## Feature phases
+## Feature filenames
 
-New feature modules use readable phase prefixes rather than increasing runs of `z` characters.
+Every feature module is named `NNN-slug.sh`: a three-digit load ordinal and a
+readable slug. The number is the module's position in `.load-order` (000 is
+loaded first), so a sorted listing reads in load order. Slugs describe what the
+module does; historical spellings (`z`-padding, `-final`, `-overhaul`) are gone.
 
-Current examples:
+- `001-health.sh` — the System Health scanner
+- `045-rootfs-init-manager.sh` — transactional init manager
+- `095-install-guard.sh` — install guard
+- `136-rootfs-ish-argmax-cleanup.sh` — ARG_MAX cleanup, loaded last
 
-- `30-health-runtime-capabilities.sh`
-- `40-rootfs-init-manager.sh`
-- `90-install-guard-final.sh`
-- `91-rootfs-exec-final.sh`
+The manifest, not lexical filename sorting, is authoritative. When you insert,
+move or remove a module, update `.load-order`; renaming every later file is not
+required. The loader's recovery path resolves an entry by its slug suffix if a
+stale manifest and a newer tree meet after an update.
 
-The manifest, not lexical filename sorting, is authoritative. Phase numbers communicate intent and make overrides visible during review.
-
-Do not create a new `zzzz...-final.sh` file. If behavior belongs in a stable module, put it there. If a transition override is unavoidable, use a documented phase module and add a test.
+The transition override modules (the remaining non-graduated files) exist to
+override earlier definitions; a later manifest entry wins. Do not add another
+override layer when behavior belongs in a stable module.
 
 ## Function exports and iSH ARG_MAX
 
@@ -113,7 +119,7 @@ or:
 systui_rootfs_exec_guarded TIMEOUT TARGET COMMAND [ARGS...]
 ```
 
-The legacy `rootfs_exec_raw` boundary remains during migration and is sanitized in phase 91. Callers should not prepend helper/function names manually or invoke `chroot` independently unless implementing the low-level backend itself.
+The legacy `rootfs_exec_raw` boundary remains during migration and is sanitized in `096-rootfs-exec.sh`. Callers should not prepend helper/function names manually or invoke `chroot` independently unless implementing the low-level backend itself.
 
 ## Rootfs metadata
 
@@ -151,7 +157,7 @@ Operations that can leave a rootfs unusable should follow:
 6. rollback on failure
 7. remove backup after success
 
-The phase-40 init manager is the first implementation of this pattern.
+The init manager (`045-rootfs-init-manager.sh`) is the first implementation of this pattern.
 
 ## Package map data
 
@@ -216,11 +222,11 @@ Prefer behavioral tests over string-only assertions.
 
 ## Migration direction
 
-The long-term target is to shrink `src/features/rootfs.sh` and `src/features/sysconfig.sh` into domain modules such as:
+The long-term target is to shrink `src/features/003-rootfs.sh` and `src/features/006-sysconfig.sh` into domain modules such as:
 
 ```text
 src/rootfs/
 src/sysconfig/
 ```
 
-and eventually remove most legacy `zz...` overrides. Migration should be incremental: move one coherent subsystem, preserve its public behavior, add regression tests, then remove the superseded override.
+and eventually remove most transition override modules. Migration should be incremental: move one coherent subsystem, preserve its public behavior, add regression tests, then remove the superseded override.

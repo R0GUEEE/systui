@@ -4,7 +4,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 # Phase 73 must preserve the failed apt status in the else branch, not read $?
 # after the if compound command has completed.
-F="$ROOT/src/features/73-rootfs-deb-install-final.sh"
+F="$ROOT/src/features/077-rootfs-deb-install.sh"
 bash -n "$F"
 grep -Fq 'else' "$F"
 grep -Fq 'rc=$?' "$F"
@@ -24,8 +24,8 @@ systui_rootfs_exec_guarded() {
 TMPDIR=$(mktemp -d); export TMPDIR
 trap 'rm -rf "$TMPDIR"' EXIT
 LOGFILE="$TMPDIR/log"; export LOGFILE
-# shellcheck source=../src/features/74-rootfs-guarded-chroot-final.sh
-. "$ROOT/src/features/74-rootfs-guarded-chroot-final.sh"
+# shellcheck source=../src/features/078-rootfs-guarded-chroot.sh
+. "$ROOT/src/features/078-rootfs-guarded-chroot.sh"
 in_chroot /opt/rootfs/test /bin/echo hello
 [ "$(cat "$TMPDIR/guard-call")" = '1800 /opt/rootfs/test /bin/echo hello' ]
 printf 'ok - legacy in_chroot uses guarded execution with a bounded timeout\n'

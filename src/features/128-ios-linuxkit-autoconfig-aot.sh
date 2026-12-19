@@ -3,8 +3,8 @@
 # Loaded after the base manager and intentionally overrides only menu functions.
 
 
-# shellcheck source=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-build-env.sh
-. "$(dirname "${BASH_SOURCE[0]}")/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-build-env.sh"
+# shellcheck source=126-build-env.sh
+. "${BASH_SOURCE[0]%/*}/126-build-env.sh"
 systui_ioskit_auto_conf_file() {
     printf '%s\n' "${SYSTUI_IOSKIT_AUTO_CONF:-${SYSTUI_STATE_DIR:-/etc/systui}/ios-linuxkit-auto.conf}"
 }

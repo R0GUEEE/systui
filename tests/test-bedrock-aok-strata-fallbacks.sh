@@ -19,8 +19,8 @@ export TEST_BEDROCK_ROOT="$tmp/bedrock"
 export TEST_BRL="$tmp/brl"
 mkdir -p "$SYSTUI_TMP" "$TEST_BEDROCK_ROOT/etc"
 
-# shellcheck source=../src/features/66-bedrock-aok-strata-fallbacks.sh
-. "$ROOT/src/features/66-bedrock-aok-strata-fallbacks.sh"
+# shellcheck source=../src/features/070-bedrock-aok-strata-fallbacks.sh
+. "$ROOT/src/features/070-bedrock-aok-strata-fallbacks.sh"
 
 bedrock_aok_url_cache_file() { printf '%s\n' "$TEST_BEDROCK_ROOT/etc/urls.cache"; }
 bedrock_aok_require() { return 0; }

@@ -14,8 +14,8 @@ bedrock_aok_mirror_candidates(){ :; }
 TMPDIR=$(mktemp -d); export TMPDIR
 trap 'rm -rf "$TMPDIR"' EXIT
 
-# shellcheck source=../src/features/67-bedrock-aok-direct-resolver.sh
-. "$ROOT/src/features/67-bedrock-aok-direct-resolver.sh"
+# shellcheck source=../src/features/071-bedrock-aok-direct-resolver.sh
+. "$ROOT/src/features/071-bedrock-aok-direct-resolver.sh"
 
 # The production resolver must own this mapping; no catalog_recipe test stub.
 [ "$(bedrock_aok_catalog_recipe nixos)" = 'lxc:nixos:unstable' ]

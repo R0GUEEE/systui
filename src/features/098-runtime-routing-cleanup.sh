@@ -58,9 +58,9 @@ systui_ensure_init_installer_loaded() {
 
     local f base
     for f in \
-        "${SYSTUI_ROOT:-}/src/features/80-sysconfig-init-utility-installer.sh" \
-        "${SCRIPT_DIR:-}/features/80-sysconfig-init-utility-installer.sh" \
-        "${BASE_DIR:-}/src/features/80-sysconfig-init-utility-installer.sh"; do
+        "${SYSTUI_ROOT:-}/src/features/084-sysconfig-init-utility-installer.sh" \
+        "${SCRIPT_DIR:-}/features/084-sysconfig-init-utility-installer.sh" \
+        "${BASE_DIR:-}/src/features/084-sysconfig-init-utility-installer.sh"; do
         [ -n "$f" ] || continue
         [ -r "$f" ] || continue
         # shellcheck disable=SC1090
@@ -70,7 +70,7 @@ systui_ensure_init_installer_loaded() {
 
     # Resolve relative to this feature file when BASH_SOURCE is available.
     base=${BASH_SOURCE[0]%/*}
-    f="$base/80-sysconfig-init-utility-installer.sh"
+    f="$base/084-sysconfig-init-utility-installer.sh"
     if [ -r "$f" ]; then
         # shellcheck disable=SC1090
         . "$f"
@@ -78,7 +78,7 @@ systui_ensure_init_installer_loaded() {
 
     if ! declare -F sysconfig_install_init_provider >/dev/null 2>&1; then
         tui_msg "Init installer unavailable" \
-            "SystUI could not load src/features/80-sysconfig-init-utility-installer.sh. Update/reinstall SystUI so the init installer feature is included."
+            "SystUI could not load src/features/084-sysconfig-init-utility-installer.sh. Update/reinstall SystUI so the init installer feature is included."
         return 1
     fi
     return 0

@@ -68,12 +68,13 @@ systui/
 │   │   ├── runtime.sh        # Shared distro adapters, sshd + config helpers
 │   │   └── provision-ultimate.sh # Portable multi-distribution quick setup
 │   │
-│   └── features/             # Feature modules
-│       ├── health.sh         # System health scanner
-│       ├── rootfs.sh         # Rootfs builder and manager
-│       ├── sysconfig.sh      # System configuration (shells, repos, packages,
+│   └── features/             # Feature modules, NNN- prefix = load order
+│       ├── .load-order       # Authoritative load manifest
+│       ├── 001-health.sh     # System health scanner
+│       ├── 003-rootfs.sh     # Rootfs builder and manager
+│       ├── 006-sysconfig.sh  # System configuration (shells, repos, packages,
 │       │                     #   services, users, storage, Awesome Linux)
-│       └── ultimate-provision.sh # Quick-setup lifecycle menu
+│       └── 007-ultimate-provision.sh # Quick-setup lifecycle menu
 │
 ├── share/                    # Non-code resources
 │   └── homebrew/             # Root-compatible Homebrew compatibility layer
@@ -172,7 +173,7 @@ Older builds do not gain placeholder entries for tools they lack.
 ### Rootfs → Containers & virtualization
 
 Container runtimes and machine virtualization live under **Rootfs → Containers
-& virtualization** (`src/features/zzz-rootfs-container-virt.sh`): Docker,
+& virtualization** (`src/features/134-rootfs-container-virt.sh`): Docker,
 Podman, containerd/nerdctl, LXC, LXD, Incus, libvirt + QEMU/KVM, Waydroid,
 Apptainer, bubblewrap and systemd-nspawn. Each entry installs the tool for the
 host's package manager (or from its upstream channel), controls its service,
@@ -189,7 +190,7 @@ Docker is restarted. Rootless Podman gets `/etc/subuid`, `/etc/subgid`, linger
 and fuse-overlayfs through **Configuration → Rootless**.
 
 The same settings back **Rootfs → Distro managers**
-(`src/features/zzz-rootfs-distro-managers-extended.sh`). Besides proot-distro,
+(`src/features/135-rootfs-distro-managers-extended.sh`). Besides proot-distro,
 chroot-distro, Distrobox, Toolbx, schroot, udocker, machinectl and arch-chroot,
 the catalogue now includes podman, docker, LXC and Incus; Distrobox and Toolbx
 call `cn_ensure_engine`, which detects a working engine, starts an installed
@@ -201,7 +202,7 @@ every saved setting.
 ### Package search across every installed manager
 
 `Packages -> Packages -> install`, `... -> search` and the catalogue's search
-all run through one search box (`src/features/115-unified-package-search.sh`).
+all run through one search box (`src/features/131-unified-package-search.sh`).
 Instead of asking only the distro's own package manager, every manager
 installed on the host is consulted: the native manager (apt/apk/pacman/dnf/
 zypper/xbps/portage), apt-fast/nala, Flatpak, pip/pipx, npm/pnpm/yarn, Cargo,
@@ -389,8 +390,14 @@ install_docs=true
 
 ### Create a New Feature Module
 
-1. Create file: `src/features/myfeature.sh`
-2. Define functions:
+1. Create the file in `src/features/` named `NNN-slug.sh`, where `NNN` is the
+   load-order number (the next free ordinal, three digits) and `slug` says what
+   the module does — e.g. `137-battery-status.sh`.
+2. Define its functions. Do not `export -f` them: features share one Bash
+   process and exported function bodies consume iSH-AOK's small ARG_MAX.
+3. Add the filename to `src/features/.load-order` at the position it must load
+   in. The manifest, not the filename sort, is authoritative — a later entry
+   overrides an earlier definition of the same function.
 
 ```bash
 #!/bin/bash
@@ -402,25 +409,17 @@ menu_myfeature() {
         option1 "First option" \
         option2 "Second option" \
         back    "Back") || return
-    
+
     case "$choice" in
         option1) do_something_1 ;;
         option2) do_something_2 ;;
         back)    return ;;
     esac
 }
-
-export -f menu_myfeature
 ```
 
-3. Add to main menu in `bin/systui`:
-
-```bash
-. "$LIBDIR/src/features/myfeature.sh"
-
-# In main_menu():
-myfeature) menu_myfeature ;;
-```
+4. Call it from the menu that owns the entry (e.g. `tui_call_menu
+   menu_myfeature "My Feature"` in the section's menu function).
 
 ### Adding a New Distro
 
@@ -493,7 +492,7 @@ sudo systui
 bash -n src/core/config.sh
 bash -n src/core/tui-widgets.sh
 bash -n src/core/common.sh
-bash -n src/features/rootfs.sh
+bash -n src/features/003-rootfs.sh
 
 # Rootfs backend tests
 bash tests/test-rootfs-backends.sh
@@ -564,7 +563,7 @@ Free and open for use, modification, and distribution.
 **Happy provisioning!** 🚀
 
 For detailed architecture, see `docs/ARCHITECTURE.md`  
-For developers, see `docs/DEVELOPER_GUIDE.md`
+For the feature-module workflow, see [Adding Features](#adding-features).
 
 ## Expanded Software Catalogue
 

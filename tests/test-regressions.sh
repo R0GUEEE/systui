@@ -40,148 +40,148 @@ PM=apt
 INIT=systemd
 export SYSTUI_TMP LOGFILE PM INIT
 
-# shellcheck source=../src/features/rootfs.sh
-source "$PROJECT_DIR/src/features/rootfs.sh"
-# shellcheck source=../src/features/sysconfig.sh
-source "$PROJECT_DIR/src/features/sysconfig.sh"
-# shellcheck source=../src/features/health.sh
-source "$PROJECT_DIR/src/features/health.sh"
+# shellcheck source=../src/features/003-rootfs.sh
+source "$PROJECT_DIR/src/features/003-rootfs.sh"
+# shellcheck source=../src/features/006-sysconfig.sh
+source "$PROJECT_DIR/src/features/006-sysconfig.sh"
+# shellcheck source=../src/features/001-health.sh
+source "$PROJECT_DIR/src/features/001-health.sh"
 
 check "advanced shell menu target exists" function_exists menu_shell_advanced
 check "nushell manager target exists" function_exists menu_nushell
 check "set default shell function exists" function_exists menu_set_default_shell
 check "set default shell includes nushell (nu)" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nu ksh mksh"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nu ksh mksh"
 check "set default shell checks etc-shells" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "grep -qxF"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "grep -qxF"
 check "set default shell offers to add missing shell to etc-shells" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "Add to /etc/shells"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "Add to /etc/shells"
 check "set default shell falls back to usermod" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "usermod -s"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "usermod -s"
 check "default action in menu_shells calls new function" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "default) menu_set_default_shell"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "default) menu_set_default_shell"
 check "obsolete advanced shell target is absent" not_contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "menu_shells_advanced"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "menu_shells_advanced"
 check "all password prompts use the defined widget" not_contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "tui_pass "
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "tui_pass "
 check "nushell is exposed in shell config choices" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "config.nu — Nushell startup config"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "config.nu — Nushell startup config"
 check "nushell plugin manager is exposed" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "Nushell plugins —"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "Nushell plugins —"
 check "nushell plugin core catalogue defined" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "NU_PLUGINS_CORE="
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "NU_PLUGINS_CORE="
 check "nushell plugin popular catalogue defined" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "NU_PLUGINS_POPULAR="
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "NU_PLUGINS_POPULAR="
 check "nushell core plugins include polars" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nu_plugin_polars|Polars"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nu_plugin_polars|Polars"
 check "nushell core plugins include gstat" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nu_plugin_gstat|gstat"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nu_plugin_gstat|gstat"
 check "nushell core plugins include query" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nu_plugin_query|Query"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nu_plugin_query|Query"
 check "nushell core plugins include formats" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nu_plugin_formats|Formats"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nu_plugin_formats|Formats"
 check "nushell popular plugins include highlight" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nu_plugin_highlight|"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nu_plugin_highlight|"
 check "nushell popular plugins include dns" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nu_plugin_dns|"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nu_plugin_dns|"
 check "nushell popular plugins include plot" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nu_plugin_plot|"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nu_plugin_plot|"
 check "nushell popular plugins include dbus" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nu_plugin_dbus|"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nu_plugin_dbus|"
 check "nushell popular plugins include tree" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nu_plugin_tree|"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nu_plugin_tree|"
 check "nushell popular plugins include units" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nu_plugin_units|"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nu_plugin_units|"
 check "nushell popular plugins include skim" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nu_plugin_skim|"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nu_plugin_skim|"
 check "nushell plugin install helper exists" function_exists nu_plugin_install_from_list
 check "nushell plugin update-all helper exists" function_exists nu_plugin_update_all
 check "nushell plugin cargo bin helper exists" function_exists nu_plugin_cargo_bin
 check "nushell plugin display-name helper exists" function_exists nu_plugin_display_name
 check "nushell plugin labels strip the nu_plugin prefix" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'name=${name#nu_plugin_}'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'name=${name#nu_plugin_}'
 check "nushell plugin labels replace underscores with dashes" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" '${name//_/-}'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" '${name//_/-}'
 check "nushell plugin menu has core action" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'core    "Install core plugins'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'core    "Install core plugins'
 check "nushell plugin menu has popular action" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'popular "Install popular third-party plugins'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'popular "Install popular third-party plugins'
 check "nushell plugin menu has update action" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'update  "Re-register all plugins'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'update  "Re-register all plugins'
 check "nushell multi-method install menu exists" function_exists menu_nushell_install
 check "nushell github binary install helper exists" function_exists nu_github_install
 check "nushell github install targets nushell releases api" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "api.github.com/repos/nushell/nushell/releases/latest"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "api.github.com/repos/nushell/nushell/releases/latest"
 check "nushell homebrew install method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "brew install nushell"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "brew install nushell"
 check "nushell cargo install method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "cargo install nu --locked"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "cargo install nu --locked"
 check "nushell gemfury apt method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "apt.fury.io/nushell"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "apt.fury.io/nushell"
 
 # ---- Per-package multi-method install helpers --------------------------------
 check "starship install menu exists" function_exists menu_starship_install
 check "starship install.sh method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "starship.rs/install.sh"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "starship.rs/install.sh"
 check "starship cargo method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "cargo install starship --locked"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "cargo install starship --locked"
 
 check "zsh install menu exists" function_exists menu_zsh_install
 
 check "fish install menu exists" function_exists menu_fish_install
 check "fish PPA method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "ppa:fish-shell/release-4"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "ppa:fish-shell/release-4"
 
 check "neovim install menu exists" function_exists menu_neovim_install
 check "neovim github install helper exists" function_exists neovim_github_install
 check "neovim github targets neovim releases api" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "api.github.com/repos/neovim/neovim/releases/latest"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "api.github.com/repos/neovim/neovim/releases/latest"
 check "neovim PPA method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "ppa:neovim-ppa/stable"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "ppa:neovim-ppa/stable"
 
 check "micro install menu exists" function_exists menu_micro_install
 check "micro github install helper exists" function_exists micro_github_install
 check "micro github targets zyedidia/micro releases api" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "api.github.com/repos/zyedidia/micro/releases/latest"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "api.github.com/repos/zyedidia/micro/releases/latest"
 check "micro getmicro script method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "getmic.ro"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "getmic.ro"
 
 check "fzf install menu exists" function_exists menu_fzf_install
 check "fzf github install helper exists" function_exists fzf_github_install
 check "fzf github targets junegunn/fzf releases api" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "api.github.com/repos/junegunn/fzf/releases/latest"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "api.github.com/repos/junegunn/fzf/releases/latest"
 check "fzf git-clone method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "github.com/junegunn/fzf.git"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "github.com/junegunn/fzf.git"
 
 check "docker install menu exists" function_exists menu_docker_install
 check "docker convenience script method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "get.docker.com"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "get.docker.com"
 check "docker CE APT repo method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "download.docker.com/linux"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "download.docker.com/linux"
 
 check "node install menu exists" function_exists menu_node_install
 check "node nvm method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nvm-sh/nvm"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nvm-sh/nvm"
 check "node fnm method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "fnm.vercel.app/install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "fnm.vercel.app/install"
 check "node nodesource method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "deb.nodesource.com/setup_lts.x"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "deb.nodesource.com/setup_lts.x"
 
 check "ripgrep install menu exists" function_exists menu_ripgrep_install
 check "ripgrep github install helper exists" function_exists rg_github_install
 check "ripgrep github targets BurntSushi/ripgrep releases api" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "api.github.com/repos/BurntSushi/ripgrep/releases/latest"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "api.github.com/repos/BurntSushi/ripgrep/releases/latest"
 
 check "app_page dispatches to per-package install menus" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "menu_docker_install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "menu_docker_install"
 check "starship menu wired into plugin_starship" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "install) menu_starship_install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "install) menu_starship_install"
 check "fzf menu wired into plugin_fzf" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "install) menu_fzf_install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "install) menu_fzf_install"
 check "fish menu wired into shell hierarchy" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "install) menu_fish_install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "install) menu_fish_install"
 check "zsh menu wired into shell hierarchy" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "install) menu_zsh_install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "install) menu_zsh_install"
 
 # Exercise the rootfs package helper without entering a real chroot.
 root_target="$tmpdir/rootfs"
@@ -209,32 +209,32 @@ selected=$(rootfs_select_ubuntu_mirror "$mirror" amd64 noble)
 check "Ubuntu mirror fallback probes the actual candidate" \
     test "$selected" = "https://archive.ubuntu.com/ubuntu"
 check "Kali has only its dedicated systemd init branch" not_contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "debian|ubuntu|kali)"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "debian|ubuntu|kali)"
 unset -f curl
 
 # --- Rootfs input validation (added during the rootfs audit) ----------------
 check "mirror validator accepts plain http(s) URLs" \
-    bash -c '. "$1/src/features/rootfs.sh" 2>/dev/null; rootfs_valid_mirror "https://deb.debian.org/debian" && rootfs_valid_mirror "http://dl-cdn.alpinelinux.org/alpine"' _ "$PROJECT_DIR"
+    bash -c '. "$1/src/features/003-rootfs.sh" 2>/dev/null; rootfs_valid_mirror "https://deb.debian.org/debian" && rootfs_valid_mirror "http://dl-cdn.alpinelinux.org/alpine"' _ "$PROJECT_DIR"
 check "mirror validator rejects quotes and backticks" \
-    bash -c '. "$1/src/features/rootfs.sh" 2>/dev/null; ! rootfs_valid_mirror "https://evil.example/a\"b" && ! rootfs_valid_mirror "https://evil.example/a\`b"' _ "$PROJECT_DIR"
+    bash -c '. "$1/src/features/003-rootfs.sh" 2>/dev/null; ! rootfs_valid_mirror "https://evil.example/a\"b" && ! rootfs_valid_mirror "https://evil.example/a\`b"' _ "$PROJECT_DIR"
 check "mirror validator rejects whitespace and shell metacharacters" \
-    bash -c '. "$1/src/features/rootfs.sh" 2>/dev/null; ! rootfs_valid_mirror "https://evil.example/a b" && ! rootfs_valid_mirror "https://evil.example/a;rm -rf /"' _ "$PROJECT_DIR"
+    bash -c '. "$1/src/features/003-rootfs.sh" 2>/dev/null; ! rootfs_valid_mirror "https://evil.example/a b" && ! rootfs_valid_mirror "https://evil.example/a;rm -rf /"' _ "$PROJECT_DIR"
 check "release validator accepts sane release names" \
-    bash -c '. "$1/src/features/rootfs.sh" 2>/dev/null; rootfs_valid_release "noble" && rootfs_valid_release "v3.20" && rootfs_valid_release "sid-slim"' _ "$PROJECT_DIR"
+    bash -c '. "$1/src/features/003-rootfs.sh" 2>/dev/null; rootfs_valid_release "noble" && rootfs_valid_release "v3.20" && rootfs_valid_release "sid-slim"' _ "$PROJECT_DIR"
 check "release validator rejects path or shell characters" \
-    bash -c '. "$1/src/features/rootfs.sh" 2>/dev/null; ! rootfs_valid_release "../../etc" && ! rootfs_valid_release "edge main"' _ "$PROJECT_DIR"
+    bash -c '. "$1/src/features/003-rootfs.sh" 2>/dev/null; ! rootfs_valid_release "../../etc" && ! rootfs_valid_release "edge main"' _ "$PROJECT_DIR"
 check "service validator accepts systemd/openrc unit names" \
-    bash -c '. "$1/src/features/rootfs.sh" 2>/dev/null; rootfs_valid_service "nginx" && rootfs_valid_service "sshd@.service" && rootfs_valid_service "mysql-default"' _ "$PROJECT_DIR"
+    bash -c '. "$1/src/features/003-rootfs.sh" 2>/dev/null; rootfs_valid_service "nginx" && rootfs_valid_service "sshd@.service" && rootfs_valid_service "mysql-default"' _ "$PROJECT_DIR"
 check "service validator rejects shell metacharacters" \
-    bash -c '. "$1/src/features/rootfs.sh" 2>/dev/null; ! rootfs_valid_service "a;rm -rf /" && ! rootfs_valid_service "\$(touch /pwned)"' _ "$PROJECT_DIR"
+    bash -c '. "$1/src/features/003-rootfs.sh" 2>/dev/null; ! rootfs_valid_service "a;rm -rf /" && ! rootfs_valid_service "\$(touch /pwned)"' _ "$PROJECT_DIR"
 check "port validator accepts valid ports only" \
-    bash -c '. "$1/src/features/rootfs.sh" 2>/dev/null; rootfs_valid_port 22 && ! rootfs_valid_port 0 && ! rootfs_valid_port 65536 && ! rootfs_valid_port "2x"' _ "$PROJECT_DIR"
+    bash -c '. "$1/src/features/003-rootfs.sh" 2>/dev/null; rootfs_valid_port 22 && ! rootfs_valid_port 0 && ! rootfs_valid_port 65536 && ! rootfs_valid_port "2x"' _ "$PROJECT_DIR"
 check "locale validator rejects path or shell characters" \
-    bash -c '. "$1/src/features/rootfs.sh" 2>/dev/null; rootfs_valid_locale "en_US.UTF-8" && ! rootfs_valid_locale "../../x" && ! rootfs_valid_locale "a b"' _ "$PROJECT_DIR"
+    bash -c '. "$1/src/features/003-rootfs.sh" 2>/dev/null; rootfs_valid_locale "en_US.UTF-8" && ! rootfs_valid_locale "../../x" && ! rootfs_valid_locale "a b"' _ "$PROJECT_DIR"
 globdir="$tmpdir/globtest"
 mkdir -p "$globdir"
 touch "$globdir/a.c" "$globdir/b.c" "$globdir/x"
-# rootfs.sh is a leaf module; when tested standalone it has no warn().
+# 003-rootfs.sh is a leaf module; when tested standalone it has no warn().
 warn() { :; }
 # Pre-fix, "*.c" would be expanded against the cwd into "a.c b.c" and the
 # whole list would pass validation. Post-fix the glob is treated literally,
@@ -250,59 +250,59 @@ else
     check "package sanitizer rejects unsafe names" true
 fi
 check "alpine host arch maps from uname instead of defaulting to target" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "host_apk_arch=\"x86_64\""
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "host_apk_arch=\"x86_64\""
 check "apk key seeding no longer uses the BusyBox-unsafe wildcard fetch" not_contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "wget -q -P /etc/apk/keys"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "wget -q -P /etc/apk/keys"
 check "build_alpine fails loudly on unknown host arch" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "Unknown host architecture"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "Unknown host architecture"
 
 # Rootfs build preset and bootstrap multi-install behavior
 check "rootfs builder no longer prompts for a build preset" not_contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "Build preset (SPACE to select):"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "Build preset (SPACE to select):"
 check "rootfs builder automatically uses the minimal preset" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "preset=minimal"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "preset=minimal"
 check "bootstrap menu exposes multi-select installation" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "Install multiple bootstrap tools (SPACE to select)"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "Install multiple bootstrap tools (SPACE to select)"
 check "bootstrap multi-install uses tui_check" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" 'tui_check "Install bootstrap tools"'
+    "$PROJECT_DIR/src/features/003-rootfs.sh" 'tui_check "Install bootstrap tools"'
 check "bootstrap multi-install uses Bedrock-aware installed detection" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" 'if rootfs_bs_installed "$_tag"; then'
+    "$PROJECT_DIR/src/features/003-rootfs.sh" 'if rootfs_bs_installed "$_tag"; then'
 
 # Rootfs bootstrap tools menu checks
 check "menu_rootfs_bootstrap_tools function exists" function_exists menu_rootfs_bootstrap_tools
 check "bootstrap tools menu wired into menu_rootfs" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "bootstrap)  menu_rootfs_bootstrap_tools"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "bootstrap)  menu_rootfs_bootstrap_tools"
 check "bootstrap tools menu uses tui_menu with per-tool submenu" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "tui_menu \"Rootfs Bootstrap Tools\""
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "tui_menu \"Rootfs Bootstrap Tools\""
 check "bootstrap tools menu includes debootstrap" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "debootstrap"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "debootstrap"
 check "bootstrap tools menu includes mmdebstrap" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "mmdebstrap"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "mmdebstrap"
 check "bootstrap tools menu includes pacstrap" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "arch-install-scripts"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "arch-install-scripts"
 check "bootstrap tools menu includes proot" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "proot"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "proot"
 check "bootstrap tools menu includes qemu-user-static" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "qemu-user-static"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "qemu-user-static"
 check "bootstrap tools menu maps packages via _bs_pkg" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "_bs_pkg"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "_bs_pkg"
 check "bootstrap detection helper exists" function_exists rootfs_bs_installed
 check "bootstrap detection maps pacstrap package to command" bash -c \
-    '. "$1/src/features/rootfs.sh" 2>/dev/null; [ "$(rootfs_bs_command arch-install-scripts)" = pacstrap ]' _ "$PROJECT_DIR"
+    '. "$1/src/features/003-rootfs.sh" 2>/dev/null; [ "$(rootfs_bs_command arch-install-scripts)" = pacstrap ]' _ "$PROJECT_DIR"
 check "bootstrap detection maps systemd-container to nspawn" bash -c \
-    '. "$1/src/features/rootfs.sh" 2>/dev/null; [ "$(rootfs_bs_command systemd-container)" = systemd-nspawn ]' _ "$PROJECT_DIR"
+    '. "$1/src/features/003-rootfs.sh" 2>/dev/null; [ "$(rootfs_bs_command systemd-container)" = systemd-nspawn ]' _ "$PROJECT_DIR"
 check "bootstrap detection maps xbps-tools to xbps-install" bash -c \
-    '. "$1/src/features/rootfs.sh" 2>/dev/null; [ "$(rootfs_bs_command xbps-tools)" = xbps-install ]' _ "$PROJECT_DIR"
+    '. "$1/src/features/003-rootfs.sh" 2>/dev/null; [ "$(rootfs_bs_command xbps-tools)" = xbps-install ]' _ "$PROJECT_DIR"
 check "bootstrap detection maps xz-utils to xz" bash -c \
-    '. "$1/src/features/rootfs.sh" 2>/dev/null; [ "$(rootfs_bs_command xz-utils)" = xz ]' _ "$PROJECT_DIR"
+    '. "$1/src/features/003-rootfs.sh" 2>/dev/null; [ "$(rootfs_bs_command xz-utils)" = xz ]' _ "$PROJECT_DIR"
 check "bootstrap menu status uses executable-aware detection" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" 'rootfs_bs_installed "$_tag"'
+    "$PROJECT_DIR/src/features/003-rootfs.sh" 'rootfs_bs_installed "$_tag"'
 check "rootfs init selector includes runit option" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "runit    \"runit\" off"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "runit    \"runit\" off"
 check "rootfs init selector includes custom init path" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "Other/custom init (manual package list)"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "Other/custom init (manual package list)"
 check "rootfs init selector prompts for custom init packages" contains \
-    "$PROJECT_DIR/src/features/rootfs.sh" "Custom init packages"
+    "$PROJECT_DIR/src/features/003-rootfs.sh" "Custom init packages"
 
 # Generated catalogue installers must be complete and syntactically valid.
 SYSTUI_AWESOME_CACHE="$tmpdir/awesome"
@@ -371,9 +371,9 @@ check "brew root installer helper exists"      function_exists brew_root_compat_
 check "brew root env helper exists"            function_exists brew_root_compat_env_file
 check "brew root installer moved to share/"    test -f "$PROJECT_DIR/share/homebrew/install-homebrew-root.sh"
 check "brew sysconfig uses shared installer path" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'share/homebrew/install-homebrew-root.sh'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'share/homebrew/install-homebrew-root.sh'
 check "brew root install checks root UID"      contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "Root privileges are required"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "Root privileges are required"
 check "brew installer does not use LD_PRELOAD UID spoofing" not_contains \
     "$PROJECT_DIR/share/homebrew/install-homebrew-root.sh" "libhomebrew_fakeuid.so"
 check "brew installer defines linuxbrew prefix" contains \
@@ -383,118 +383,118 @@ check "brew installer defines permanent env dir" contains \
 check "brew installer defines permanent env file variable" contains \
     "$PROJECT_DIR/share/homebrew/install-homebrew-root.sh" 'readonly ROOT_ENV_FILE="${ROOT_ENV_DIR}/homebrew.env"'
 check "brew advanced config targets permanent env file when active" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "/etc/systui/homebrew.env"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "/etc/systui/homebrew.env"
 check "brew installer is no longer embedded in sysconfig" not_contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "Root-managed Homebrew installer for Debian arm64 on iSH-AOK."
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "Root-managed Homebrew installer for Debian arm64 on iSH-AOK."
 check "brew pm install option removed" not_contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'Package manager (${PM} install brew)'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'Package manager (${PM} install brew)'
 check "nix determinate installer URL present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "install.determinate.systems/nix"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "install.determinate.systems/nix"
 check "nix official multi-user install present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nixos.org/nix/install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nixos.org/nix/install"
 check "yay AUR git clone present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "aur.archlinux.org/yay.git"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "aur.archlinux.org/yay.git"
 check "paru AUR git clone present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "aur.archlinux.org/paru.git"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "aur.archlinux.org/paru.git"
 check "cargo rustup install script present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "sh.rustup.rs"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "sh.rustup.rs"
 check "npm nvm install script present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "nvm-sh/nvm"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "nvm-sh/nvm"
 check "npm fnm install script present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "fnm.vercel.app/install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "fnm.vercel.app/install"
 check "npm nodesource APT setup present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "deb.nodesource.com"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "deb.nodesource.com"
 check "pnpm official install script present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "get.pnpm.io/install.sh"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "get.pnpm.io/install.sh"
 check "yarn corepack enable present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "corepack enable"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "corepack enable"
 check "gem rbenv install present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "rbenv.org/install.sh"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "rbenv.org/install.sh"
 check "gem rvm install present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "get.rvm.io"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "get.rvm.io"
 check "composer official installer present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "getcomposer.org/installer"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "getcomposer.org/installer"
 check "go official tarball URL present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "go.dev/dl"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "go.dev/dl"
 check "pip get-pip.py URL present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "bootstrap.pypa.io/get-pip.py"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "bootstrap.pypa.io/get-pip.py"
 check "pip ensurepip method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "ensurepip --upgrade"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "ensurepip --upgrade"
 check "pipx pip install method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "pip3 install --user pipx"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "pip3 install --user pipx"
 check "flatpak Flathub remote add present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "dl.flathub.org/repo/flathub.flatpakrepo"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "dl.flathub.org/repo/flathub.flatpakrepo"
 check "snap enable service method present" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "snapd.service"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "snapd.service"
 
 # menu_cfg_cli_manager accepts 5th install-fn argument
 check "menu_cfg_cli_manager install_fn param" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'install_fn='
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'install_fn='
 check "menu_cfg_cli_manager calls install_fn" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" '"$install_fn"'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" '"$install_fn"'
 
 # Wiring: install functions passed into menu_package_managers dispatch
 check "brew wired with menu_brew_install" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "menu_brew_install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "menu_brew_install"
 check "nix wired with menu_nix_install" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "menu_nix_install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "menu_nix_install"
 check "cargo wired with menu_cargo_install" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "menu_cargo_install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "menu_cargo_install"
 check "npm wired with menu_npm_install" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "menu_npm_install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "menu_npm_install"
 check "yay wired with menu_yay_install" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "menu_yay_install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "menu_yay_install"
 check "paru wired with menu_paru_install" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "menu_paru_install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "menu_paru_install"
 check "flatpak guard uses menu_flatpak_install" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "menu_flatpak_install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "menu_flatpak_install"
 check "snap guard uses menu_snap_install" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "menu_snap_install"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "menu_snap_install"
 
 # ---- Popular repositories expansions --------------------------------------
 # APT_POPULAR new entries
-check "APT_POPULAR has kubernetes repo"      contains "$PROJECT_DIR/src/features/sysconfig.sh" "pkgs.k8s.io/core:/stable:/v1.32/deb"
-check "APT_POPULAR has github-cli repo"      contains "$PROJECT_DIR/src/features/sysconfig.sh" "cli.github.com/packages/githubcli-archive-keyring.gpg"
-check "APT_POPULAR has brave repo"           contains "$PROJECT_DIR/src/features/sysconfig.sh" "brave-browser-apt-release.s3.brave.com"
-check "APT_POPULAR has sublime-text repo"    contains "$PROJECT_DIR/src/features/sysconfig.sh" "download.sublimetext.com"
-check "APT_POPULAR has signal repo"          contains "$PROJECT_DIR/src/features/sysconfig.sh" "updates.signal.org/desktop/apt"
-check "APT_POPULAR has spotify repo"         contains "$PROJECT_DIR/src/features/sysconfig.sh" "repository.spotify.com"
-check "APT_POPULAR has influxdb repo"        contains "$PROJECT_DIR/src/features/sysconfig.sh" "repos.influxdata.com/stable"
-check "APT_POPULAR has elastic repo"         contains "$PROJECT_DIR/src/features/sysconfig.sh" "artifacts.elastic.co/packages/8.x/apt"
-check "APT_POPULAR has cloudflared repo"     contains "$PROJECT_DIR/src/features/sysconfig.sh" "pkg.cloudflare.com/cloudflared"
-check "APT_POPULAR has virtualbox repo"      contains "$PROJECT_DIR/src/features/sysconfig.sh" "download.virtualbox.org/virtualbox/debian"
+check "APT_POPULAR has kubernetes repo"      contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "pkgs.k8s.io/core:/stable:/v1.32/deb"
+check "APT_POPULAR has github-cli repo"      contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "cli.github.com/packages/githubcli-archive-keyring.gpg"
+check "APT_POPULAR has brave repo"           contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "brave-browser-apt-release.s3.brave.com"
+check "APT_POPULAR has sublime-text repo"    contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "download.sublimetext.com"
+check "APT_POPULAR has signal repo"          contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "updates.signal.org/desktop/apt"
+check "APT_POPULAR has spotify repo"         contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "repository.spotify.com"
+check "APT_POPULAR has influxdb repo"        contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "repos.influxdata.com/stable"
+check "APT_POPULAR has elastic repo"         contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "artifacts.elastic.co/packages/8.x/apt"
+check "APT_POPULAR has cloudflared repo"     contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "pkg.cloudflare.com/cloudflared"
+check "APT_POPULAR has virtualbox repo"      contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "download.virtualbox.org/virtualbox/debian"
 
 # DNF new entries
-check "DNF popular has kubernetes"           contains "$PROJECT_DIR/src/features/sysconfig.sh" "pkgs.k8s.io/core:/stable:/v1.32/rpm"
-check "DNF popular has github-cli"           contains "$PROJECT_DIR/src/features/sysconfig.sh" "cli.github.com/packages/rpm/gh-cli.repo"
-check "DNF popular has grafana"              contains "$PROJECT_DIR/src/features/sysconfig.sh" "rpm.grafana.com"
-check "DNF popular has hashicorp"            contains "$PROJECT_DIR/src/features/sysconfig.sh" "rpm.releases.hashicorp.com"
-check "DNF popular has brave"                contains "$PROJECT_DIR/src/features/sysconfig.sh" "brave-browser-rpm-release.s3.brave.com"
-check "DNF popular has influxdb"             contains "$PROJECT_DIR/src/features/sysconfig.sh" "repos.influxdata.com/rhel"
-check "DNF popular has elastic"              contains "$PROJECT_DIR/src/features/sysconfig.sh" "artifacts.elastic.co/packages/8.x/yum"
-check "DNF popular has postgres"             contains "$PROJECT_DIR/src/features/sysconfig.sh" "download.postgresql.org/pub/repos/yum"
+check "DNF popular has kubernetes"           contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "pkgs.k8s.io/core:/stable:/v1.32/rpm"
+check "DNF popular has github-cli"           contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "cli.github.com/packages/rpm/gh-cli.repo"
+check "DNF popular has grafana"              contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "rpm.grafana.com"
+check "DNF popular has hashicorp"            contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "rpm.releases.hashicorp.com"
+check "DNF popular has brave"                contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "brave-browser-rpm-release.s3.brave.com"
+check "DNF popular has influxdb"             contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "repos.influxdata.com/rhel"
+check "DNF popular has elastic"              contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "artifacts.elastic.co/packages/8.x/yum"
+check "DNF popular has postgres"             contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "download.postgresql.org/pub/repos/yum"
 
 # Pacman new entries
-check "Pacman popular has blackarch"         contains "$PROJECT_DIR/src/features/sysconfig.sh" "blackarch.org/strap.sh"
-check "Pacman popular has cachyos"           contains "$PROJECT_DIR/src/features/sysconfig.sh" "mirror.cachyos.org"
-check "Pacman popular has endeavouros"       contains "$PROJECT_DIR/src/features/sysconfig.sh" "mirror.endeavouros.com"
+check "Pacman popular has blackarch"         contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "blackarch.org/strap.sh"
+check "Pacman popular has cachyos"           contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "mirror.cachyos.org"
+check "Pacman popular has endeavouros"       contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "mirror.endeavouros.com"
 
 # zypper case added
-check "zypper popular repos case exists"     contains "$PROJECT_DIR/src/features/sysconfig.sh" "zypper)"
-check "zypper packman repo present"          contains "$PROJECT_DIR/src/features/sysconfig.sh" "ftp.gwdg.de/pub/linux/misc/packman"
-check "zypper kubernetes repo present"       contains "$PROJECT_DIR/src/features/sysconfig.sh" "pkgs.k8s.io/core:/stable:/v1.32/rpm"
-check "zypper grafana repo present"          contains "$PROJECT_DIR/src/features/sysconfig.sh" "rpm.grafana.com"
+check "zypper popular repos case exists"     contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "zypper)"
+check "zypper packman repo present"          contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "ftp.gwdg.de/pub/linux/misc/packman"
+check "zypper kubernetes repo present"       contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "pkgs.k8s.io/core:/stable:/v1.32/rpm"
+check "zypper grafana repo present"          contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "rpm.grafana.com"
 
 # APK edge repos
-check "APK edge-main option present"         contains "$PROJECT_DIR/src/features/sysconfig.sh" "edge-main"
-check "APK edge-community option present"    contains "$PROJECT_DIR/src/features/sysconfig.sh" "edge-community"
+check "APK edge-main option present"         contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "edge-main"
+check "APK edge-community option present"    contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "edge-community"
 
 ###############################################################################
 # System Configuration menu — redundancy and conflict fixes
 ###############################################################################
-SYSCFG="$PROJECT_DIR/src/features/sysconfig.sh"
+SYSCFG="$PROJECT_DIR/src/features/006-sysconfig.sh"
 
-rootfs_has_no_dunder_tags() { ! grep -q '__[a-z]' "$PROJECT_DIR/src/features/rootfs.sh"; }
+rootfs_has_no_dunder_tags() { ! grep -q '__[a-z]' "$PROJECT_DIR/src/features/003-rootfs.sh"; }
 lacks()      { ! grep -Fq -- "$2" "$1"; }
 equals_out() { [ "$1" = "$2" ]; }
 occurs()  { [ "$(grep -Fc -- "$2" "$1")" = "$3" ]; }
@@ -561,7 +561,7 @@ check "turbo toggle picks the value before writing" contains "$SYSCFG" 'turbo_va
 ###############################################################################
 # Rootfs builder — silent-failure fixes
 ###############################################################################
-ROOTFS="$PROJECT_DIR/src/features/rootfs.sh"
+ROOTFS="$PROJECT_DIR/src/features/003-rootfs.sh"
 check "piped tar fallbacks run under pipefail"  occurs "$ROOTFS" 'set -o pipefail; tar -C' 2
 check "xz archives are guarded like zst"        contains "$ROOTFS" 'rootfs_archive_missing_tool'
 check "unknown archive format is rejected"      contains "$ROOTFS" 'Unsupported archive format'

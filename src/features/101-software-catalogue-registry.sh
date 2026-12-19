@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # PHASE 95 — final software catalogue registry/runtime repair.
 #
-# The catalogue historically lived as large shell globals in sysconfig.sh.
+# The catalogue historically lived as large shell globals in 006-sysconfig.sh.
 # Late feature overrides must never make the UI depend on those globals being
 # perfectly preserved. Validate them at menu entry, rebuild category ordering,
 # and seed a conservative built-in registry only when the legacy data is gone.

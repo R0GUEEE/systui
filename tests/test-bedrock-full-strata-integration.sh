@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-F="$ROOT/src/features/85-bedrock-full-strata-integration.sh"
+F="$ROOT/src/features/091-bedrock-full-strata-integration.sh"
 L="$ROOT/src/features/.load-order"
 
 bash -n "$F"
-grep -Fxq '85-bedrock-full-strata-integration.sh' "$L"
+grep -Fxq '091-bedrock-full-strata-integration.sh' "$L"
 grep -Fq 'bedrock_systui_scan_capabilities()' "$F"
 grep -Fq 'bedrock_systui_manager_rows_for()' "$F"
 grep -Fq 'for pm in apt nala apk pacman dnf yum zypper xbps emerge opkg nix flatpak pip3 pip npm yarn pnpm cargo gem composer' "$F"

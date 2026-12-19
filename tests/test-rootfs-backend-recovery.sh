@@ -13,7 +13,7 @@ set -eE
 . "$SYSTUI_LIBDIR/src/core/config.sh"
 . "$SYSTUI_LIBDIR/src/core/tui-widgets.sh"
 . "$SYSTUI_LIBDIR/src/core/common.sh"
-. "$SYSTUI_LIBDIR/src/features/rootfs.sh"
+. "$SYSTUI_LIBDIR/src/features/003-rootfs.sh"
 trace=$FIXTURE_TRACE
 rootfs_backend_catalog() { printf '%s\n' 'debootstrap|Debootstrap (classic Debian bootstrap)'; }
 rootfs_backend_supported() { return 0; }

@@ -12,7 +12,7 @@
 set -euo pipefail
 
 PROJECT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-MODULE="$PROJECT_DIR/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-shellconfig-all-shells.sh"
+MODULE="$PROJECT_DIR/src/features/125-shellconfig-all-shells.sh"
 
 # Minimal TUI/runtime stubs; the module only needs the names at source time.
 tui_msg() { :; }
@@ -40,8 +40,8 @@ mkdir -p "$TMP_HOME"
 trap 'rm -rf "$SYSTUI_TMP"' EXIT
 
 . "$PROJECT_DIR/src/core/alias.sh"
-# shellcheck source=../src/features/sysconfig.sh
-. "$PROJECT_DIR/src/features/sysconfig.sh"
+# shellcheck source=../src/features/006-sysconfig.sh
+. "$PROJECT_DIR/src/features/006-sysconfig.sh"
 # shellcheck source=/dev/null
 . "$MODULE"
 
@@ -591,7 +591,7 @@ check "an empty cache falls back to the built-in catalogue" bash -c '
         [0-9]*) : ;;
         *) echo "count failed for ksh: $n"; exit 1 ;;
     esac' _ \
-    "$PROJECT_DIR/src/core/alias.sh" "$MODULE" "$SYSTUI_TMP" "$PROJECT_DIR/src/features/sysconfig.sh"
+    "$PROJECT_DIR/src/core/alias.sh" "$MODULE" "$SYSTUI_TMP" "$PROJECT_DIR/src/features/006-sysconfig.sh"
 
 check "the catalogue is reachable from both plugin menus" bash -c '
     . "$1"; . "$2"

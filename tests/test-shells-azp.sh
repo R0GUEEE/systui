@@ -48,8 +48,8 @@ chmod +x "$fake_bin/git"
 export GIT_ARGLOG="$SYSTUI_TMP/git-args.log"
 export PATH="$fake_bin:$PATH"
 
-# shellcheck source=../src/features/sysconfig.sh
-source "$PROJECT_DIR/src/features/sysconfig.sh"
+# shellcheck source=../src/features/006-sysconfig.sh
+source "$PROJECT_DIR/src/features/006-sysconfig.sh"
 
 # Test override: the real fm_as_user uses `bash -lc` (login shell), which
 # resets PATH from /etc/profile and would bypass the fake git. Keep the test
@@ -103,22 +103,22 @@ check "shell_pkg passes through Alpine elvish" test "$(PM=apk shell_pkg elvish)"
 check "shell_pkg passes through Fedora yash" test "$(PM=dnf shell_pkg yash)" = "yash"
 
 check "shell managers radio offers more shells" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'more "More shells (dash, ksh, tcsh, elvish...)'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'more "More shells (dash, ksh, tcsh, elvish...)'
 check "shell managers dispatches more-shells menu" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "more) menu_more_shells"
-check "more-shells menu lists dash" contains "$PROJECT_DIR/src/features/sysconfig.sh" 'dash   "dash — Debian Almquist shell'
-check "more-shells menu lists pwsh" contains "$PROJECT_DIR/src/features/sysconfig.sh" 'pwsh   "PowerShell — Microsoft'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "more) menu_more_shells"
+check "more-shells menu lists dash" contains "$PROJECT_DIR/src/features/006-sysconfig.sh" 'dash   "dash — Debian Almquist shell'
+check "more-shells menu lists pwsh" contains "$PROJECT_DIR/src/features/006-sysconfig.sh" 'pwsh   "PowerShell — Microsoft'
 check "default-shell radio includes elvish" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "for sh in bash zsh fish nu ksh mksh dash tcsh csh elvish xonsh yash pwsh sh; do"
-check "shell inventory lists pwsh" contains "$PROJECT_DIR/src/features/sysconfig.sh" "pwsh|PowerShell|Shells"
-check "shells catalogue includes elvish" contains "$PROJECT_DIR/src/features/sysconfig.sh" "elvish|Elvish|Expressive modern shell"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "for sh in bash zsh fish nu ksh mksh dash tcsh csh elvish xonsh yash pwsh sh; do"
+check "shell inventory lists pwsh" contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "pwsh|PowerShell|Shells"
+check "shells catalogue includes elvish" contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "elvish|Elvish|Expressive modern shell"
 
 # safe_remove_shell refuses to remove the shell that is running systui.
 check "safe_remove_shell refuses the running shell" bash -c \
-    'source "$1"; tui_msg() { :; }; SHELL=/bin/bash safe_remove_shell bash' _ "$PROJECT_DIR/src/features/sysconfig.sh"
+    'source "$1"; tui_msg() { :; }; SHELL=/bin/bash safe_remove_shell bash' _ "$PROJECT_DIR/src/features/006-sysconfig.sh"
 check "safe_remove_shell is a no-op for missing shells" bash -c \
     'source "$1"; tui_msg() { :; }; safe_remove_shell definitely-not-a-real-shell-xyz' _ \
-    "$PROJECT_DIR/src/features/sysconfig.sh"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh"
 
 # ---- 2. awesome-zsh-plugins catalogue ---------------------------------------
 
@@ -129,52 +129,52 @@ check "azp apply exists" function_exists azp_apply
 check "azp repo lookup exists" function_exists azp_repo_for
 check "plugin file detector exists" function_exists zsh_plugin_file
 check "shell plugins menu offers azp catalogue" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'azp "awesome-zsh-plugins catalogue'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'azp "awesome-zsh-plugins catalogue'
 check "shell plugins menu dispatches azp" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "azp) menu_azp"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "azp) menu_azp"
 
 # Catalogue shape: 4 fields per line, unique tags, valid owner/repo, known categories.
 check "AZP_CATALOG has at least 50 entries" test "$(grep -c '^[^ ]' <<<"$AZP_CATALOG")" -ge 50
 check "AZP_CATALOG lines all have 4 fields" bash -c '
     source "$1"
     bad=$(awk -F"|" "NF != 4 {print NR\": \"\$0}" <<<"$AZP_CATALOG")
-    [ -z "$bad" ]' _ "$PROJECT_DIR/src/features/sysconfig.sh"
+    [ -z "$bad" ]' _ "$PROJECT_DIR/src/features/006-sysconfig.sh"
 check "AZP_CATALOG tags are unique" bash -c '
     source "$1"
     dup=$(cut -d"|" -f1 <<<"$AZP_CATALOG" | sort | uniq -d)
-    [ -z "$dup" ]' _ "$PROJECT_DIR/src/features/sysconfig.sh"
+    [ -z "$dup" ]' _ "$PROJECT_DIR/src/features/006-sysconfig.sh"
 check "AZP_CATALOG repos are valid owner/repo" bash -c '
     source "$1"
     bad=$(cut -d"|" -f3 <<<"$AZP_CATALOG" | grep -Ev "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
-    [ -z "$bad" ]' _ "$PROJECT_DIR/src/features/sysconfig.sh"
+    [ -z "$bad" ]' _ "$PROJECT_DIR/src/features/006-sysconfig.sh"
 check "AZP_CATALOG categories are known" bash -c '
     source "$1"
     bad=$(cut -d"|" -f4 <<<"$AZP_CATALOG" | grep -Ev "^(nav|hist|git|comp|vi|alias|prompt|lang|misc)$")
-    [ -z "$bad" ]' _ "$PROJECT_DIR/src/features/sysconfig.sh"
+    [ -z "$bad" ]' _ "$PROJECT_DIR/src/features/006-sysconfig.sh"
 check "azp_repo_for resolves a tag" test "$(azp_repo_for git-fuzzy)" = "bigH/git-fuzzy"
 check_fails "azp_repo_for fails for unknown tag" bash -c 'source "$1"; azp_repo_for nope >/dev/null 2>&1' _ \
-    "$PROJECT_DIR/src/features/sysconfig.sh"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh"
 
 # zsh-abbr is kept (submodule clones make it load-safe); autojump was dropped
 # because the repo has no loadable .zsh for the plain installer.
 check "zsh-abbr stays in catalogue" bash -c \
-    'source "$1"; grep -Fq "olets/zsh-abbr" <<<"$AZP_CATALOG"' _ "$PROJECT_DIR/src/features/sysconfig.sh"
+    'source "$1"; grep -Fq "olets/zsh-abbr" <<<"$AZP_CATALOG"' _ "$PROJECT_DIR/src/features/006-sysconfig.sh"
 check "autojump removed from catalogue (no loadable .zsh)" bash -c \
-    'source "$1"; ! grep -Fq "wting/autojump" <<<"$AZP_CATALOG"' _ "$PROJECT_DIR/src/features/sysconfig.sh"
+    'source "$1"; ! grep -Fq "wting/autojump" <<<"$AZP_CATALOG"' _ "$PROJECT_DIR/src/features/006-sysconfig.sh"
 check "azp clones use --recurse-submodules (zsh-abbr hang fix)" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "git clone --depth 1 --recurse-submodules"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "git clone --depth 1 --recurse-submodules"
 check "omz external clones use --recurse-submodules" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "git clone --depth 1 --recurse-submodules https://github.com/\$repo ~/.oh-my-zsh/custom/plugins/\$t"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "git clone --depth 1 --recurse-submodules https://github.com/\$repo ~/.oh-my-zsh/custom/plugins/\$t"
 check "omz plugin install warms compinit dump" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'zsh -f -c "autoload -Uz compinit && compinit"'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'zsh -f -c "autoload -Uz compinit && compinit"'
 check "azp omz install warms compinit dump" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "autoload -Uz compinit && compinit"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "autoload -Uz compinit && compinit"
 
 # Existing plugin catalogues were enriched from awesome-zsh-plugins too.
 check "OMZ external plugins include enhancd" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "enhancd|b4b4r07/enhancd|Enhanced cd"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "enhancd|b4b4r07/enhancd|Enhanced cd"
 check "ZINIT popular includes history-search-multi-word" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "zdharma-continuum/history-search-multi-word"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "zdharma-continuum/history-search-multi-word"
 
 # zsh_plugin_file auto-detection.
 pd="$SYSTUI_TMP/plg-zsh-z"; mkdir -p "$pd"
@@ -188,7 +188,7 @@ echo x > "$pd3/main.zsh"
 check "plugin file falls back to plain .zsh" test "$(zsh_plugin_file "$pd3")" = "main.zsh"
 pd4="$SYSTUI_TMP/plg-empty"; mkdir -p "$pd4"
 check_fails "plugin file fails on empty dir" bash -c 'source "$1"; zsh_plugin_file "$2" >/dev/null 2>&1' _ \
-    "$PROJECT_DIR/src/features/sysconfig.sh" "$pd4"
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" "$pd4"
 
 # ---- 3. azp_apply end-to-end (fake git, real write paths) --------------------
 
@@ -242,7 +242,7 @@ check "apk: add retries after index refresh" bash -c '
     run_cmd() { shift; "$@"; }
     source "$1"
     PATH="$2:$PATH" PM=apk pm_install zsh
-    [ -f "$3/apk-installed" ]' _ "$PROJECT_DIR/src/features/sysconfig.sh" "$apk_bin" "$SYSTUI_TMP"
+    [ -f "$3/apk-installed" ]' _ "$PROJECT_DIR/src/features/006-sysconfig.sh" "$apk_bin" "$SYSTUI_TMP"
 
 # ---- summary ----------------------------------------------------------------
 printf '\n%d checks, %d failures\n' "$checks" "$failures"

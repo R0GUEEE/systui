@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-F="$ROOT/src/features/76-sysconfig-multi-init-services.sh"
+F="$ROOT/src/features/080-sysconfig-multi-init-services.sh"
 LOAD="$ROOT/src/features/.load-order"
 
 [ -r "$F" ]
@@ -27,9 +27,9 @@ grep -Fq 'service "$bare" "$action"' "$F"
 grep -Fq 'sysconfig_systemd_unit_file_action "$action" "$s"' "$F"
 
 # Final phase ordering.
-a=$(grep -nFx '75-sysconfig-root-systemd-online.sh' "$LOAD" | cut -d: -f1)
-b=$(grep -nFx '76-sysconfig-multi-init-services.sh' "$LOAD" | cut -d: -f1)
-c=$(grep -nFx '90-install-guard-final.sh' "$LOAD" | cut -d: -f1)
+a=$(grep -nFx '079-sysconfig-root-systemd-online.sh' "$LOAD" | cut -d: -f1)
+b=$(grep -nFx '080-sysconfig-multi-init-services.sh' "$LOAD" | cut -d: -f1)
+c=$(grep -nFx '095-install-guard.sh' "$LOAD" | cut -d: -f1)
 [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ]
 [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]
 

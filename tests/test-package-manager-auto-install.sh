@@ -5,8 +5,8 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-MULTI="$ROOT/src/features/zzzzzzzzzzzzz-package-manager-multiselect.sh"
-AUTO="$ROOT/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-package-manager-auto-install.sh"
+MULTI="$ROOT/src/features/020-package-manager-multiselect.sh"
+AUTO="$ROOT/src/features/122-package-manager-auto-install.sh"
 LOAD="$ROOT/src/features/.load-order"
 
 pass=0
@@ -20,11 +20,11 @@ contains() { grep -Fq -- "$2" "$1"; }
 # --- wiring ------------------------------------------------------------------
 check "auto-install layer is present exactly once" bash -c '[ "$(grep -Fxc "$2" "$1")" = 1 ]' _ "$LOAD" "$(basename "$AUTO")"
 check "auto-install layer loads after the package manager multiselect" bash -c '
-    a=$(grep -nFx "zzzzzzzzzzzzz-package-manager-multiselect.sh" "$1" | cut -d: -f1)
+    a=$(grep -nFx "020-package-manager-multiselect.sh" "$1" | cut -d: -f1)
     b=$(grep -nFx "$2" "$1" | cut -d: -f1)
     [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$LOAD" "$(basename "$AUTO")"
 check "auto-install layer loads after the universal install options layer" bash -c '
-    a=$(grep -nFx "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-package-install-options-final.sh" "$1" | cut -d: -f1)
+    a=$(grep -nFx "121-package-install-options.sh" "$1" | cut -d: -f1)
     b=$(grep -nFx "$2" "$1" | cut -d: -f1)
     [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$LOAD" "$(basename "$AUTO")"
 check "final ARG_MAX cleanup still loads last" bash -c '

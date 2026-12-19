@@ -12,7 +12,7 @@ trap 'rm -f -- "$SYSTUI_PROVISION_CONFIG" "$SYSTUI_PROVISION_TOOL"' EXIT
 # failed. Report the line number so failures are diagnosable.
 trap 'echo "not ok - test-provision-menu.sh failed at line $LINENO" >&2' ERR
 
-. "$PROJECT_DIR/src/features/ultimate-provision.sh"
+. "$PROJECT_DIR/src/features/007-ultimate-provision.sh"
 
 # Every package-manager family advertised by the launcher is accepted.
 for PM in apt apk pacman dnf yum zypper xbps portage; do
@@ -37,16 +37,16 @@ grep -q 'skipped: \$p (unavailable or timed out)' \
 # Provision is nested under the iSH-AOK Tools entry.
 grep -q 'ish_aok "iSH-AOK Tools"' "$PROJECT_DIR/install.sh"
 grep -q 'ish_aok) tui_call_menu menu_ish_aok_tools' "$PROJECT_DIR/install.sh"
-grep -q 'menu_ultimate_provision' "$PROJECT_DIR/src/features/116-ish-aok-tools.sh"
+grep -q 'menu_ultimate_provision' "$PROJECT_DIR/src/features/132-ish-aok-tools.sh"
 ! grep -q 'performance "Performance tuning"' "$PROJECT_DIR/install.sh"
 ! grep -q 'performance) tui_call_menu menu_performance' "$PROJECT_DIR/install.sh"
-! grep -q 'performance "Advanced performance tuning"' "$PROJECT_DIR/src/features/sysconfig.sh"
+! grep -q 'performance "Advanced performance tuning"' "$PROJECT_DIR/src/features/006-sysconfig.sh"
 grep -q 'quick "Quick setup (install/update, configure, and run)"' \
-    "$PROJECT_DIR/src/features/ultimate-provision.sh"
+    "$PROJECT_DIR/src/features/007-ultimate-provision.sh"
 
 # Quick setup must configure/save settings before it launches provisioning.
 quick_block=$(sed -n '/^script_provision_quick_setup() {/,/^}/p' \
-    "$PROJECT_DIR/src/features/ultimate-provision.sh")
+    "$PROJECT_DIR/src/features/007-ultimate-provision.sh")
 printf '%s\n' "$quick_block" | grep -q 'script_provision_configure'
 printf '%s\n' "$quick_block" | grep -q 'script_provision_run'
 configure_line=$(printf '%s\n' "$quick_block" | grep -n 'script_provision_configure' | head -n1 | cut -d: -f1)

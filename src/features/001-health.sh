@@ -361,5 +361,3 @@ menu_health() {
         esac
     done
 }
-
-export -f menu_health

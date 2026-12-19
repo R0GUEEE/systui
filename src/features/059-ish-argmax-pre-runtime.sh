@@ -11,14 +11,20 @@
 
 _systui_pre_runtime_unexport_all() {
     local _decl _name _tmp
+    local -a _names=()
     _tmp="${SYSTUI_TMP:-/tmp}/systui-pre-runtime-functions.$$"
     declare -Fx > "$_tmp" 2>/dev/null || return 0
     while IFS= read -r _decl; do
         _name=${_decl##* }
         [ -n "$_name" ] || continue
-        # shellcheck disable=SC2163
-        export -n -f "$_name" 2>/dev/null || true
+        _names+=("$_name")
     done < "$_tmp"
+    # One export -n -f call for the whole list (SC2163 applies per name; the
+    # array expansion is the same dynamic naming done once).
+    if [ "${#_names[@]}" -gt 0 ]; then
+        # shellcheck disable=SC2163
+        export -n -f "${_names[@]}" 2>/dev/null || true
+    fi
     : > "$_tmp" 2>/dev/null || true
 }
 

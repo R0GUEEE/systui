@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-FILE="$ROOT/src/features/zzzzzzzzzzzzzz-multi-install-optimizer.sh"
+FILE="$ROOT/src/features/021-multi-install-optimizer.sh"
 LOAD="$ROOT/src/features/.load-order"
 
 pass=0
@@ -20,8 +20,8 @@ check() {
 contains() { grep -Fq -- "$2" "$1"; }
 
 check "optimizer loads after package-manager multiselect" bash -c '
-    opt=$(grep -nFx zzzzzzzzzzzzzz-multi-install-optimizer.sh "$1" | cut -d: -f1)
-    pm=$(grep -nFx zzzzzzzzzzzzz-package-manager-multiselect.sh "$1" | cut -d: -f1)
+    opt=$(grep -nFx 021-multi-install-optimizer.sh "$1" | cut -d: -f1)
+    pm=$(grep -nFx 020-package-manager-multiselect.sh "$1" | cut -d: -f1)
     [ -n "$opt" ] && [ -n "$pm" ] && [ "$opt" -gt "$pm" ]
 ' _ "$LOAD"
 check "shared native batch helper exists" contains "$FILE" 'systui_multi_native_install()'

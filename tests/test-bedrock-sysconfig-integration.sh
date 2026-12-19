@@ -2,8 +2,8 @@
 set -euo pipefail
 
 PROJECT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-base="$PROJECT_DIR/src/features/zzzzzzz-bedrock-sysconfig-integration.sh"
-unified="$PROJECT_DIR/src/features/zzzzzzzz-bedrock-sysconfig-unified.sh"
+base="$PROJECT_DIR/src/features/013-bedrock-sysconfig-integration.sh"
+unified="$PROJECT_DIR/src/features/014-bedrock-sysconfig-unified.sh"
 
 failures=0
 checks=0

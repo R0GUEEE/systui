@@ -1,11 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
-f=src/features/97-software-catalogue-collections-final.sh
+f=src/features/103-software-catalogue-collections.sh
 manifest=src/features/.load-order
 
 bash -n "$f"
-grep -qx '97-software-catalogue-collections-final.sh' "$manifest"
+grep -qx '103-software-catalogue-collections.sh' "$manifest"
 grep -q 'systui_catalogue_collections_ensure' "$f"
 grep -q 'catalogue_collections()' "$f"
 grep -q 'Developer workstation' "$f"

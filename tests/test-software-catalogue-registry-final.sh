@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-F="$ROOT/src/features/95-software-catalogue-registry-final.sh"
+F="$ROOT/src/features/101-software-catalogue-registry.sh"
 ORDER="$ROOT/src/features/.load-order"
 
 bash -n "$F"
@@ -36,8 +36,8 @@ systui_catalogue_ensure_registry
 [ "${CAT_APPS[custom]}" = 'custom-pkg|Custom App|Custom entry' ]
 [ "$CAT_ORDER" = custom ]
 
-p94=$(grep -n '^94-universal-software-catalogue.sh$' "$ORDER" | cut -d: -f1)
-p95=$(grep -n '^95-software-catalogue-registry-final.sh$' "$ORDER" | cut -d: -f1)
+p94=$(grep -n '^099-universal-software-catalogue.sh$' "$ORDER" | cut -d: -f1)
+p95=$(grep -n '^101-software-catalogue-registry.sh$' "$ORDER" | cut -d: -f1)
 [ "$p94" -lt "$p95" ]
 
 printf 'PASS: software catalogue registry self-heals from an empty runtime state\n'

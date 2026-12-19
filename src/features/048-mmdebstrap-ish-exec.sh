@@ -17,10 +17,8 @@ if ! declare -F systui_alias_function >/dev/null 2>&1; then
     [ -r "$_systui_alias_mod" ] && . "$_systui_alias_mod"
     unset _systui_alias_mod
 fi
-_systui_mmdebstrap_real=""
-if command -v mmdebstrap >/dev/null 2>&1; then
-    _systui_mmdebstrap_real=$(command -v mmdebstrap)
-fi
+# One lookup instead of a silent check plus a second probe.
+_systui_mmdebstrap_real=$(command -v mmdebstrap 2>/dev/null || true)
 
 rootfs_install_mmdebstrap_ish_shim() {
     # The host capability probe sets SYSTUI_UNSHARE_SUPPORTED once per process
@@ -31,7 +29,8 @@ rootfs_install_mmdebstrap_ish_shim() {
     fi
     [ -n "${_systui_mmdebstrap_real:-}" ] || return 0
 
-    local dir="${SYSTUI_TMP:-/tmp}/mmdebstrap-ish-bin" shim="$dir/mmdebstrap"
+    local dir="${SYSTUI_TMP:-/tmp}/mmdebstrap-ish-bin"
+    local shim="$dir/mmdebstrap"
     mkdir -p "$dir" || return 1
 
     cat > "$shim" <<EOF

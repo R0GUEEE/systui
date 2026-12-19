@@ -13,8 +13,8 @@ SYSTUI_LIBDIR="$ROOT"
 
 # shellcheck source=../src/rootfs/metadata.sh
 . "$ROOT/src/rootfs/metadata.sh"
-# shellcheck source=../src/features/40-rootfs-init-manager.sh
-. "$ROOT/src/features/40-rootfs-init-manager.sh"
+# shellcheck source=../src/features/045-rootfs-init-manager.sh
+. "$ROOT/src/features/045-rootfs-init-manager.sh"
 
 r="$tmp/root"
 mkdir -p "$r/sbin" "$r/usr/sbin" "$r/lib/systemd" "$r/etc/systui"

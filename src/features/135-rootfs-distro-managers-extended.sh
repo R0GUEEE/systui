@@ -2,7 +2,7 @@
 ###############################################################################
 # DISTRO MANAGERS — extended catalogue, engine wiring and configuration
 #
-# Loaded after zz-rootfs-distro-managers.sh / 99-distro-manager-distrobox-final.sh
+# Loaded after 008-rootfs-distro-managers.sh / 105-distro-manager-distrobox.sh
 # so it sees (and reuses) every earlier implementation:
 #
 #   * four more managers: podman, docker, lxc, incus

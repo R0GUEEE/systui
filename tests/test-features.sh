@@ -46,7 +46,7 @@ cat > "$tmpdir/preamble.sh" <<'PRE'
 . "$PROJECT_DIR/src/core/config.sh"
 . "$PROJECT_DIR/src/core/common.sh"
 . "$PROJECT_DIR/src/core/tui-widgets.sh"
-. "$PROJECT_DIR/src/features/sysconfig.sh"
+. "$PROJECT_DIR/src/features/006-sysconfig.sh"
 tui_msg()  { :; }
 tui_text() { :; }
 tui_yesno(){ return 0; }
@@ -239,7 +239,7 @@ check "no unexpanded helper calls leak into any generated config" \
 helper optcount <<'EOF'
 for fm in lf tere yazi ranger nnn vifm broot xplr; do
     n=$(sed -n "/^fm_configure_${fm}_menu() {/,/^    mkdir -p\|^    opts=\|^    fm_as_user\|^    frag=/p" \
-        "$PROJECT_DIR/src/features/sysconfig.sh" | grep -cE '"[^"]+" +(on|off)')
+        "$PROJECT_DIR/src/features/006-sysconfig.sh" | grep -cE '"[^"]+" +(on|off)')
     [ "$n" -ge 15 ] || { echo "$fm has only $n options" >&2; exit 1; }
 done
 EOF
@@ -318,10 +318,10 @@ EOF
 check "the details entry never triggers an install" bash "$tmpdir/cat-details.sh"
 
 check "the separate bulk-install entry is gone" \
-    bash -c '! grep -q ">> Bulk install" "$PROJECT_DIR/src/features/sysconfig.sh"'
+    bash -c '! grep -q ">> Bulk install" "$PROJECT_DIR/src/features/006-sysconfig.sh"'
 
 helper pkgpm <<'EOF'
-b=$(sed -n '/^is_pkg_installed() {/,/^}$/p' "$PROJECT_DIR/src/features/sysconfig.sh")
+b=$(sed -n '/^is_pkg_installed() {/,/^}$/p' "$PROJECT_DIR/src/features/006-sysconfig.sh")
 for pm in apt apk pacman dnf yum zypper xbps emerge; do
     printf '%s' "$b" | grep -q "$pm" || { echo "missing $pm" >&2; exit 1; }
 done
@@ -333,7 +333,7 @@ check "is_pkg_installed covers all eight package managers" bash "$tmpdir/pkgpm.s
 # ---------------------------------------------------------------------------
 
 helper advcoverage <<'EOF'
-b=$(sed -n '/^pm_advanced_menu() {/,/^}$/p' "$PROJECT_DIR/src/features/sysconfig.sh")
+b=$(sed -n '/^pm_advanced_menu() {/,/^}$/p' "$PROJECT_DIR/src/features/006-sysconfig.sh")
 for m in apt aptfast nala aptitude pacman yay paru dnf yum zypper apk xbps emerge \
          flatpak snap nix brew pip pipx npm pnpm yarn cargo gem composer go native; do
     printf '%s' "$b" | grep -qE "(^| |\|)$m[)|]" || { echo "missing $m" >&2; exit 1; }
@@ -407,7 +407,7 @@ EOF
 check "advanced menus are idempotent and keep one managed block" bash "$tmpdir/idempotent.sh"
 
 helper advwired <<'EOF'
-f="$PROJECT_DIR/src/features/sysconfig.sh"
+f="$PROJECT_DIR/src/features/006-sysconfig.sh"
 grep -q 'advanced) pm_advanced_menu "\$id"' "$f" || exit 1
 grep -q 'advanced) pm_advanced_menu "\$PM"' "$f" || exit 1
 grep -q 'advanced) pm_advanced_menu flatpak' "$f" || exit 1

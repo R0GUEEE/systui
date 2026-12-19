@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-module="$PROJECT_DIR/src/features/zzzzzzzzzz-bedrock-strata-pm-menu.sh"
+module="$PROJECT_DIR/src/features/016-bedrock-strata-pm-menu.sh"
 
 # TUI + runtime stubs so the module can be exercised without a live Bedrock.
 tui_msg() { :; }

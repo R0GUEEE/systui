@@ -9,8 +9,8 @@
 set -uo pipefail
 
 PROJECT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-SYSCONFIG="$PROJECT_DIR/src/features/sysconfig.sh"
-MENU_FIXES="$PROJECT_DIR/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-sysconfig-audit-fixes.sh"
+SYSCONFIG="$PROJECT_DIR/src/features/006-sysconfig.sh"
+MENU_FIXES="$PROJECT_DIR/src/features/054-sysconfig-audit-fixes.sh"
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf -- "$tmpdir"' EXIT

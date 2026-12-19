@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-F="$ROOT/src/features/78-bedrock-init-compatibility.sh"
+F="$ROOT/src/features/082-bedrock-init-compatibility.sh"
 LOAD="$ROOT/src/features/.load-order"
 
 [ -r "$F" ]
@@ -17,9 +17,9 @@ grep -Fq 'service "$bare" "$action"' "$F"
 grep -Fq 'update-rc.d "$bare" defaults' "$F"
 grep -Fq 'rc-update add "$bare" default' "$F"
 
-a=$(grep -nFx '77-host-native-install-default.sh' "$LOAD" | cut -d: -f1)
-b=$(grep -nFx '78-bedrock-init-compatibility.sh' "$LOAD" | cut -d: -f1)
-c=$(grep -nFx '90-install-guard-final.sh' "$LOAD" | cut -d: -f1)
+a=$(grep -nFx '081-host-native-install-default.sh' "$LOAD" | cut -d: -f1)
+b=$(grep -nFx '082-bedrock-init-compatibility.sh' "$LOAD" | cut -d: -f1)
+c=$(grep -nFx '095-install-guard.sh' "$LOAD" | cut -d: -f1)
 [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ]
 [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]
 

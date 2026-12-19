@@ -18,10 +18,10 @@ export SYSTUI_TMP="$(mktemp -d)"
 trap 'rm -rf "$SYSTUI_TMP"' EXIT
 
 # Load base integration then the late correctness overrides.
-# shellcheck source=../src/features/zzz-bedrock-aok.sh
-source "$PROJECT_DIR/src/features/zzz-bedrock-aok.sh"
-# shellcheck source=../src/features/zzzz-bedrock-aok-menu-fixes.sh
-source "$PROJECT_DIR/src/features/zzzz-bedrock-aok-menu-fixes.sh"
+# shellcheck source=../src/features/009-bedrock-aok.sh
+source "$PROJECT_DIR/src/features/009-bedrock-aok.sh"
+# shellcheck source=../src/features/010-bedrock-aok-menu-fixes.sh
+source "$PROJECT_DIR/src/features/010-bedrock-aok-menu-fixes.sh"
 
 failures=0
 checks=0

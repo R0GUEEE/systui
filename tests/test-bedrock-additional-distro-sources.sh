@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-F=src/features/81-bedrock-additional-distro-sources.sh
+F=src/features/087-bedrock-additional-distro-sources.sh
 [ -f "$F" ]
 bash -n "$F"
 
@@ -16,9 +16,9 @@ grep -q 'bedrock_aok_fetch_stratum_resilient' "$F"
 grep -q 'bedrock_aok_available_strata' "$F"
 grep -q 'systui-distro-sources.conf' "$F"
 
-line=$(grep -n '^81-bedrock-additional-distro-sources.sh$' src/features/.load-order | cut -d: -f1)
-line80=$(grep -n '^80-busybox-rootfs-init-final.sh$' src/features/.load-order | cut -d: -f1)
-line90=$(grep -n '^90-install-guard-final.sh$' src/features/.load-order | cut -d: -f1)
+line=$(grep -n '^087-bedrock-additional-distro-sources.sh$' src/features/.load-order | cut -d: -f1)
+line80=$(grep -n '^086-busybox-rootfs-init.sh$' src/features/.load-order | cut -d: -f1)
+line90=$(grep -n '^095-install-guard.sh$' src/features/.load-order | cut -d: -f1)
 [ "$line80" -lt "$line" ]
 [ "$line" -lt "$line90" ]
 

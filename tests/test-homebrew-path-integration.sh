@@ -7,7 +7,7 @@ set -euo pipefail
 PROJECT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 HELPER="$PROJECT_DIR/share/homebrew/systui-brew-path.sh"
 INSTALLER="$PROJECT_DIR/share/homebrew/install-homebrew-root.sh"
-SYSCONFIG="$PROJECT_DIR/src/features/sysconfig.sh"
+SYSCONFIG="$PROJECT_DIR/src/features/006-sysconfig.sh"
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf -- "$tmpdir"' EXIT

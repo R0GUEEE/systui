@@ -20,7 +20,7 @@ set -eu
 
 PROJECT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 SCRIPT="$PROJECT_DIR/src/provision/provision-ultimate.sh"
-RUNNER_FEATURE="$PROJECT_DIR/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-ultimate-provision-install-rescue.sh"
+RUNNER_FEATURE="$PROJECT_DIR/src/features/052-ultimate-provision-install-rescue.sh"
 TMPDIR_TEST="${TMPDIR:-/tmp}/systui-provision-hardening.$$"
 mkdir -p "$TMPDIR_TEST"
 trap 'rm -rf -- "$TMPDIR_TEST"' EXIT

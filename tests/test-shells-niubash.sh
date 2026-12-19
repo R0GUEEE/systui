@@ -9,7 +9,7 @@
 set -euo pipefail
 
 PROJECT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-MODULE="$PROJECT_DIR/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-shellconfig-all-shells.sh"
+MODULE="$PROJECT_DIR/src/features/125-shellconfig-all-shells.sh"
 
 tui_msg() { :; }
 tui_yesno() { return 0; }
@@ -38,8 +38,8 @@ export SYSTUI_NIU_PLUGIN_CACHE="$SYSTUI_TMP/state/niu-cache"
 trap 'rm -rf "$SYSTUI_TMP"' EXIT
 
 . "$PROJECT_DIR/src/core/alias.sh"
-# shellcheck source=../src/features/sysconfig.sh
-. "$PROJECT_DIR/src/features/sysconfig.sh"
+# shellcheck source=../src/features/006-sysconfig.sh
+. "$PROJECT_DIR/src/features/006-sysconfig.sh"
 # shellcheck source=/dev/null
 . "$MODULE"
 
@@ -122,7 +122,7 @@ check "the cross-shell GitHub catalogue lists oh-my-niu for niu" bash -c '
     [ -n "$row" ] || { echo "no oh-my-niu row"; exit 1; }
     case "$row" in *"|niu|"*) : ;; *) echo "row is not tagged for niu: $row"; exit 1 ;; esac
     case "$row" in *"unixwin/oh-my-winuxsh"*) : ;; *) echo "row does not name the framework repo"; exit 1 ;; esac' _ \
-    "$PROJECT_DIR/src/core/alias.sh" "$MODULE" "$PROJECT_DIR/src/features/sysconfig.sh"
+    "$PROJECT_DIR/src/core/alias.sh" "$MODULE" "$PROJECT_DIR/src/features/006-sysconfig.sh"
 
 # --- plugin entry files -----------------------------------------------------
 niu_dir="$SYSTUI_TMP/niu-plugin"

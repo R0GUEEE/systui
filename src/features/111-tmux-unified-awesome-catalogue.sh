@@ -156,7 +156,7 @@ systui_tmux_catalog_project_action() { # <category> <repo> <name> <description>
                 ;;
             clone)
                 command -v git >/dev/null 2>&1 || pm_install git || return 1
-                dest="${SYSTUI_TMUX_AWESOME_DIR:-$(systui_tmux_user_home)/.local/share/systui/tmux-awesome}/${repo//\//--}"
+                dest="$(systui_tmux_awesome_dir)/${repo//\//--}"
                 mkdir -p "$(dirname "$dest")"
                 if [ -d "$dest/.git" ]; then
                     git -C "$dest" pull --ff-only || true

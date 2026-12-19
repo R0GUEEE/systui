@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-CONSOLIDATED="$ROOT/src/features/96-menu-consolidation-final.sh"
+CONSOLIDATED="$ROOT/src/features/102-menu-consolidation.sh"
 LOAD="$ROOT/src/features/.load-order"
 INSTALL="$ROOT/install.sh"
 

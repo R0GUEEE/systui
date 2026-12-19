@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-NAME="zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-package-install-options-final.sh"
+NAME="121-package-install-options.sh"
 FILE="$ROOT/src/features/$NAME"
 LOAD="$ROOT/src/features/.load-order"
 
@@ -16,7 +16,7 @@ contains() { grep -Fq -- "$2" "$1"; }
 
 check "universal install options layer is present exactly once" bash -c '[ "$(grep -Fxc "$2" "$1")" = 1 ]' _ "$LOAD" "$NAME"
 check "universal install options load after package recovery" bash -c '
-    a=$(grep -nFx "zzzzzzzzzzzz-package-install-recovery.sh" "$1" | cut -d: -f1)
+    a=$(grep -nFx "019-package-install-recovery.sh" "$1" | cut -d: -f1)
     b=$(grep -nFx "$2" "$1" | cut -d: -f1)
     [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
 ' _ "$LOAD" "$NAME"
@@ -147,7 +147,7 @@ check "bootstrap fallback prompts when the native route fails" bash -c '
 check "documented default is the distribution manager" bash -c '
     grep -q "distribution.s own package manager" "$1"' _ "$FILE"
 
-UNIFIED="$ROOT/src/features/101-unified-package-installation-final.sh"
+UNIFIED="$ROOT/src/features/107-unified-package-installation.sh"
 check "the unified picker resolves the native manager through the shared helper" bash -c '
     body=$(awk "/^systui_package_manager_command\(\)/,/^}/" "$1")
     grep -q "systui_native_manager" <<<"$body"' _ "$UNIFIED"

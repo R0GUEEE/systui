@@ -19,8 +19,8 @@ export SYSTUI_TMP="$tmp/work"
 mkdir -p "$SYSTUI_TMP"
 BEDROCK_AOK_RAW=https://example.invalid
 
-# shellcheck source=../src/features/65-bedrock-aok-safe-update.sh
-. "$ROOT/src/features/65-bedrock-aok-safe-update.sh"
+# shellcheck source=../src/features/069-bedrock-aok-safe-update.sh
+. "$ROOT/src/features/069-bedrock-aok-safe-update.sh"
 
 valid="$tmp/valid"
 broken="$tmp/broken"

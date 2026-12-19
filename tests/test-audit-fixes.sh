@@ -40,7 +40,7 @@ check "CI workflow exists" test -s "$PROJECT_DIR/.github/workflows/ci.yml"
 check "rootfs reports are not written to host /tmp" \
     bash -c '! grep -R -nE "(^|[^A-Za-z0-9_])/tmp/systui-(report|output|rootfs)" "$1/src/features" 2>/dev/null' _ "$PROJECT_DIR"
 check "rootfs reports live in the private workspace" \
-    bash -c 'grep -R -q "SYSTUI_TMP" "$1/src/features/rootfs.sh"' _ "$PROJECT_DIR"
+    bash -c 'grep -R -q "SYSTUI_TMP" "$1/src/features/003-rootfs.sh"' _ "$PROJECT_DIR"
 
 # --- M6: updater git/chmod operations are guarded -----------------------------
 check "update.sh checks install.sh exists before chmod" \
@@ -82,13 +82,13 @@ check "ask_yesno returns the default on EOF instead of recursing" \
 
 # --- M9b: rootfs teardown takes an explicit target ---------------------------
 check "rootfs_unmount_chroot_fs takes an explicit target" \
-    bash -c 'grep -Eq "rootfs_unmount_chroot_fs\(\).*# <target>|rootfs_unmount_chroot_fs\(\).*target" "$1/src/features/rootfs.sh"' _ "$PROJECT_DIR"
+    bash -c 'grep -Eq "rootfs_unmount_chroot_fs\(\).*# <target>|rootfs_unmount_chroot_fs\(\).*target" "$1/src/features/003-rootfs.sh"' _ "$PROJECT_DIR"
 check "no suffix-stripping recovery of the target remains" \
-    bash -c '! grep -q "%-mounted" "$1/src/features/rootfs.sh"' _ "$PROJECT_DIR"
+    bash -c '! grep -q "%-mounted" "$1/src/features/003-rootfs.sh"' _ "$PROJECT_DIR"
 check "rootfs DNS is restored when every mount is refused" \
-    bash -c 'grep -q "resolv.conf" "$1/src/features/rootfs.sh"' _ "$PROJECT_DIR"
+    bash -c 'grep -q "resolv.conf" "$1/src/features/003-rootfs.sh"' _ "$PROJECT_DIR"
 check "teardown never touches the host /AOK tree" \
-    bash -c '! grep -Eq "rm -rf.*/AOK" "$1/src/features/rootfs.sh"' _ "$PROJECT_DIR"
+    bash -c '! grep -Eq "rm -rf.*/AOK" "$1/src/features/003-rootfs.sh"' _ "$PROJECT_DIR"
 
 # --- M9c: SSH config uses shared validator -----------------------------------
 check "provisioners no longer sed sshd_config directly" \
@@ -183,7 +183,7 @@ printf 'htop\tMonitoring\thtop\thttps://github.com/htop-dev/htop\thttps://github
     > "$cache/catalog.tsv"
 SYSTUI_AWESOME_CACHE="$cache" bash -c '
     . "$1/src/core/config.sh"; . "$1/src/core/common.sh"; . "$1/src/core/tui-widgets.sh"
-    . "$1/src/features/sysconfig.sh"
+    . "$1/src/features/006-sysconfig.sh"
     awesome_linux_generate_catalog_installers "$2"
 ' _ "$PROJECT_DIR" "$cache/catalog.tsv" >/dev/null 2>&1
 installer="$cache/installers/htop-install.sh"
@@ -209,9 +209,9 @@ check "auto on an unavailable package exits without cloning" \
 
 # --- L1: BusyBox-safe file operations ----------------------------------------
 check "no bare GNU --one-file-system without a probe" \
-    bash -c 'grep -Fq "rootfs_rm_tree" "$1/src/features/rootfs.sh"' _ "$PROJECT_DIR"
+    bash -c 'grep -Fq "rootfs_rm_tree" "$1/src/features/003-rootfs.sh"' _ "$PROJECT_DIR"
 check "du has a BusyBox fallback" \
-    bash -c 'grep -Fq "rootfs_du_summary" "$1/src/features/rootfs.sh"' _ "$PROJECT_DIR"
+    bash -c 'grep -Fq "rootfs_du_summary" "$1/src/features/003-rootfs.sh"' _ "$PROJECT_DIR"
 
 # --- L3: widgets are sourced, never exported ---------------------------------
 check "tui_menu_no_tags is not exported" \
@@ -219,7 +219,7 @@ check "tui_menu_no_tags is not exported" \
 
 # --- L10: rename cannot escape the base directory ----------------------------
 check "rootfs rename rejects a path" \
-    bash -c 'grep -Fq "Enter a directory name, not a path." "$1/src/features/rootfs.sh"' _ "$PROJECT_DIR"
+    bash -c 'grep -Fq "Enter a directory name, not a path." "$1/src/features/003-rootfs.sh"' _ "$PROJECT_DIR"
 
 # --- L12: the README describes files that exist ------------------------------
 check "README does not reference removed modules" \

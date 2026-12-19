@@ -1,11 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
-f=src/features/82-bedrock-web-source-discovery.sh
+f=src/features/088-bedrock-web-source-discovery.sh
 manifest=src/features/.load-order
 
 bash -n "$f"
-grep -qx '82-bedrock-web-source-discovery.sh' "$manifest"
+grep -qx '088-bedrock-web-source-discovery.sh' "$manifest"
 grep -q 'dl-cdn.alpinelinux.org/alpine/latest-stable/releases' "$f"
 grep -q 'cdimage.ubuntu.com/ubuntu-base/releases' "$f"
 grep -q 'repo-default.voidlinux.org/live/current' "$f"

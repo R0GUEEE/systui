@@ -40,13 +40,13 @@ check "no feature forks sed/awk just to rename a function" bash -c '
         | grep -v "^[[:space:]]*#" | wc -l)
     [ "$n" -le 1 ] || { echo "$n remaining pipelines"; exit 1; }' _ "$ROOT"
 check "wrap loops skip work when Bedrock is absent" bash -c '
-    grep -q "SYSTUI_BEDROCK_TARGET_WRAPPERS" "$1/src/features/88-bedrock-global-install-targets.sh" &&
-    grep -q "\[ -d /bedrock \]" "$1/src/features/88-bedrock-global-install-targets.sh" &&
-    grep -q "\[ ! -d /bedrock \]" "$1/src/features/89-bedrock-pm-install-routing.sh"' _ "$ROOT"
+    grep -q "SYSTUI_BEDROCK_TARGET_WRAPPERS" "$1/src/features/093-bedrock-global-install-targets.sh" &&
+    grep -q "\[ -d /bedrock \]" "$1/src/features/093-bedrock-global-install-targets.sh" &&
+    grep -q "\[ ! -d /bedrock \]" "$1/src/features/094-bedrock-pm-install-routing.sh"' _ "$ROOT"
 check "Bedrock wrappers can be forced for tests and reduced builds" bash -c '
-    grep -q "SYSTUI_BEDROCK_WRAP_INSTALL_MENUS" "$1/src/features/88-bedrock-global-install-targets.sh"' _ "$ROOT"
+    grep -q "SYSTUI_BEDROCK_WRAP_INSTALL_MENUS" "$1/src/features/093-bedrock-global-install-targets.sh"' _ "$ROOT"
 check "opening the Bedrock menu creates missing wrappers" bash -c '
-    grep -q "systui_bedrock_ensure_install_wrappers" "$1/src/features/zzzzzz-bedrock-aok-system-manager.sh"' _ "$ROOT"
+    grep -q "systui_bedrock_ensure_install_wrappers" "$1/src/features/012-bedrock-aok-system-manager.sh"' _ "$ROOT"
 check "the profiler stays available to measure regressions" test -x "$PROFILE"
 
 printf '\nStartup performance guards: %d passed, %d failed\n' "$pass" "$fail"

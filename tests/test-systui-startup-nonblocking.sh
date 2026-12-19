@@ -3,8 +3,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PLATFORM="$ROOT/src/core/platform.sh"
 LOADER="$ROOT/src/core/loader.sh"
-BOOTSTRAP="$ROOT/src/features/00-platform-bootstrap.sh"
-ISH="$ROOT/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-ish-systemd-offline-manager.sh"
+BOOTSTRAP="$ROOT/src/features/000-platform-bootstrap.sh"
+ISH="$ROOT/src/features/065-ish-systemd-offline-manager.sh"
 
 bash -n "$PLATFORM"
 bash -n "$LOADER"

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-NAME="zzzzzzzzzzzz-package-install-recovery.sh"
+NAME="019-package-install-recovery.sh"
 FILE="$ROOT/src/features/$NAME"
 LOAD="$ROOT/src/features/.load-order"
 

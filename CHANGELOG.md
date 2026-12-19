@@ -5,6 +5,87 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.4.0 — 2026-12-19
+
+### Main menu
+
+- **The dashboard option is removed from the main menu.** The home dashboard
+  module and its test are gone: the launcher's `main_menu()` is again the only
+  definition of that menu, and it opens straight onto System Health, iSH-AOK
+  Tools, Root Filesystems, System Configuration and Quit.
+- The main-menu description no longer advertises the dashboard.
+
+### Feature filenames
+
+- **Every feature module is named `NNN-slug.sh`.** The load ordinal is a
+  three-digit number matching the module's position in `src/features/.load-order`
+  (000 loads first), so a sorted listing reads in load order. The old names —
+  runs of `z` up to 60 characters long, `-final`, `-overhaul` and dropped
+  numeric phases — are gone; the longest filename is now 41 characters instead
+  of 99.
+- **`.load-order` is rewritten in the same order**, so behaviour is unchanged:
+  every module still loads at exactly the point it did before.
+- **The loader's stale-manifest resolver understands both spellings.** An
+  existing installation that updates its feature files but still carries an
+  older `.load-order` entry (`zzzz…-name.sh`, `72-name.sh`, `…-final.sh`)
+  resolves it by its normalised slug — load prefix, `-final` and `-overhaul`
+  dropped — to the numbered file. All 137 pre-1.4 names resolve to their
+  renamed file; an ambiguous or truly missing entry still fails.
+- **CI's "modern" set is an explicit list.** The warning-level ShellCheck and
+  the runtime-invariant checks used to select the graduated modules with the
+  `[0-9]+-*.sh` filename pattern, which after this rename matched every file
+  including the transition override layers. The 66 graduated modules are now
+  named in the workflow, together with a comment that new modules are added
+  there once they are warning-clean.
+- Test fixtures and assertions that pinned the old filenames (including the
+  escaped `\.sh` forms and the manifest ordering checks) now use the new
+  names. README and `docs/ARCHITECTURE.md` describe the naming scheme as it
+  actually is: an ordinal load prefix plus a readable slug.
+
+### Performance
+
+- **Function unexport is one call instead of one call per function.**
+  `systui_unexport_all_functions` (core loader) and the two ARG_MAX cleanup
+  modules collected the exported names and called `export -n -f` once per name.
+  They now read the names into an array and make a single `export -n -f` call.
+  With 1500 exported functions this measures ~0.4 s instead of ~0.7 s on
+  iSH-AOK; the scrub runs on every fourth feature during startup.
+- **The tmux-awesome catalogue directory is resolved on use, not at load.**
+  The module called `systui_tmux_user_home` — a `getent | cut` pipeline — at
+  source time to fill a variable every tmux menu then read. It is now the
+  `systui_tmux_awesome_dir` helper, called where the directory is needed.
+- **Three iOS-linuxkit features source their build-env helper with a parameter
+  expansion** (`. "${BASH_SOURCE[0]%/*}/126-build-env.sh"`) instead of forking
+  `dirname` at startup.
+- **The mmdebstrap probes at startup run once instead of twice.** Both
+  `026-mmdebstrap-no-unshare.sh` (`type -P mmdebstrap`) and
+  `048-mmdebstrap-ish-exec.sh` (`command -v mmdebstrap`) ran a silent existence
+  check and then repeated the probe to capture the path; the path is now
+  captured once.
+- **The iSH health module no longer exports `menu_health`.** The last
+  `export -f` in the graduated module set is gone, so the modern-module
+  invariant holds when the module is checked.
+
+### Fixes
+
+- **The iSH mmdebstrap shim was written to `/mmdebstrap`.** The path was built
+  in a single `local dir=... shim="$dir/mmdebstrap"` statement, which expands
+  `$dir` before the assignment takes effect; `dir` and `shim` are now assigned
+  separately, so the shim lands in `$SYSTUI_TMP/mmdebstrap-ish-bin/mmdebstrap`
+  as intended.
+
+### Docs
+
+- The README's "Adding Features" section now describes the real loader: name
+  the file, register it in `.load-order`, no `export -f`, call it from the menu
+  that owns the entry. The broken `docs/DEVELOPER_GUIDE.md` reference (the file
+  does not exist) points at `docs/ARCHITECTURE.md`.
+
+### Removed
+
+- `src/features/dashboard.sh` and `tests/test-dashboard.sh` — unused once the
+  main-menu option was removed.
+
 ## 1.3.1 — 2026-11-28
 
 ### Guest root filesystems — download any distribution

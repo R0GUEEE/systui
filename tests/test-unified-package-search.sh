@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-FEATURE="$ROOT/src/features/115-unified-package-search.sh"
+FEATURE="$ROOT/src/features/131-unified-package-search.sh"
 LOAD_ORDER="$ROOT/src/features/.load-order"
 
 fail=0
@@ -18,14 +18,14 @@ check() {
 }
 
 check "feature exists" test -f "$FEATURE"
-check "override is in explicit feature load order" grep -Fxq '115-unified-package-search.sh' "$LOAD_ORDER"
+check "override is in explicit feature load order" grep -Fxq '131-unified-package-search.sh' "$LOAD_ORDER"
 
 # The load order decides which definition wins; this feature must load after
 # the unified installer it wraps (101) and after the Bedrock package menus.
 line_of() { grep -nFx "$1" "$LOAD_ORDER" | cut -d: -f1; }
-check "loads after the unified installer" test "$(line_of 115-unified-package-search.sh)" -gt "$(line_of 101-unified-package-installation-final.sh)"
-check "loads after the Bedrock strata package menu" test "$(line_of 115-unified-package-search.sh)" -gt "$(line_of zzzzzzzzzz-bedrock-strata-pm-menu.sh)"
-check "loads after the catalogue search it replaces" test "$(line_of 115-unified-package-search.sh)" -gt "$(line_of 96-menu-consolidation-final.sh)"
+check "loads after the unified installer" test "$(line_of 131-unified-package-search.sh)" -gt "$(line_of 107-unified-package-installation.sh)"
+check "loads after the Bedrock strata package menu" test "$(line_of 131-unified-package-search.sh)" -gt "$(line_of 016-bedrock-strata-pm-menu.sh)"
+check "loads after the catalogue search it replaces" test "$(line_of 131-unified-package-search.sh)" -gt "$(line_of 102-menu-consolidation.sh)"
 
 # Behavioural checks run the feature against stubbed managers.
 work=$(mktemp -d)

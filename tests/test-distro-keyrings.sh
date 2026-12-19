@@ -8,7 +8,7 @@
 set -uo pipefail
 
 PROJECT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-SYSCONFIG="$PROJECT_DIR/src/features/sysconfig.sh"
+SYSCONFIG="$PROJECT_DIR/src/features/006-sysconfig.sh"
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf -- "$tmpdir"' EXIT
@@ -77,7 +77,7 @@ check "keys menu installs distro keyrings"        contains "$SYSCONFIG" 'repo_en
 check "distro writer refuses unsigned entries"    contains "$SYSCONFIG" 'refusing to write an unverifiable entry'
 check "required keyrings are listed first"        contains "$SYSCONFIG" 'REQUIRED, a configured repository cannot be verified'
 check "repair pass adds signed-by"                contains "$SYSCONFIG" 'repo_repair_signed_by() {'
-check "keys submenu has a required-keyring view"  contains "$PROJECT_DIR/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-sysconfig-audit-polish.sh" 'Show keyrings required by the configured sources'
+check "keys submenu has a required-keyring view"  contains "$PROJECT_DIR/src/features/055-sysconfig-audit-polish.sh" 'Show keyrings required by the configured sources'
 
 # --- fixtures ---------------------------------------------------------------
 apt="$tmpdir/apt"

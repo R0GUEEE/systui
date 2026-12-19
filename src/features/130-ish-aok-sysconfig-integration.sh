@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Rootfs integration for iSH-AOK / iOS LinuxKit.
-# Loaded after 112-ish-aok-optimization.sh so iOS-linuxkit has one authoritative
+# Loaded after 129-ish-aok-optimization.sh so iOS-linuxkit has one authoritative
 # home under Rootfs and does not compete with System Configuration.
 
 # Standalone safety: this feature calls systui_alias_function below, so it must

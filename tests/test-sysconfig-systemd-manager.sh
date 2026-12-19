@@ -2,9 +2,9 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
-base="$ROOT/src/features/70-sysconfig-systemd-manager.sh"
-route="$ROOT/src/features/72-sysconfig-final-init-routing.sh"
-final="$ROOT/src/features/75-sysconfig-root-systemd-online.sh"
+base="$ROOT/src/features/074-sysconfig-systemd-manager.sh"
+route="$ROOT/src/features/076-sysconfig-init-routing.sh"
+final="$ROOT/src/features/079-sysconfig-root-systemd-online.sh"
 
 bash -n "$base"
 bash -n "$route"

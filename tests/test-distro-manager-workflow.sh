@@ -2,10 +2,10 @@
 set -euo pipefail
 
 PROJECT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# shellcheck source=../src/features/rootfs.sh
-source "$PROJECT_DIR/src/features/rootfs.sh"
-# shellcheck source=../src/features/zz-rootfs-distro-managers.sh
-source "$PROJECT_DIR/src/features/zz-rootfs-distro-managers.sh"
+# shellcheck source=../src/features/003-rootfs.sh
+source "$PROJECT_DIR/src/features/003-rootfs.sh"
+# shellcheck source=../src/features/008-rootfs-distro-managers.sh
+source "$PROJECT_DIR/src/features/008-rootfs-distro-managers.sh"
 
 checks=0
 failures=0

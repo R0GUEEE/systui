@@ -13,7 +13,7 @@
 #     later as a missing build.ninja, so the second build is refused up front.
 set -eu
 cd "$(dirname "$0")/.."
-M=src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-ios-linuxkit-manager.sh
+M=src/features/127-ios-linuxkit-manager.sh
 bash -n "$M"
 . "$M"
 

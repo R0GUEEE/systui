@@ -44,7 +44,7 @@ check() {
     fi
 }
 
-module="$ROOT/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzz-rootfs-source-adapters.sh"
+module="$ROOT/src/features/118-rootfs-source-adapters.sh"
 
 defines() { declare -F "$1" >/dev/null 2>&1; }
 contains() { # <text> <substring>

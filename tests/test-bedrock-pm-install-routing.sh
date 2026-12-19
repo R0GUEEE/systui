@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo=${1:-.}
-phase="$repo/src/features/89-bedrock-pm-install-routing.sh"
+phase="$repo/src/features/094-bedrock-pm-install-routing.sh"
 order="$repo/src/features/.load-order"
 
 [ -f "$phase" ]
@@ -13,9 +13,9 @@ grep -q 'SYSTUI_INSTALL_TARGET' "$phase"
 grep -q 'systui_bedrock_pm_install_raw' "$phase"
 grep -q 'systui_bedrock_rebind_install_wrappers' "$phase"
 
-p88=$(grep -n '^88-bedrock-global-install-targets\.sh$' "$order" | cut -d: -f1)
-p89=$(grep -n '^89-bedrock-pm-install-routing\.sh$' "$order" | cut -d: -f1)
-p90=$(grep -n '^90-install-guard-final\.sh$' "$order" | cut -d: -f1)
+p88=$(grep -n '^093-bedrock-global-install-targets\.sh$' "$order" | cut -d: -f1)
+p89=$(grep -n '^094-bedrock-pm-install-routing\.sh$' "$order" | cut -d: -f1)
+p90=$(grep -n '^095-install-guard\.sh$' "$order" | cut -d: -f1)
 [ -n "$p88" ] && [ -n "$p89" ] && [ -n "$p90" ]
 [ "$p88" -lt "$p89" ] && [ "$p89" -lt "$p90" ]
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-F="$ROOT/src/features/83-bedrock-oci-fallback-sources.sh"
+F="$ROOT/src/features/089-bedrock-oci-fallback-sources.sh"
 
 bash -n "$F"
 

@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Bedrock-aware Rootfs Bootstrap tool detection.
 #
-# rootfs.sh detects tools on the current host.  On Bedrock Linux, however, a
+# 003-rootfs.sh detects tools on the current host.  On Bedrock Linux, however, a
 # bootstrap utility may be installed in any stratum and still be intentionally
 # available to the overall system.  This final feature layer preserves native
 # detection and then scans every installed stratum directly.
@@ -61,7 +61,7 @@ bedrock_bootstrap_strata() {
 }
 
 # Convert a bootstrap catalogue/package tag into the executable that proves
-# the tool is usable.  Reuse rootfs.sh's mapping when available.
+# the tool is usable.  Reuse 003-rootfs.sh's mapping when available.
 bedrock_bootstrap_command() { # <tag>
     if declare -F rootfs_bs_command >/dev/null 2>&1; then
         rootfs_bs_command "$1"

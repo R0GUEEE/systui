@@ -18,7 +18,7 @@ tui_text() { :; }
 tui_msg() { :; }
 run_cmd() { :; }
 # shellcheck source=/dev/null
-. "$ROOT/src/features/108-services-init-full-configuration-final.sh"
+. "$ROOT/src/features/114-services-init-full-configuration.sh"
 
 [ "$(systui_init_current)" = systemd ]
 [ "$(systui_init_current)" = systemd ]
@@ -50,7 +50,7 @@ declare -A CAT_APPS=()
 CAT_ORDER=""
 FEATURED_APPS=""
 # shellcheck source=/dev/null
-. "$ROOT/src/features/95-software-catalogue-registry-final.sh"
+. "$ROOT/src/features/101-software-catalogue-registry.sh"
 systui_catalogue_category_data() {
     printf '%s\n' 'alpha|Alpha|A' 'beta|Beta|B' 'gamma|Gamma|C'
 }
@@ -59,19 +59,19 @@ browse_category test
 
 # Hot menu/startup implementations must not restore known expensive redraw patterns.
 ! grep -Fq '< <(tui_geometry' "$ROOT/src/core/tui-widgets.sh"
-! grep -Fq 'declare -F > "$_tmp"' "$ROOT/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-ish-argmax-pre-runtime.sh"
-! grep -Fq 'declare -F > "$_tmp"' "$ROOT/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-rootfs-ish-argmax-cleanup.sh"
-grep -Fq 'declare -Fx > "$_tmp"' "$ROOT/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-ish-argmax-pre-runtime.sh"
-grep -Fq 'declare -Fx > "$_tmp"' "$ROOT/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-rootfs-ish-argmax-cleanup.sh"
-! grep -A25 '^menu_shell_hierarchy()' "$ROOT/src/features/103-tmux-shells-menu-integration-final.sh" \
+! grep -Fq 'declare -F > "$_tmp"' "$ROOT/src/features/059-ish-argmax-pre-runtime.sh"
+! grep -Fq 'declare -F > "$_tmp"' "$ROOT/src/features/136-rootfs-ish-argmax-cleanup.sh"
+grep -Fq 'declare -Fx > "$_tmp"' "$ROOT/src/features/059-ish-argmax-pre-runtime.sh"
+grep -Fq 'declare -Fx > "$_tmp"' "$ROOT/src/features/136-rootfs-ish-argmax-cleanup.sh"
+! grep -A25 '^menu_shell_hierarchy()' "$ROOT/src/features/109-tmux-shells-menu-integration.sh" \
     | grep -Fq 'detect_init 2>/dev/null || true'
 
 # Shell Managers should stay compact: login/account controls are grouped under
 # a submenu and init/service work routes to the authoritative manager instead of
 # duplicating five account/init actions on the front door.
-grep -q '^systui_shell_login_accounts_menu()' "$ROOT/src/features/103-tmux-shells-menu-integration-final.sh"
-grep -q '^systui_shell_init_services_menu()' "$ROOT/src/features/103-tmux-shells-menu-integration-final.sh"
-hierarchy_body=$(awk '/^menu_shell_hierarchy\(\)/,/^}/' "$ROOT/src/features/103-tmux-shells-menu-integration-final.sh")
+grep -q '^systui_shell_login_accounts_menu()' "$ROOT/src/features/109-tmux-shells-menu-integration.sh"
+grep -q '^systui_shell_init_services_menu()' "$ROOT/src/features/109-tmux-shells-menu-integration.sh"
+hierarchy_body=$(awk '/^menu_shell_hierarchy\(\)/,/^}/' "$ROOT/src/features/109-tmux-shells-menu-integration.sh")
 grep -q 'login "Login shells' <<<"$hierarchy_body"
 grep -q 'initmgr "Init & services manager"' <<<"$hierarchy_body"
 if grep -q 'newuser "Set default login shell' <<<"$hierarchy_body"; then

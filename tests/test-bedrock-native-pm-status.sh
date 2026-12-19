@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-PHASE="$ROOT/src/features/87-bedrock-native-pm-status.sh"
+PHASE="$ROOT/src/features/092-bedrock-native-pm-status.sh"
 LOAD="$ROOT/src/features/.load-order"
 
 bash -n "$PHASE"
-grep -q '^87-bedrock-native-pm-status.sh$' "$LOAD"
+grep -q '^092-bedrock-native-pm-status.sh$' "$LOAD"
 
 sysconfig_pm_multi_catalogue() { printf '%s\n' 'nix|nix|Nix' 'pip|pip3|pip'; }
 sysconfig_pm_multi_package() { [ "$1" = pip ] && printf 'python3-pip\n'; }

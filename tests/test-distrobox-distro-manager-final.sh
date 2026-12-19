@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-F="$ROOT/src/features/99-distro-manager-distrobox-final.sh"
+F="$ROOT/src/features/105-distro-manager-distrobox.sh"
 LOAD="$ROOT/src/features/.load-order"
 
 bash -n "$F"
-grep -Fqx '99-distro-manager-distrobox-final.sh' "$LOAD"
+grep -Fqx '105-distro-manager-distrobox.sh' "$LOAD"
 grep -Fq 'rootfs_dm_distrobox_engine()' "$F"
 grep -Fq 'rootfs_dm_distrobox_host_supported()' "$F"
 grep -Fq 'rootfs_dm_distrobox_list_names()' "$F"

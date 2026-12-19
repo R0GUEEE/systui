@@ -5,9 +5,12 @@
 # mmdebstrap's can-mount namespace probe when Systui already knows unshare is
 # unavailable.
 
-if type -P mmdebstrap >/dev/null 2>&1; then
-    _systui_mmdebstrap_bin="$(type -P mmdebstrap)"
+# One probe resolves the real binary: the previous form ran `type -P` twice
+# (a silent existence check, then the captured path).
+_systui_mmdebstrap_bin=""
+_systui_mmdebstrap_bin=$(type -P mmdebstrap 2>/dev/null || true)
 
+if [ -n "$_systui_mmdebstrap_bin" ]; then
     mmdebstrap() {
         local -a args=("$@") out=()
         local i arg next skip_next=0 have_mode=0 have_canmount_skip=0

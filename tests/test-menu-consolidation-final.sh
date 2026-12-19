@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-file="$repo_root/src/features/96-menu-consolidation-final.sh"
+file="$repo_root/src/features/102-menu-consolidation.sh"
 manifest="$repo_root/src/features/.load-order"
 
 [ -f "$file" ]
@@ -42,8 +42,8 @@ if grep -q 'for cat in.*CAT_ORDER' <<<"$catalogue_body"; then
     exit 1
 fi
 
-line95=$(grep -n '^95-software-catalogue-registry-final.sh$' "$manifest" | cut -d: -f1)
-line96=$(grep -n '^96-menu-consolidation-final.sh$' "$manifest" | cut -d: -f1)
+line95=$(grep -n '^101-software-catalogue-registry.sh$' "$manifest" | cut -d: -f1)
+line96=$(grep -n '^102-menu-consolidation.sh$' "$manifest" | cut -d: -f1)
 [ -n "$line95" ] && [ -n "$line96" ] && [ "$line95" -lt "$line96" ]
 
 printf 'PASS: redundant menu entry points are consolidated\n'

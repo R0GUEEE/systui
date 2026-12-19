@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-FEATURE="$ROOT/src/features/zzzzzzzzzzzzzzz-rootfs-build-autoconfig.sh"
-BASE="$ROOT/src/features/rootfs.sh"
+FEATURE="$ROOT/src/features/022-rootfs-build-autoconfig.sh"
+BASE="$ROOT/src/features/003-rootfs.sh"
 LOAD="$ROOT/src/features/.load-order"
 
 fail=0
@@ -13,8 +13,8 @@ check() {
 }
 
 check "autoconfig is loaded after the multi-install optimizer" bash -c '
-    a=$(grep -nFx zzzzzzzzzzzzzz-multi-install-optimizer.sh "$1" | cut -d: -f1)
-    b=$(grep -nFx zzzzzzzzzzzzzzz-rootfs-build-autoconfig.sh "$1" | cut -d: -f1)
+    a=$(grep -nFx 021-multi-install-optimizer.sh "$1" | cut -d: -f1)
+    b=$(grep -nFx 022-rootfs-build-autoconfig.sh "$1" | cut -d: -f1)
     [ -n "$a" ] && [ -n "$b" ] && [ "$b" -gt "$a" ]
 ' _ "$LOAD"
 check "rootfs base defaults to /opt/rootfs" grep -Fq 'ROOTFS_BASE=/opt/rootfs' "$FEATURE"

@@ -17,8 +17,8 @@ log() { :; }
 export SYSTUI_TMP="$tmp/work"
 mkdir -p "$SYSTUI_TMP"
 
-# shellcheck source=../src/features/64-bedrock-aok-compatibility.sh
-. "$ROOT/src/features/64-bedrock-aok-compatibility.sh"
+# shellcheck source=../src/features/018-bedrock-aok-compatibility.sh
+. "$ROOT/src/features/018-bedrock-aok-compatibility.sh"
 
 check "fallback for bind mounts uses crossfs-compatible symlinks" \
     test "$(bedrock_aok_compat_fallback bind_mount)" = symlink-crossfs
@@ -57,6 +57,6 @@ check "install hook order is prepare/base/finalize" \
 base
 finalize" ]' _ "$tmp/order"
 
-check "compatibility phase passes Bash syntax" bash -n "$ROOT/src/features/64-bedrock-aok-compatibility.sh"
+check "compatibility phase passes Bash syntax" bash -n "$ROOT/src/features/018-bedrock-aok-compatibility.sh"
 
 exit "$fail"

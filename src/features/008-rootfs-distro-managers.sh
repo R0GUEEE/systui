@@ -2,7 +2,7 @@
 ###############################################################################
 # DISTRO MANAGER COMMAND COMPATIBILITY
 #
-# Loaded after rootfs.sh (the feature loader sources *.sh alphabetically).
+# Loaded after 003-rootfs.sh (the feature loader sources *.sh alphabetically).
 # This file keeps the distro-manager integrations aligned with the managers'
 # real CLIs without making the large rootfs builder depend on a specific
 # release of any third-party manager.
@@ -13,7 +13,7 @@ rootfs_dm_is_termux() {
         case "${PREFIX:-}" in /data/data/com.termux/*) return 0 ;; *) return 1 ;; esac
 }
 
-# Keep the same manager IDs used by rootfs.sh, but describe what each tool
+# Keep the same manager IDs used by 003-rootfs.sh, but describe what each tool
 # actually does. In particular, chroot-distro is the cross-Linux Python tool
 # from sabamdarif/chroot-distro, not the old Android-only Magisk module.
 rootfs_dm_managers() {
@@ -45,7 +45,7 @@ rootfs_dm_install_hint() { # <tag>
 
 # Install current upstream proot-distro/chroot-distro releases from PyPI.
 # Their modern repositories are Python projects; the old clone-and-copy logic
-# in rootfs.sh targets historical shell-script layouts and no longer works.
+# in 003-rootfs.sh targets historical shell-script layouts and no longer works.
 rootfs_dm_python() {
     command -v python3 2>/dev/null || command -v python 2>/dev/null
 }

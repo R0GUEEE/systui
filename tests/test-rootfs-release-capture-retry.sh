@@ -3,7 +3,7 @@
 # rather than answer an exit prompt on the user's behalf. No build is run.
 set -euo pipefail
 repo=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)
-. "$repo/src/features/rootfs.sh"
+. "$repo/src/features/003-rootfs.sh"
 
 calls_file=$(mktemp)
 msgs_file=$(mktemp)

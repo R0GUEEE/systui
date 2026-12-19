@@ -59,8 +59,8 @@ su() {
 # as root, while this hermetic test intentionally runs without privileges.
 chown() { :; }
 
-# shellcheck source=../src/features/sysconfig.sh
-source "$PROJECT_DIR/src/features/sysconfig.sh"
+# shellcheck source=../src/features/006-sysconfig.sh
+source "$PROJECT_DIR/src/features/006-sysconfig.sh"
 
 failures=0
 checks=0
@@ -89,15 +89,15 @@ check "tmux theme menu exists" function_exists menu_tmux_theme
 check "tmux prefix menu exists" function_exists menu_tmux_prefix
 check "tmux option reader exists" function_exists tmux_opt_get
 check "shells menu offers tmux entry" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'tmux "tmux — configuration & plugin management"'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'tmux "tmux — configuration & plugin management"'
 check "shells menu dispatches menu_tmux" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'menu_tmux "$_tu" "$_th"'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'menu_tmux "$_tu" "$_th"'
 check "shell hierarchy dispatches menu_tmux" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'tmux) menu_tmux "$u" "$home_dir"'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'tmux) menu_tmux "$u" "$home_dir"'
 check "TPM menu offers custom plugin" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'custom "Add a custom plugin (git URL)"'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'custom "Add a custom plugin (git URL)"'
 check "TPM menu offers plugin update" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'update "Update all installed plugins"'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'update "Update all installed plugins"'
 
 # ---- 2. tmux_opt_get --------------------------------------------------------
 
@@ -133,9 +133,9 @@ check "prefix: old C-b unbound" contains "$conf" 'unbind C-b'
 # ---- 4. oh-my-zsh fixes -----------------------------------------------------
 
 check "p10k clone target uses resolved path" contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'powerlevel10k ${ZSH_CUSTOM:-$home_dir/.oh-my-zsh/custom}/themes/powerlevel10k'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'powerlevel10k ${ZSH_CUSTOM:-$home_dir/.oh-my-zsh/custom}/themes/powerlevel10k'
 check "p10k no longer embeds a literal backslash-dollar" not_contains \
-    "$PROJECT_DIR/src/features/sysconfig.sh" 'powerlevel10k \\\${ZSH_CUSTOM'
+    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'powerlevel10k \\\${ZSH_CUSTOM'
 
 # Catalogue load order: fzf-tab before autosuggestions, highlighting last.
 check "catalogue: fzf-tab before autosuggestions before highlighting" bash -c '
@@ -143,7 +143,7 @@ check "catalogue: fzf-tab before autosuggestions before highlighting" bash -c '
     f=$(printf "%s\n" "$OMZ_EXTERNAL_PLUGINS" | grep -n "^fzf-tab|" | cut -d: -f1)
     a=$(printf "%s\n" "$OMZ_EXTERNAL_PLUGINS" | grep -n "^zsh-autosuggestions|" | cut -d: -f1)
     s=$(printf "%s\n" "$OMZ_EXTERNAL_PLUGINS" | grep -n "^zsh-syntax-highlighting|" | cut -d: -f1)
-    [ "$f" -lt "$a" ] && [ "$a" -lt "$s" ]' _ "$PROJECT_DIR/src/features/sysconfig.sh"
+    [ "$f" -lt "$a" ] && [ "$a" -lt "$s" ]' _ "$PROJECT_DIR/src/features/006-sysconfig.sh"
 
 # omb_set_array inserts before the oh-my-zsh source line when plugins=() is
 # missing (previously only matched oh-my-bash, silently doing nothing).

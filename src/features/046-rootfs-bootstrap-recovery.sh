@@ -208,7 +208,7 @@ Systui will not run dpkg package repair against this rootfs yet."
 }
 
 # The Continue/recover workflow is reimplemented in the final hardening module
-# (zzzzzzzzzzzzzzzzzzzzzzzzzzzz-rootfs-repair-hardening.sh), which adds the
+# (119-rootfs-repair-hardening.sh), which adds the
 # essential-base diagnosis, the empty-selection re-ask and the watchdog-safe
 # restore. Keeping a second copy here only let a stale, unreachable message
 # reach users again.

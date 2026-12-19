@@ -5,7 +5,11 @@
 ###############################################################################
 
 SYSTUI_TMUX_AWESOME_README="https://raw.githubusercontent.com/rothgar/awesome-tmux/master/README.md"
-SYSTUI_TMUX_AWESOME_DIR="$(systui_tmux_user_home)/.local/share/systui/tmux-awesome"
+
+# Resolved on use, not at load: systui_tmux_user_home probes the passwd
+# database with external commands, and nothing needs the directory during
+# startup.
+systui_tmux_awesome_dir() { printf '%s/.local/share/systui/tmux-awesome\n' "$(systui_tmux_user_home)"; }
 
 # Curated entries from awesome-tmux that are known to work naturally through
 # TPM (or are simple tmux configuration/theme repositories).
@@ -163,8 +167,8 @@ systui_tmux_awesome_live_browser() {
             ;;
         clone)
             command -v git >/dev/null 2>&1 || pm_install git || return 1
-            dest="$SYSTUI_TMUX_AWESOME_DIR/${repo//\//--}"
-            mkdir -p "$SYSTUI_TMUX_AWESOME_DIR"
+            dest="$(systui_tmux_awesome_dir)/${repo//\//--}"
+            mkdir -p "$(systui_tmux_awesome_dir)"
             if [ -d "$dest/.git" ]; then
                 git -C "$dest" pull --ff-only || true
             else
@@ -243,7 +247,7 @@ menu_tmux_manager() {
             awesome) systui_tmux_awesome_tools_menu ;;
             config) systui_tmux_config_menu ;;
             sessions) systui_tmux_sessions_menu ;;
-            version) tui_msg "tmux status" "tmux: $(tmux -V 2>/dev/null || echo not-installed)\nConfig: $(systui_tmux_conf)\nTPM: $([ -d "$(systui_tmux_plugin_dir)/tpm" ] && echo installed || echo not-installed)\nAwesome source dir: $SYSTUI_TMUX_AWESOME_DIR" ;;
+            version) tui_msg "tmux status" "tmux: $(tmux -V 2>/dev/null || echo not-installed)\nConfig: $(systui_tmux_conf)\nTPM: $([ -d "$(systui_tmux_plugin_dir)/tpm" ] && echo installed || echo not-installed)\nAwesome source dir: $(systui_tmux_awesome_dir)" ;;
             remove) tui_yesno "Remove tmux" "Remove tmux through the native package manager?" && pm_remove tmux || true ;;
             back|'') return 0 ;;
         esac

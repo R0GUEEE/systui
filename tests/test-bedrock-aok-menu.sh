@@ -20,8 +20,8 @@ check() {
 tui_menu() { printf '%s\n' "${SYSTUI_TEST_MENU_RESULT:-back}"; }
 tui_check() { printf '%s\n' "${SYSTUI_TEST_CHECK_RESULT:-}"; }
 
-# shellcheck source=../src/features/zzz-bedrock-aok.sh
-source "$PROJECT_DIR/src/features/zzz-bedrock-aok.sh"
+# shellcheck source=../src/features/009-bedrock-aok.sh
+source "$PROJECT_DIR/src/features/009-bedrock-aok.sh"
 
 check "dedicated Bedrock-AOK menu is exposed" declare -F menu_bedrock_aok
 check "install workflow is exposed" declare -F bedrock_aok_install
@@ -48,13 +48,13 @@ check "Rootfs picker keeps Alpine" grep -qx alpine "$tmp/check-args"
 
 # Bedrock does not wrap or inject into the top-level widget.
 tui_menu() { printf '%s\n' "$@" > "$tmp/main-args"; printf 'quit\n'; }
-source "$PROJECT_DIR/src/features/zzzzz-bedrock-aok-ui-fixes.sh"
+source "$PROJECT_DIR/src/features/011-bedrock-aok-ui-fixes.sh"
 main_result=$(tui_menu "Main Menu" "Choose:" rootfs "Rootfs" quit "Quit")
 check "main menu returns ordinary selection" test "$main_result" = quit
 check "main menu has no injected Bedrock entry" bash -c "! grep -qx bedrock '$tmp/main-args'"
 
 # Static guards for the requested SPACE-to-select workflows and upstream source.
-feature="$PROJECT_DIR/src/features/zzz-bedrock-aok.sh"
+feature="$PROJECT_DIR/src/features/009-bedrock-aok.sh"
 check "uses requested Bedrock-AOK template repository" grep -Fq 'vjnzbcsbgf-maker/Bedrock-AOK' "$feature"
 check "install extras use a checklist" grep -Fq 'Bedrock-AOK additional features' "$feature"
 check "feature maintenance uses a checklist" grep -Fq 'Bedrock-AOK features' "$feature"

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo=${1:-.}
-phase="$repo/src/features/88-bedrock-global-install-targets.sh"
+phase="$repo/src/features/093-bedrock-global-install-targets.sh"
 order="$repo/src/features/.load-order"
 
 [ -f "$phase" ]
@@ -15,9 +15,9 @@ grep -q 'sysconfig_pm_multi_install' "$phase"
 grep -q 'menu_rootfs_\*' "$phase"
 grep -q 'menu_bedrock_\*' "$phase"
 
-p87=$(grep -n '^87-bedrock-native-pm-status\.sh$' "$order" | cut -d: -f1)
-p88=$(grep -n '^88-bedrock-global-install-targets\.sh$' "$order" | cut -d: -f1)
-p90=$(grep -n '^90-install-guard-final\.sh$' "$order" | cut -d: -f1)
+p87=$(grep -n '^092-bedrock-native-pm-status\.sh$' "$order" | cut -d: -f1)
+p88=$(grep -n '^093-bedrock-global-install-targets\.sh$' "$order" | cut -d: -f1)
+p90=$(grep -n '^095-install-guard\.sh$' "$order" | cut -d: -f1)
 [ -n "$p87" ] && [ -n "$p88" ] && [ -n "$p90" ]
 [ "$p87" -lt "$p88" ] && [ "$p88" -lt "$p90" ]
 

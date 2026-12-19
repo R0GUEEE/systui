@@ -3,7 +3,7 @@
 # back to the Rootfs menu with no message. Nothing is built or installed.
 set -euo pipefail
 repo=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)
-. "$repo/src/features/rootfs.sh"
+. "$repo/src/features/003-rootfs.sh"
 
 shown=''
 LOGFILE=/var/log/systui.log

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-FEATURE="$ROOT/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-rootfs-bootstrap-recovery.sh"
+FEATURE="$ROOT/src/features/046-rootfs-bootstrap-recovery.sh"
 
 # Source only the bootstrap predicates; the feature file is safe to source in
 # isolation because its late wrappers are guarded by declare -F checks.

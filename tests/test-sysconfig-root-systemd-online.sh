@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-F="$ROOT/src/features/75-sysconfig-root-systemd-online.sh"
+F="$ROOT/src/features/079-sysconfig-root-systemd-online.sh"
 LOAD="$ROOT/src/features/.load-order"
 
 [ -r "$F" ]
@@ -19,9 +19,9 @@ grep -Fq 'env SYSTEMD_OFFLINE=1 systemctl "$action" "$unit"' "$F"
 ! grep -Eq '(^|[[:space:]])(systemd|/[^ ]*/systemd)[[:space:]]+--system' "$F"
 
 # Phase 75 must be later than rootfs guard 74 and earlier than final execution guards.
-a=$(grep -nFx '74-rootfs-guarded-chroot-final.sh' "$LOAD" | cut -d: -f1)
-b=$(grep -nFx '75-sysconfig-root-systemd-online.sh' "$LOAD" | cut -d: -f1)
-c=$(grep -nFx '90-install-guard-final.sh' "$LOAD" | cut -d: -f1)
+a=$(grep -nFx '078-rootfs-guarded-chroot.sh' "$LOAD" | cut -d: -f1)
+b=$(grep -nFx '079-sysconfig-root-systemd-online.sh' "$LOAD" | cut -d: -f1)
+c=$(grep -nFx '095-install-guard.sh' "$LOAD" | cut -d: -f1)
 [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ]
 [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]
 

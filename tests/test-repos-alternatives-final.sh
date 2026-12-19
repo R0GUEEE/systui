@@ -4,12 +4,12 @@
 # The Distro Repos checklist used to lose its line continuations for Debian and
 # Ubuntu, so dialog was handed a single item and the shell tried to execute
 # "updates trixie-updates off" as a command. These checks run the real
-# functions (extracted from sysconfig.sh) against stubs, so a missing backslash
+# functions (extracted from 006-sysconfig.sh) against stubs, so a missing backslash
 # fails here instead of in the TUI.
 set -uo pipefail
 
 PROJECT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-SYSCONFIG="$PROJECT_DIR/src/features/sysconfig.sh"
+SYSCONFIG="$PROJECT_DIR/src/features/006-sysconfig.sh"
 
 tmpdir=$(mktemp -d)
 trap 'rm -rf -- "$tmpdir"' EXIT
@@ -45,7 +45,7 @@ tui_check() { printf '%s|%s\n' "$#" "$*" >> "${CHECK_LOG:-/dev/null}"; printf '"
 EOF
 }
 
-# Extract one function (or a set) verbatim from sysconfig.sh. Names prefixed
+# Extract one function (or a set) verbatim from 006-sysconfig.sh. Names prefixed
 # with var: extract a quoted multi-line assignment instead (APT_POPULAR, ...).
 extract() { # <function-name|var:NAME> ...
     local fn name

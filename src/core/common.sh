@@ -384,10 +384,10 @@ map_packages() {
 # PACKAGE MANAGER OPERATIONS
 ###############################################################################
 #
-# pm_install / pm_remove / pm_update are defined in src/features/sysconfig.sh.
+# pm_install / pm_remove / pm_update are defined in src/features/006-sysconfig.sh.
 #
 # They used to be defined here as well. Because features are sourced after
-# core, the sysconfig.sh definitions won in the main shell -- but this file
+# core, the 006-sysconfig.sh definitions won in the main shell -- but this file
 # also exported package-manager helpers into child shells, so every child shell
 # (fm_as_user's `bash -lc`, `su - "$u" -c`, ...) inherited *these* weaker
 # copies instead: no validate_packages, no `--` argument terminator, only

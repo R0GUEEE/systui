@@ -44,7 +44,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          legacy='src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-sysconfig-audit-fixes.sh'
+          legacy='src/features/054-sysconfig-audit-fixes.sh'
           mapfile -d '' files < <(find . -type f -name '*.sh' ! -path "./$legacy" -print0)
           shellcheck -S error -x "${files[@]}"
           shellcheck -S error -e SC2081 -x "$legacy"
@@ -53,17 +53,84 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -d '' modern_features < <(find src/features -maxdepth 1 -type f -regextype posix-extended -regex '.*/[0-9]+-.*\.sh' -print0)
+          # The warning-clean "modern" set: modules held to the stricter
+          # runtime invariants below. Other feature files are transition
+          # override layers, error-checked only; add a module to this list
+          # when it becomes warning-clean.
+          modern_features=(
+            src/features/000-platform-bootstrap.sh
+            src/features/001-health.sh
+            src/features/002-health-runtime-capabilities.sh
+            src/features/004-rootfs-foundation.sh
+            src/features/005-rootfs-backends.sh
+            src/features/008-rootfs-distro-managers.sh
+            src/features/018-bedrock-aok-compatibility.sh
+            src/features/045-rootfs-init-manager.sh
+            src/features/066-rootfs-platform.sh
+            src/features/067-sysconfig-repository-input.sh
+            src/features/068-rootfs-docker-image-normalization.sh
+            src/features/069-bedrock-aok-safe-update.sh
+            src/features/070-bedrock-aok-strata-fallbacks.sh
+            src/features/071-bedrock-aok-direct-resolver.sh
+            src/features/072-bedrock-aok-catalog-patch.sh
+            src/features/073-sysconfig-init-service-manager.sh
+            src/features/074-sysconfig-systemd-manager.sh
+            src/features/075-bedrock-config.sh
+            src/features/076-sysconfig-init-routing.sh
+            src/features/077-rootfs-deb-install.sh
+            src/features/078-rootfs-guarded-chroot.sh
+            src/features/079-sysconfig-root-systemd-online.sh
+            src/features/080-sysconfig-multi-init-services.sh
+            src/features/081-host-native-install-default.sh
+            src/features/082-bedrock-init-compatibility.sh
+            src/features/083-busybox-init-support.sh
+            src/features/084-sysconfig-init-utility-installer.sh
+            src/features/085-sysconfig-debian-runit-guard.sh
+            src/features/086-busybox-rootfs-init.sh
+            src/features/087-bedrock-additional-distro-sources.sh
+            src/features/088-bedrock-web-source-discovery.sh
+            src/features/089-bedrock-oci-fallback-sources.sh
+            src/features/090-bedrock-nixos-direct-source.sh
+            src/features/091-bedrock-full-strata-integration.sh
+            src/features/092-bedrock-native-pm-status.sh
+            src/features/093-bedrock-global-install-targets.sh
+            src/features/094-bedrock-pm-install-routing.sh
+            src/features/095-install-guard.sh
+            src/features/096-rootfs-exec.sh
+            src/features/097-runtime-menu-cleanup.sh
+            src/features/098-runtime-routing-cleanup.sh
+            src/features/099-universal-software-catalogue.sh
+            src/features/100-sysconfig-init-package-safety.sh
+            src/features/101-software-catalogue-registry.sh
+            src/features/102-menu-consolidation.sh
+            src/features/103-software-catalogue-collections.sh
+            src/features/104-storage-local-files.sh
+            src/features/105-distro-manager-distrobox.sh
+            src/features/106-archlinuxarm-download.sh
+            src/features/107-unified-package-installation.sh
+            src/features/108-tmux-management.sh
+            src/features/109-tmux-shells-menu-integration.sh
+            src/features/110-tmux-awesome-catalogue.sh
+            src/features/111-tmux-unified-awesome-catalogue.sh
+            src/features/112-tmux-catalogue-multiselect.sh
+            src/features/113-tmux-menu-consolidation.sh
+            src/features/114-services-init-full-configuration.sh
+            src/features/115-init-comprehensive-configuration.sh
+            src/features/116-zypper-full-package-functionality.sh
+            src/features/128-ios-linuxkit-autoconfig-aot.sh
+            src/features/129-ish-aok-optimization.sh
+            src/features/130-ish-aok-sysconfig-integration.sh
+            src/features/131-unified-package-search.sh
+            src/features/132-ish-aok-tools.sh
+            src/features/133-ios-linuxkit-aot-utility.sh
+            src/features/136-rootfs-ish-argmax-cleanup.sh
+          )
           shellcheck -S warning -x \
             install.sh update.sh \
             src/core/*.sh \
             src/rootfs/*.sh \
             src/sysconfig/*.sh \
             "${modern_features[@]}" \
-            src/features/health.sh \
-            src/features/zz-rootfs-distro-managers.sh \
-            src/features/*platform-final.sh \
-            src/features/*argmax-cleanup.sh \
             share/homebrew/install-homebrew-root.sh \
             share/homebrew/systui-brew-path.sh
           shellcheck -S warning -e SC1090 -x src/provision/runtime.sh
@@ -76,7 +143,78 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -d '' modern_features < <(find src/features -maxdepth 1 -type f -regextype posix-extended -regex '.*/[0-9]+-.*\.sh' -print0)
+          # The warning-clean "modern" set: modules held to the stricter
+          # runtime invariants below. Other feature files are transition
+          # override layers, error-checked only; add a module to this list
+          # when it becomes warning-clean.
+          modern_features=(
+            src/features/000-platform-bootstrap.sh
+            src/features/001-health.sh
+            src/features/002-health-runtime-capabilities.sh
+            src/features/004-rootfs-foundation.sh
+            src/features/005-rootfs-backends.sh
+            src/features/008-rootfs-distro-managers.sh
+            src/features/018-bedrock-aok-compatibility.sh
+            src/features/045-rootfs-init-manager.sh
+            src/features/066-rootfs-platform.sh
+            src/features/067-sysconfig-repository-input.sh
+            src/features/068-rootfs-docker-image-normalization.sh
+            src/features/069-bedrock-aok-safe-update.sh
+            src/features/070-bedrock-aok-strata-fallbacks.sh
+            src/features/071-bedrock-aok-direct-resolver.sh
+            src/features/072-bedrock-aok-catalog-patch.sh
+            src/features/073-sysconfig-init-service-manager.sh
+            src/features/074-sysconfig-systemd-manager.sh
+            src/features/075-bedrock-config.sh
+            src/features/076-sysconfig-init-routing.sh
+            src/features/077-rootfs-deb-install.sh
+            src/features/078-rootfs-guarded-chroot.sh
+            src/features/079-sysconfig-root-systemd-online.sh
+            src/features/080-sysconfig-multi-init-services.sh
+            src/features/081-host-native-install-default.sh
+            src/features/082-bedrock-init-compatibility.sh
+            src/features/083-busybox-init-support.sh
+            src/features/084-sysconfig-init-utility-installer.sh
+            src/features/085-sysconfig-debian-runit-guard.sh
+            src/features/086-busybox-rootfs-init.sh
+            src/features/087-bedrock-additional-distro-sources.sh
+            src/features/088-bedrock-web-source-discovery.sh
+            src/features/089-bedrock-oci-fallback-sources.sh
+            src/features/090-bedrock-nixos-direct-source.sh
+            src/features/091-bedrock-full-strata-integration.sh
+            src/features/092-bedrock-native-pm-status.sh
+            src/features/093-bedrock-global-install-targets.sh
+            src/features/094-bedrock-pm-install-routing.sh
+            src/features/095-install-guard.sh
+            src/features/096-rootfs-exec.sh
+            src/features/097-runtime-menu-cleanup.sh
+            src/features/098-runtime-routing-cleanup.sh
+            src/features/099-universal-software-catalogue.sh
+            src/features/100-sysconfig-init-package-safety.sh
+            src/features/101-software-catalogue-registry.sh
+            src/features/102-menu-consolidation.sh
+            src/features/103-software-catalogue-collections.sh
+            src/features/104-storage-local-files.sh
+            src/features/105-distro-manager-distrobox.sh
+            src/features/106-archlinuxarm-download.sh
+            src/features/107-unified-package-installation.sh
+            src/features/108-tmux-management.sh
+            src/features/109-tmux-shells-menu-integration.sh
+            src/features/110-tmux-awesome-catalogue.sh
+            src/features/111-tmux-unified-awesome-catalogue.sh
+            src/features/112-tmux-catalogue-multiselect.sh
+            src/features/113-tmux-menu-consolidation.sh
+            src/features/114-services-init-full-configuration.sh
+            src/features/115-init-comprehensive-configuration.sh
+            src/features/116-zypper-full-package-functionality.sh
+            src/features/128-ios-linuxkit-autoconfig-aot.sh
+            src/features/129-ish-aok-optimization.sh
+            src/features/130-ish-aok-sysconfig-integration.sh
+            src/features/131-unified-package-search.sh
+            src/features/132-ish-aok-tools.sh
+            src/features/133-ios-linuxkit-aot-utility.sh
+            src/features/136-rootfs-ish-argmax-cleanup.sh
+          )
           modern=(
             src/core/tui-widgets.sh
             src/core/platform.sh
@@ -140,7 +278,7 @@ jobs:
           last=$(grep -vE '^[[:space:]]*(#|$)' "$manifest" | tail -n1)
           case "$last" in *-rootfs-ish-argmax-cleanup.sh) ;; *) echo "ARG_MAX cleanup must load last; found: $last" >&2; exit 1;; esac
           # Assert the authoritative final hardening chain remains ordered.
-          final='65-bedrock-aok-safe-update.sh 66-bedrock-aok-strata-fallbacks.sh 67-bedrock-aok-direct-resolver.sh 68-bedrock-aok-catalog-patch.sh 69-sysconfig-init-service-manager.sh 70-sysconfig-systemd-manager.sh 71-bedrock-config-final.sh 72-sysconfig-final-init-routing.sh 73-rootfs-deb-install-final.sh 74-rootfs-guarded-chroot-final.sh 90-install-guard-final.sh 91-rootfs-exec-final.sh'
+          final='069-bedrock-aok-safe-update.sh 070-bedrock-aok-strata-fallbacks.sh 071-bedrock-aok-direct-resolver.sh 072-bedrock-aok-catalog-patch.sh 073-sysconfig-init-service-manager.sh 074-sysconfig-systemd-manager.sh 075-bedrock-config.sh 076-sysconfig-init-routing.sh 077-rootfs-deb-install.sh 078-rootfs-guarded-chroot.sh 095-install-guard.sh 096-rootfs-exec.sh'
           prev=0
           for rel in $final; do
             line=$(grep -nFx "$rel" "$manifest" | cut -d: -f1)

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-file="$repo_root/src/features/71-bedrock-config-final.sh"
+file="$repo_root/src/features/075-bedrock-config.sh"
 
 grep -q '^bedrock_aok_config_preflight()' "$file"
 grep -q '^bedrock_aok_config_write_default()' "$file"

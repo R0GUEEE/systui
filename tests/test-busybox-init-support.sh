@@ -2,8 +2,8 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-phase="$root/src/features/79-busybox-init-support.sh"
-rootfs="$root/src/features/80-busybox-rootfs-init-final.sh"
+phase="$root/src/features/083-busybox-init-support.sh"
+rootfs="$root/src/features/086-busybox-rootfs-init.sh"
 manifest="$root/src/features/.load-order"
 
 bash -n "$phase"
@@ -17,7 +17,7 @@ grep -q 'provider" = busybox' "$phase"
 grep -q 'busybox "BusyBox init"' "$rootfs"
 grep -q 'busybox-static' "$rootfs"
 grep -q '/etc/inittab' "$rootfs"
-grep -q '79-busybox-init-support.sh' "$manifest"
-grep -q '80-busybox-rootfs-init-final.sh' "$manifest"
+grep -q '083-busybox-init-support.sh' "$manifest"
+grep -q '086-busybox-rootfs-init.sh' "$manifest"
 
 echo 'BusyBox init support regression checks passed.'

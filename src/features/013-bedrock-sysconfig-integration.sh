@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Bedrock-AOK integration for System Configuration package management.
-# Loaded after sysconfig.sh and the Bedrock feature modules so the normal
+# Loaded after 006-sysconfig.sh and the Bedrock feature modules so the normal
 # package tools transparently gain access to installed Bedrock strata.
 
 # Preserve the native implementations before replacing them.  pm_install is
@@ -143,7 +143,7 @@ pm_install() {
     validate_packages "$@" || return 1
     local native_rc=0 pkg unresolved=0
 
-    # Suppress sysconfig.sh's web fallback for this first attempt; Bedrock is a
+    # Suppress 006-sysconfig.sh's web fallback for this first attempt; Bedrock is a
     # safer and more cohesive fallback because packages stay inside a managed
     # stratum instead of force-installing foreign packages into the host root.
     SYSTUI_PM_NO_WEB_FALLBACK=1 _systui_native_pm_install "$@" || native_rc=$?

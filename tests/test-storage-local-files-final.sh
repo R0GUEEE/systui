@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-F="$ROOT/src/features/98-storage-local-files-final.sh"
+F="$ROOT/src/features/104-storage-local-files.sh"
 
 bash -n "$F"
 
@@ -19,6 +19,6 @@ grep -Fq 'icloud "Mount iCloud at /mnt/iCloud' "$F"
 grep -Fq 'iphone "Mount iPhone at /mnt/iPhone' "$F"
 grep -Fq 'systui_local_files_mount icloud' "$F"
 grep -Fq 'systui_local_files_mount iphone' "$F"
-grep -Fq '98-storage-local-files-final.sh' "$ROOT/src/features/.load-order"
+grep -Fq '104-storage-local-files.sh' "$ROOT/src/features/.load-order"
 
 echo 'ok - restored iCloud/iPhone storage actions'

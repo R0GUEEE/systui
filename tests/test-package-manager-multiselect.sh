@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-NAME="zzzzzzzzzzzzz-package-manager-multiselect.sh"
+NAME="020-package-manager-multiselect.sh"
 FILE="$ROOT/src/features/$NAME"
 LOAD="$ROOT/src/features/.load-order"
 

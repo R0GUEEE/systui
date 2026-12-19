@@ -4,9 +4,9 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-FEATURE="$ROOT/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-provision-config.sh"
+FEATURE="$ROOT/src/features/124-provision-config.sh"
 SCRIPT="$ROOT/src/provision/provision-ultimate.sh"
-MENU="$ROOT/src/features/ultimate-provision.sh"
+MENU="$ROOT/src/features/007-ultimate-provision.sh"
 LOAD="$ROOT/src/features/.load-order"
 
 pass=0
@@ -19,7 +19,7 @@ contains() { grep -Fq -- "$2" "$1"; }
 
 check "provision configuration layer is registered once" bash -c '[ "$(grep -Fxc "$2" "$1")" = 1 ]' _ "$LOAD" "$(basename "$FEATURE")"
 check "layer loads after the rootfs bootstrap configuration layer" bash -c '
-    a=$(grep -nFx "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-rootfs-bootstrap-config.sh" "$1" | cut -d: -f1)
+    a=$(grep -nFx "123-rootfs-bootstrap-config.sh" "$1" | cut -d: -f1)
     b=$(grep -nFx "$2" "$1" | cut -d: -f1)
     [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$LOAD" "$(basename "$FEATURE")"
 check "layer passes bash syntax" bash -n "$FEATURE"
@@ -46,7 +46,7 @@ check "settings are persisted with the other provision options" bash -c '
     grep -q "SCRIPT_PROV_EXTRA_PKGS" <<<"$body"' _ "$FEATURE"
 check "the run passes the tuning through the environment" bash -c '
     grep -q "EXTRA_PKGS=\"\${SCRIPT_PROV_EXTRA_PKGS:-}\"" "$1" &&
-    grep -q "SKIP_SERVICES=\"\${SCRIPT_PROV_SKIP_SERVICES:-0}\"" "$1"' _ "$ROOT/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-ultimate-provision-install-rescue.sh"
+    grep -q "SKIP_SERVICES=\"\${SCRIPT_PROV_SKIP_SERVICES:-0}\"" "$1"' _ "$ROOT/src/features/052-ultimate-provision-install-rescue.sh"
 check "the provision script honours the tuned package set" bash -c '
     grep -q "EXTRA_PKGS" "$1" && grep -q "SKIP_PKGS" "$1" && grep -q "SKIP_SERVICES" "$1" && grep -q "PROVISION_DRY_RUN" "$1"' _ "$SCRIPT"
 check "the source path no longer depends on LIBDIR alone" bash -c '
@@ -76,8 +76,8 @@ log() { :; }
 LIBDIR='$ROOT'
 . "$ROOT/src/core/config.sh" >/dev/null 2>&1
 . "$ROOT/src/core/common.sh" >/dev/null 2>&1
-. "$ROOT/src/features/ultimate-provision.sh" >/dev/null 2>&1
-. "$ROOT/src/features/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-ultimate-provision-install-rescue.sh" >/dev/null 2>&1
+. "$ROOT/src/features/007-ultimate-provision.sh" >/dev/null 2>&1
+. "$ROOT/src/features/052-ultimate-provision-install-rescue.sh" >/dev/null 2>&1
 # Stand in for the real compatibility patches: whatever they do on this host, the
 # status logic must compare against the patched result, not the pristine payload.
 script_provision_patch_init_detection() { printf '# stub-patch\\n' >> "\$1"; }
