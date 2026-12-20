@@ -7869,9 +7869,9 @@ restored; otherwise the OMB lines in .bashrc are commented out." || continue
 
 
 
-shell_plugin_target() {
-    local u home_dir
-    u=$(tui_input "Plugin user" "Configure shell plugins for which user?" "${SUDO_USER:-root}") || return 1
+shell_plugin_target() { # [purpose] -> "user|home"
+    local what="${1:-shell plugins}" u home_dir
+    u=$(tui_input "User" "Configure $what for which user?" "${SUDO_USER:-root}") || return 1
     home_dir=$(user_home "$u")
     [ -n "$home_dir" ] || { tui_msg "Error" "User '$u' was not found."; return 1; }
     printf '%s|%s\n' "$u" "$home_dir"
@@ -8793,9 +8793,9 @@ menu_shell_plugins() {
 }
 
 # ---- Shell configuration and alias management ------------------------------
-shellcfg_target() {
+shellcfg_target() { # [purpose] -> "user|home"
     local target
-    target=$(shell_plugin_target) || return 1
+    target=$(shell_plugin_target "${1:-shell configuration}") || return 1
     printf '%s\n' "$target"
 }
 
@@ -9043,7 +9043,7 @@ aliases_presets() { # file user
 
 menu_aliases() {
     local target u home_dir f ff c n cmd src
-    target=$(shellcfg_target) || return 0; u=${target%%|*}; home_dir=${target#*|}; f=$(alias_file_for "$home_dir"); ff="$home_dir/.config/systui/aliases.fish"
+    target=$(shellcfg_target "aliases") || return 0; u=${target%%|*}; home_dir=${target#*|}; f=$(alias_file_for "$home_dir"); ff="$home_dir/.config/systui/aliases.fish"
     aliases_enable "$u" "$home_dir"
     while true; do
         c=$(tui_menu "Alias manager" "User: $u\nAliases: $f" \
@@ -9061,7 +9061,7 @@ menu_aliases() {
             sync) aliases_write_fish "$f" "$ff" "$u"; tui_msg "Done" "Fish aliases regenerated at $ff" ;;
             enable) aliases_enable "$u" "$home_dir"; tui_msg "Done" "Managed aliases are sourced by Bash, Zsh, POSIX profile and Fish." ;;
             validate) if bash -n "$f" >${SYSTUI_TMP}/alias-check 2>&1; then tui_msg "Validation passed" "$f contains no Bash syntax errors."; else tui_text "Alias validation" ${SYSTUI_TMP}/alias-check; fi; rm -f ${SYSTUI_TMP}/alias-check ;;
-            user) target=$(shellcfg_target) || continue; u=${target%%|*}; home_dir=${target#*|}; f=$(alias_file_for "$home_dir"); ff="$home_dir/.config/systui/aliases.fish"; aliases_enable "$u" "$home_dir" ;;
+            user) target=$(shellcfg_target "aliases") || continue; u=${target%%|*}; home_dir=${target#*|}; f=$(alias_file_for "$home_dir"); ff="$home_dir/.config/systui/aliases.fish"; aliases_enable "$u" "$home_dir" ;;
             back|"") return 0 ;;
         esac
     done
@@ -9077,20 +9077,34 @@ keymap_target_user() {
 }
 
 keymap_append_block() { # file begin end line user
-    local f="$1" begin="$2" end="$3" line="$4" u="$5"
+    local f="$1" begin="$2" end="$3" line="$4" u="$5" uh
     mkdir -p "$(dirname "$f")"; touch "$f"
     if ! grep -qF "$begin" "$f"; then printf '\n%s\n%s\n' "$begin" "$end" >> "$f"; fi
     sed -i "/$(printf '%s' "$end" | sed 's/[][\\.^$*+?{}|()]/\\&/g')/i\\$line" "$f"
-    chown "$u":"$(id -gn "$u")" "$f" 2>/dev/null || true
+    # Only hand the file to the user when it lives in that user's home; the
+    # system-wide /etc/inputrc keeps its root ownership.
+    uh=$(user_home "$u" 2>/dev/null || true)
+    if [ -n "$uh" ]; then
+        case "$f" in
+            "$uh"/*) chown "$u":"$(id -gn "$u")" "$f" 2>/dev/null || true ;;
+        esac
+    fi
 }
 
-menu_shell_mappings() {
-    local target u h tool c key action f line
+menu_shell_mappings() { # [bash|zsh|fish|global]
+    local target u h tool c key action f line fixed="${1:-}"
     target=$(keymap_target_user) || return 0; u=${target%%|*}; h=${target#*|}
     while true; do
-        tool=$(tui_menu "Shell key mappings — $u" "Select a shell/input layer:" bash "Bash Readline (.inputrc)" zsh "Zsh ZLE (.zshrc)" fish "Fish bind commands (config.fish)" global "System Readline (/etc/inputrc)" back "Back") || return 0
-        [ "$tool" = back ] && return 0
-        c=$(tui_menu "$tool mappings" "Mapping actions:" presets "Install useful mapping presets" add "Add a custom mapping" edit "Edit mapping file" show "Show current mapping file" back "Back") || continue
+        tool="$fixed"
+        if [ -z "$tool" ]; then
+            tool=$(tui_menu "Shell key mappings — $u" "Select a shell/input layer:" bash "Bash Readline (.inputrc)" zsh "Zsh ZLE (.zshrc)" fish "Fish bind commands (config.fish)" global "System Readline (/etc/inputrc)" back "Back") || return 0
+            [ "$tool" = back ] && return 0
+        fi
+        c=$(tui_menu "$tool mappings" "Mapping actions:" presets "Install useful mapping presets" add "Add a custom mapping" edit "Edit mapping file" show "Show current mapping file" back "Back") || {
+            [ -n "$fixed" ] && return 0
+            continue
+        }
+        if [ "$c" = back ] && [ -n "$fixed" ]; then return 0; fi
         case "$tool" in bash) f="$h/.inputrc";; zsh) f="$h/.zshrc";; fish) f="$h/.config/fish/config.fish";; global) f=/etc/inputrc;; esac
         case "$c" in
             presets)
@@ -9157,33 +9171,57 @@ menu_file_manager_mappings() {
     done
 }
 
+# The one default-login-shell setter: used by the Shells menu, the per-shell
+# manager ("Set as the default login shell"), the OpenSSH menu and
+# sysconfig_shell_set_user().
 menu_set_default_shell() {
-    local u sh sh_path cur_shell args=() bin
+    local u sh sh_path cur_shell args=() bin seen=' ' label p
 
     u=$(tui_input "Set default shell" "Change login shell for which user?" "${SUDO_USER:-root}") || return 0
     id "$u" >/dev/null 2>&1 || { tui_msg "Error" "User '$u' not found on this system."; return; }
 
     cur_shell=$(basename "$(getent passwd "$u" 2>/dev/null | cut -d: -f7)")
 
-    # Build the radio list from every shell binary we know about, filtering to
-    # only those actually present in PATH on this system.
+    # Every known shell present in PATH, then any executable shell registered in
+    # /etc/shells that the short-name list did not cover.
     for sh in bash zsh fish nu ksh mksh dash tcsh csh elvish xonsh yash pwsh sh; do
         bin=$(command -v "$sh" 2>/dev/null) || continue
-        local label="$sh  ($bin)"
-        [ "$sh" = "$cur_shell" ] && label="$sh  ($bin)  ← current" \
-                                 && args+=("$sh" "$label" on) \
-                                 || args+=("$sh" "$label" off)
+        label="$sh  ($bin)"
+        if [ "$sh" = "$cur_shell" ]; then
+            args+=("$sh" "$label  ← current" on)
+        else
+            args+=("$sh" "$label" off)
+        fi
+        seen+="$sh $bin "
     done
+    if [ -r /etc/shells ]; then
+        while IFS= read -r p; do
+            case "$p" in ''|\#*) continue ;; esac
+            [ -x "$p" ] || continue
+            sh=$(basename "$p")
+            case "$seen" in *" $sh "*|*" $p "*) continue ;; esac
+            seen+="$sh $p "
+            label="$sh  ($p)"
+            if [ "$sh" = "$cur_shell" ]; then
+                args+=("$p" "$label  ← current" on)
+            else
+                args+=("$p" "$label" off)
+            fi
+        done < /etc/shells
+    fi
 
-    [ ${#args[@]} -eq 0 ] && { tui_msg "No shells" "No supported shells were found in PATH."; return; }
+    [ ${#args[@]} -eq 0 ] && { tui_msg "No shells" "No supported shells were found in PATH or /etc/shells."; return; }
 
     sh=$(tui_radio "Set default shell — $u" \
         "Current shell: ${cur_shell:-unknown}\nSPACE selects the new default login shell for $u:" \
         "${args[@]}") || return 0
     [ -z "$sh" ] && return
 
-    sh_path=$(command -v "$sh" 2>/dev/null)
-    [ -n "$sh_path" ] || { tui_msg "Not found" "'$sh' is not available in PATH."; return; }
+    case "$sh" in
+        /*) sh_path="$sh" ;;
+        *)  sh_path=$(command -v "$sh" 2>/dev/null) ;;
+    esac
+    [ -n "$sh_path" ] && [ -x "$sh_path" ] || { tui_msg "Not found" "'$sh' is not available."; return; }
 
     # chsh requires the target shell to be listed in /etc/shells
     if ! grep -qxF "$sh_path" /etc/shells 2>/dev/null; then
@@ -9194,11 +9232,15 @@ Add it now?" || return
         echo "$sh_path" >> /etc/shells
     fi
 
-    if command -v chsh >/dev/null 2>&1; then
-        run_cmd "Set login shell of $u to $sh" chsh -s "$sh_path" "$u"
+    if command -v usermod >/dev/null 2>&1; then
+        run_cmd "Set login shell of $u to $sh" usermod -s "$sh_path" "$u" || return 1
+    elif command -v chsh >/dev/null 2>&1; then
+        run_cmd "Set login shell of $u to $sh" chsh -s "$sh_path" "$u" || return 1
     else
-        run_cmd "Set login shell of $u to $sh" usermod -s "$sh_path" "$u"
+        tui_msg "Default shell" "Neither usermod nor chsh is available."
+        return 1
     fi
+    tui_msg "Default shell" "$u now uses $sh_path.\nThe change takes effect at the next login."
 }
 
 menu_shells() {
@@ -9211,7 +9253,7 @@ menu_shells() {
             mappings "Key mapping configuration (Bash, Zsh, Fish, Readline)" \
             plugins "Plugins (Starship, fzf, completions and more)" \
             tmux "tmux — configuration & plugin management" \
-            readline "Readline/inputrc tuning" \
+            readline "Readline / /etc/inputrc (presets, add, edit, view)" \
             default "Set default shell" advanced "Advanced shell settings" back "Back") || return 0
         case "$c" in
             managers) menu_shell_hierarchy ;;
@@ -9232,7 +9274,7 @@ menu_shells() {
                     _th=$(user_home "$_tu"); [ -n "$_th" ] || { tui_msg "Error" "User '$_tu' was not found."; continue; }
                     menu_tmux "$_tu" "$_th"
                 fi ;;
-            readline) safe_edit /etc/inputrc || true ;;
+            readline) menu_shell_mappings global ;;
             default) menu_set_default_shell ;;
             advanced) menu_shell_advanced ;;
             back|"") return 0 ;;

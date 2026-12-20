@@ -19,7 +19,6 @@ sysconfig_shell_path_valid() {
     esac
 }
 
-sysconfig_shell_for_user() { getent passwd "$1" 2>/dev/null | awk -F: 'NR==1{print $7}'; }
 
 sysconfig_shell_list() {
     local p
@@ -43,24 +42,10 @@ sysconfig_shell_choose() {
     tui_radio "$title" "Current: ${current:-unknown}\n\nSPACE selects, ENTER applies:" "${args[@]}"
 }
 
-sysconfig_shell_set_user() {
-    local u current chosen
-    u=$(tui_input "Login shell" "Change the login shell for which user?" "${SUDO_USER:-root}") || return 0
-    if declare -F sysconfig_require_existing_user >/dev/null 2>&1; then
-        sysconfig_require_existing_user "$u" || { tui_msg "Login shell" "User '$u' was not found."; return 0; }
-    else
-        id "$u" >/dev/null 2>&1 || { tui_msg "Login shell" "User '$u' was not found."; return 0; }
-    fi
-    current=$(sysconfig_shell_for_user "$u")
-    chosen=$(sysconfig_shell_choose "Login shell — $u" "$current") || return 0
-    [ -n "$chosen" ] && [ "$chosen" != "$current" ] || return 0
-    sysconfig_shell_path_valid "$chosen" && [ -x "$chosen" ] || { tui_msg "Login shell" "Selected shell is not executable."; return 1; }
-    if [ -w /etc/shells ] && ! grep -qxF "$chosen" /etc/shells 2>/dev/null; then printf '%s\n' "$chosen" >> /etc/shells; fi
-    if command -v usermod >/dev/null 2>&1; then run_cmd "Set $u login shell to $chosen" usermod -s "$chosen" -- "$u" || return 1
-    elif command -v chsh >/dev/null 2>&1; then run_cmd "Set $u login shell to $chosen" chsh -s "$chosen" "$u" || return 1
-    else tui_msg "Login shell" "Neither usermod nor chsh is available."; return 1; fi
-    tui_msg "Login shell" "$u now uses $chosen.\nThe change takes effect at the next login."
-}
+# The single default-shell setter lives in 006-sysconfig.sh
+# (menu_set_default_shell); this name is kept for callers that use the
+# sysconfig_* spelling.
+sysconfig_shell_set_user() { menu_set_default_shell "$@"; }
 
 sysconfig_shell_set_new_user_default() {
     local current chosen
@@ -126,4 +111,4 @@ sysconfig_init_summary() {
     tui_text "Init system" "$SYSTUI_TMP/init-summary"
 }
 
-export -f sysconfig_shell_path_valid sysconfig_shell_for_user sysconfig_shell_list sysconfig_shell_choose sysconfig_shell_set_user sysconfig_shell_set_new_user_default sysconfig_shells_file_menu sysconfig_shell_show_accounts sysconfig_sh_provider sysconfig_init_summary
+export -f sysconfig_shell_path_valid sysconfig_shell_list sysconfig_shell_choose sysconfig_shell_set_user sysconfig_shell_set_new_user_default sysconfig_shells_file_menu sysconfig_shell_show_accounts sysconfig_sh_provider sysconfig_init_summary

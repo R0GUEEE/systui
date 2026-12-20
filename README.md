@@ -958,6 +958,13 @@ screen in front of it:
   the Init manager).
 - **tmux** — opens the consolidated tmux manager (install/update, catalogue
   with themes/tools/status bar, TPM, config, sessions).
+- **Readline / `/etc/inputrc`** — opens the system Readline layer of the key
+  mapping manager (preset mappings, add a mapping, edit, view), the same
+  actions offered for the per-user Bash/Zsh/Fish layers.
+- **Set default shell** — one setter for every entry point: it lists the shells
+  present in PATH plus executable shells registered in `/etc/shells`, offers to
+  register the chosen shell in `/etc/shells`, and applies it with `usermod -s`
+  (or `chsh -s`).
 - **Shell config files** — every file of every shell systui knows, chosen from a
   shell-then-file menu: Bash (`.bashrc`, `.bash_profile`, `.bash_login`,
   `.bash_logout`), Zsh (`.zshrc`, `.zprofile`, `.zshenv`, `.zlogin`, `.zlogout`),

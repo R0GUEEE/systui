@@ -5,6 +5,31 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.15.0 — 2026-12-20
+
+### Shells menu follow-ups
+
+- **One default-shell setter.** `menu_set_default_shell` (006) and
+  `sysconfig_shell_set_user` (058) were two different implementations;
+  `sysconfig_shell_set_user` now delegates to `menu_set_default_shell`, which
+  also lists executable shells registered in `/etc/shells` (not only the short
+  names found in PATH), accepts those by path, offers to add the chosen shell
+  to `/etc/shells`, and applies it with `usermod -s` (falling back to
+  `chsh -s`). The unused `sysconfig_shell_for_user` helper is removed.
+- **Purpose-aware user prompts.** `shell_plugin_target` took a fixed "Plugin
+  user — Configure shell plugins for which user?" prompt even when reached from
+  the config or alias manager. It now takes the purpose ("shell plugins",
+  "shell configuration", "aliases") and `shellcfg_target` passes it through, so
+  each entry asks for the user it is actually configuring.
+- **Readline entry routed through the mappings view.** The Shells menu's
+  `readline` entry opened `/etc/inputrc` straight in an editor; it now opens
+  the system Readline layer of `menu_shell_mappings` (presets, add, edit,
+  view), which accepts a pre-selected layer. Appending a mapping to a file
+  outside the target user's home (`/etc/inputrc`) no longer changes its
+  ownership.
+- Tests: new `tests/test-shells-menu.sh` (single front door, single default
+  shell setter, prompt wording, readline routing, static and runtime walks).
+
 ## 1.14.0 — 2026-12-20
 
 ### One Shells front door

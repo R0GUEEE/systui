@@ -15,7 +15,6 @@ _sysconfig_unexport_function() {
 
 for _sysconfig_fn in \
     sysconfig_shell_path_valid \
-    sysconfig_shell_for_user \
     sysconfig_shell_list \
     sysconfig_shell_choose \
     sysconfig_shell_set_user \
