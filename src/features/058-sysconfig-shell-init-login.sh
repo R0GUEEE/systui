@@ -126,35 +126,4 @@ sysconfig_init_summary() {
     tui_text "Init system" "$SYSTUI_TMP/init-summary"
 }
 
-menu_shell_init_login() {
-    local c
-    while true; do
-        detect_init 2>/dev/null || true
-        c=$(tui_menu "Shell login & init" "Login-shell defaults and init management. Current init: ${INIT:-unknown}" user "Change a user's default login shell" newuser "Set the default login shell for NEW users" accounts "List users and their login shells" shellsfile "Manage /etc/shells" shprovider "Manage the system /bin/sh provider" initstatus "Show detected init system / PID 1" initswap "Change the system init (systemd/OpenRC/runit/SysVinit)" services "Open service/init manager" back "Back") || return 0
-        case "$c" in
-            user) sysconfig_shell_set_user ;;
-            newuser) sysconfig_shell_set_new_user_default ;;
-            accounts) sysconfig_shell_show_accounts ;;
-            shellsfile) sysconfig_shells_file_menu ;;
-            shprovider) sysconfig_sh_provider ;;
-            initstatus) sysconfig_init_summary ;;
-            initswap) declare -F initswap_current >/dev/null 2>&1 && initswap_current || tui_msg "Init system" "Init switching is unavailable in this build." ;;
-            services) declare -F menu_services >/dev/null 2>&1 && menu_services || tui_msg "Services" "Service management is unavailable in this build." ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
-
-if declare -F menu_shells >/dev/null 2>&1 && ! declare -F _systui_base_menu_shells_initlogin >/dev/null 2>&1; then
-    systui_alias_function menu_shells _systui_base_menu_shells_initlogin
-fi
-
-menu_shells() {
-    local c
-    while true; do
-        c=$(tui_menu "Shells" "Shell frameworks, plugins, login defaults and init integration:" manage "Shells, frameworks, prompts & plugins" logininit "Login shell & init system management" back "Back") || return 0
-        case "$c" in manage) _systui_base_menu_shells_initlogin ;; logininit) menu_shell_init_login ;; back|"") return 0 ;; esac
-    done
-}
-
-export -f sysconfig_shell_path_valid sysconfig_shell_for_user sysconfig_shell_list sysconfig_shell_choose sysconfig_shell_set_user sysconfig_shell_set_new_user_default sysconfig_shells_file_menu sysconfig_shell_show_accounts sysconfig_sh_provider sysconfig_init_summary menu_shell_init_login menu_shells
+export -f sysconfig_shell_path_valid sysconfig_shell_for_user sysconfig_shell_list sysconfig_shell_choose sysconfig_shell_set_user sysconfig_shell_set_new_user_default sysconfig_shells_file_menu sysconfig_shell_show_accounts sysconfig_sh_provider sysconfig_init_summary

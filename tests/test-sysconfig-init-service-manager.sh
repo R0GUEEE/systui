@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 F="$ROOT/src/features/073-sysconfig-init-service-manager.sh"
 
-grep -Fq 'initmgr "Init Manager"' "$F"
+grep -Fq 'initmgr "Init & services manager"' "$ROOT/src/features/108-tmux-shells-menu-integration.sh"
 grep -Fq 'config "Configure service"' "$F"
 grep -Fq 'menu_service_config' "$F"
 grep -Fq 'menu_services_manage' "$F"

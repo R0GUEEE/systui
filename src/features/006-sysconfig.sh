@@ -9204,7 +9204,7 @@ Add it now?" || return
 menu_shells() {
     while true; do
         local c
-        c=$(tui_menu "Shells & Plugins" "Shell environment:" \
+        c=$(tui_menu "Shells" "Shell managers, config files, plugins, mappings and terminal multiplexing:" \
             managers "Managers (install, remove and configure each shell)" \
             config "Shell config files (.bashrc, .zshrc, config.fish, config.nu and profiles)" \
             aliases "Alias manager (catalog, custom aliases, import and validation)" \
@@ -9224,10 +9224,14 @@ menu_shells() {
             mappings) menu_shell_mappings ;;
             plugins) menu_shell_plugins ;;
             tmux)
-                local _tu _th
-                _tu=$(tui_input "tmux" "Manage tmux for which user?" "${SUDO_USER:-root}") || continue
-                _th=$(user_home "$_tu"); [ -n "$_th" ] || { tui_msg "Error" "User '$_tu' was not found."; continue; }
-                menu_tmux "$_tu" "$_th" ;;
+                if declare -F menu_tmux_manager >/dev/null 2>&1; then
+                    menu_tmux_manager
+                else
+                    local _tu _th
+                    _tu=$(tui_input "tmux" "Manage tmux for which user?" "${SUDO_USER:-root}") || continue
+                    _th=$(user_home "$_tu"); [ -n "$_th" ] || { tui_msg "Error" "User '$_tu' was not found."; continue; }
+                    menu_tmux "$_tu" "$_th"
+                fi ;;
             readline) safe_edit /etc/inputrc || true ;;
             default) menu_set_default_shell ;;
             advanced) menu_shell_advanced ;;

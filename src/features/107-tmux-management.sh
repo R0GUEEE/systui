@@ -359,27 +359,5 @@ menu_tmux_manager() {
     done
 }
 
-if declare -F menu_shells >/dev/null 2>&1 && ! declare -F _systui_shells_before_tmux_overhaul >/dev/null 2>&1; then
-    _systui_tmux_shell_def=$(declare -f menu_shells)
-    _systui_tmux_shell_def=${_systui_tmux_shell_def/#menu_shells ()/_systui_shells_before_tmux_overhaul ()}
-    _systui_tmux_shell_def=${_systui_tmux_shell_def/#menu_shells()/_systui_shells_before_tmux_overhaul()}
-    eval "$_systui_tmux_shell_def"
-    unset _systui_tmux_shell_def
-fi
-
-menu_shells() {
-    local c
-    while true; do
-        tui_capture_menu c tui_menu_no_tags "Shells & terminal environment" "Shell configuration and terminal multiplexing:" \
-            shells "Shells, prompts and shell plugins" \
-            tmux "tmux manager — installation, sessions, config and plugins" \
-            back "Back" || return $?
-        case "$c" in
-            shells) declare -F _systui_shells_before_tmux_overhaul >/dev/null 2>&1 && _systui_shells_before_tmux_overhaul ;;
-            tmux) menu_tmux_manager ;;
-            back|'') return 0 ;;
-        esac
-    done
-}
 
 return 0 2>/dev/null || true

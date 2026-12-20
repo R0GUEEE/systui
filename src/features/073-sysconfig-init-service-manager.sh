@@ -182,38 +182,6 @@ menu_init_manager() {
     done
 }
 
-# Final authoritative Shells > Managers layout.
-menu_shell_hierarchy() {
-    local c
-    while true; do
-        detect_init 2>/dev/null || true
-        c=$(tui_menu "Shell Managers" "Shell, login and init management. Current init: ${INIT:-unknown}" \
-            shells "Install, remove & configure shell managers/frameworks" \
-            runtime "Shell runtime configuration (launch cmd / boot cmd)" \
-            initmgr "Init Manager" \
-            user "Change a user's default login shell" \
-            newuser "Set default login shell for NEW users" \
-            accounts "List users and their login shells" \
-            shellsfile "Manage /etc/shells" \
-            shprovider "Manage system /bin/sh provider" \
-            back "Back") || return 0
-        case "$c" in
-            shells)
-                if declare -F _systui_base_menu_shell_hierarchy_logininit >/dev/null 2>&1; then _systui_base_menu_shell_hierarchy_logininit
-                elif declare -F _systui_base_menu_shell_hierarchy_runtime >/dev/null 2>&1; then _systui_base_menu_shell_hierarchy_runtime
-                else tui_msg "Shell Managers" "The original shell manager hierarchy is unavailable."; fi
-                ;;
-            runtime) menu_shell_runtime_commands ;;
-            initmgr) menu_init_manager ;;
-            user) sysconfig_shell_set_user ;;
-            newuser) sysconfig_shell_set_new_user_default ;;
-            accounts) sysconfig_shell_show_accounts ;;
-            shellsfile) sysconfig_shells_file_menu ;;
-            shprovider) sysconfig_sh_provider ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
 
 # Final authoritative Services layout with an explicit Manage submenu.
 menu_services() {

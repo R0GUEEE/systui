@@ -99,36 +99,5 @@ menu_init_manager() {
     done
 }
 
-menu_shell_hierarchy() {
-    local c
-    while true; do
-        sysconfig_refresh_init_state
-        c=$(tui_menu "Shell Managers" "Shell, login and init management. Current init: ${INIT:-unknown}" \
-            shells "Install/remove/configure shell managers and frameworks" \
-            initmgr "Init Manager" \
-            runtime "Shell runtime configuration" \
-            user "Change a user's login shell" \
-            newuser "Default login shell for new users" \
-            accounts "List users and login shells" \
-            shellsfile "Manage /etc/shells" \
-            shprovider "Manage /bin/sh provider" \
-            back "Back") || return 0
-        case "$c" in
-            shells)
-                if declare -F _systui_base_menu_shell_hierarchy_logininit >/dev/null 2>&1; then _systui_base_menu_shell_hierarchy_logininit
-                elif declare -F _systui_base_menu_shell_hierarchy_runtime >/dev/null 2>&1; then _systui_base_menu_shell_hierarchy_runtime
-                else tui_msg "Shell Managers" "Original shell manager menu unavailable."; fi
-                ;;
-            initmgr) menu_init_manager ;;
-            runtime) menu_shell_runtime_commands ;;
-            user) sysconfig_shell_set_user ;;
-            newuser) sysconfig_shell_set_new_user_default ;;
-            accounts) sysconfig_shell_show_accounts ;;
-            shellsfile) sysconfig_shells_file_menu ;;
-            shprovider) sysconfig_sh_provider ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
 
 return 0 2>/dev/null || true

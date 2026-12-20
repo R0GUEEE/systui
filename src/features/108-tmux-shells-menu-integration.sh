@@ -1,31 +1,12 @@
 # shellcheck shell=bash
 ###############################################################################
-# PHASE 103 — integrate tmux into the existing Shells menu
+# PHASE 103 — the Shell Managers hierarchy
 #
-# Keep System Configuration > Shells as a single direct shell-management menu.
-# Avoid the old pattern of nested wrapper screens and long duplicate login/init
-# action lists: group account/login controls under one submenu and route init
-# work to the authoritative Init/Services manager.
+# System Configuration > Shells is one direct menu (006-sysconfig.sh); its
+# "managers" entry opens this compact Shell Managers hierarchy. Login/account
+# controls are grouped under one submenu and init work routes to the
+# authoritative Init manager instead of duplicating actions on the front door.
 ###############################################################################
-
-# Restore the Shells menu captured by phase 102 so System Configuration > Shells
-# opens the real shell menu immediately instead of an extra wrapper menu.
-if declare -F _systui_shells_before_tmux_overhaul >/dev/null 2>&1; then
-    menu_shells() {
-        _systui_shells_before_tmux_overhaul "$@"
-    }
-fi
-
-# Preserve the final Shell Managers implementation for compatibility/fallbacks,
-# then replace the user-facing front door with one compact hierarchy.
-if declare -F menu_shell_hierarchy >/dev/null 2>&1 \
-    && ! declare -F _systui_shell_hierarchy_before_tmux_final >/dev/null 2>&1; then
-    _systui_tmux_hierarchy_def=$(declare -f menu_shell_hierarchy)
-    _systui_tmux_hierarchy_def=${_systui_tmux_hierarchy_def/#menu_shell_hierarchy ()/_systui_shell_hierarchy_before_tmux_final ()}
-    _systui_tmux_hierarchy_def=${_systui_tmux_hierarchy_def/#menu_shell_hierarchy()/_systui_shell_hierarchy_before_tmux_final()}
-    eval "$_systui_tmux_hierarchy_def"
-    unset _systui_tmux_hierarchy_def
-fi
 
 systui_shell_login_accounts_menu() {
     local c

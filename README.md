@@ -947,8 +947,17 @@ The RootFS Builder now opens a categorized package catalogue after preset select
 
 ### Shell configuration and aliases
 
-`System Configuration → Shells` includes:
+`System Configuration → Shells` opens the shell menu directly — no wrapper
+screen in front of it:
 
+- **Shell managers** — one list of every shell systui knows (Bash, Zsh, Fish,
+  Nushell, POSIX sh, Korn shell, tcsh/csh, Elvish, Xonsh, PowerShell, niubash)
+  with per-shell managers for configuration files, plugins, aliases, install,
+  default shell, framework and advanced settings. The same menu leads to
+  **Shell Managers** (shells, tmux, shell runtime commands, login accounts and
+  the Init manager).
+- **tmux** — opens the consolidated tmux manager (install/update, catalogue
+  with themes/tools/status bar, TPM, config, sessions).
 - **Shell config files** — every file of every shell systui knows, chosen from a
   shell-then-file menu: Bash (`.bashrc`, `.bash_profile`, `.bash_login`,
   `.bash_logout`), Zsh (`.zshrc`, `.zprofile`, `.zshenv`, `.zlogin`, `.zlogout`),

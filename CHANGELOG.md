@@ -5,6 +5,36 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.14.0 — 2026-12-20
+
+### One Shells front door
+
+`System Configuration → Shells` was a two-screen wrapper: `Shells` offered
+"Shells, frameworks, prompts & plugins" and "Login shell & init system
+management", the first re-opening the real nine-item menu, the second
+duplicating the login accounts and init actions the Shell Managers hierarchy
+already had. Flattened:
+
+- **`menu_shells` is the nine-item shell menu itself** — managers, config
+  files, aliases, mappings, plugins, tmux, readline, default shell, advanced —
+  and `058-sysconfig-shell-init-login.sh` no longer wraps it. Its
+  `menu_shell_init_login` menu (user, newuser, accounts, shellsfile, shprovider,
+  initstatus, initswap, services) is removed: login accounts live under
+  Shell Managers → Login shells, and init work under Shell Managers → Init &
+  services manager (the authoritative `menu_init_manager`).
+- **The `tmux` entry opens the consolidated tmux manager** (`menu_tmux_manager`,
+  catalogue/sessions/TPM/config) instead of prompting for a user and opening
+  the older `menu_tmux` (still the fallback when the manager is unavailable).
+- **Dead wrapper layers removed**: 107's `menu_shells` ("Shells & terminal
+  environment") and its `_systui_shells_before_tmux_overhaul` capture, 108's
+  restore wrapper and `_systui_shell_hierarchy_before_tmux_final` capture, and
+  the superseded `menu_shell_hierarchy` definitions in 060, 073 and 076. 108's
+  Shell Managers hierarchy is the only `menu_shell_hierarchy`.
+- 061's export-cleanup list drops the removed `menu_shell_init_login`.
+- Tests: `test-sysconfig-init-service-manager.sh` points its init-manager
+  entry assertion at the Shell Managers hierarchy; README's Shells section
+  describes the direct menu.
+
 ## 1.13.0 — 2026-12-20
 
 ### Feature ordinals are contiguous again

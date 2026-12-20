@@ -169,41 +169,5 @@ menu_shell_runtime_commands() {
     done
 }
 
-# Preserve the previous implementation without spawning sed/awk/etc. Bash's
-# own parameter substitution is critical here: on iSH-AOK, exported function
-# state can already approach execve ARG_MAX before the final cleanup feature is
-# sourced, so even a tiny external sed can fail with E2BIG during startup.
-if declare -F menu_shell_hierarchy >/dev/null 2>&1 && ! declare -F _systui_base_menu_shell_hierarchy_runtime >/dev/null 2>&1; then
-    _systui_runtime_fn_def=$(declare -f menu_shell_hierarchy)
-    _systui_runtime_fn_def=${_systui_runtime_fn_def/#menu_shell_hierarchy ()/_systui_base_menu_shell_hierarchy_runtime ()}
-    eval "$_systui_runtime_fn_def"
-    unset _systui_runtime_fn_def
-fi
-
-menu_shell_hierarchy() {
-    local c
-    while true; do
-        if declare -F systui_init_refresh >/dev/null 2>&1; then
-            systui_init_refresh
-        elif [ "${SYSTUI_SERVICE_RUNTIME+x}" != x ]; then
-            detect_init 2>/dev/null || true
-        fi
-        c=$(tui_menu "Shell Managers" "Install/configure shells and manage login/init/runtime defaults. Current init: ${INIT:-unknown}" shells "Install, remove & configure shell managers/frameworks" runtime "Shell runtime configuration (launch cmd / boot cmd)" user "Change a user's default login shell" newuser "Set default login shell for NEW users" accounts "List users and their login shells" shellsfile "Manage /etc/shells" shprovider "Manage system /bin/sh provider" initstatus "Show detected init system / PID 1" initswap "Change init system (systemd/OpenRC/runit/SysVinit)" services "Open service/init manager" back "Back") || return 0
-        case "$c" in
-            shells) if declare -F _systui_base_menu_shell_hierarchy_logininit >/dev/null 2>&1; then _systui_base_menu_shell_hierarchy_logininit; elif declare -F _systui_base_menu_shell_hierarchy_runtime >/dev/null 2>&1; then _systui_base_menu_shell_hierarchy_runtime; else tui_msg "Shell Managers" "The original shell manager hierarchy is unavailable."; fi ;;
-            runtime) menu_shell_runtime_commands ;;
-            user) sysconfig_shell_set_user ;;
-            newuser) sysconfig_shell_set_new_user_default ;;
-            accounts) sysconfig_shell_show_accounts ;;
-            shellsfile) sysconfig_shells_file_menu ;;
-            shprovider) sysconfig_sh_provider ;;
-            initstatus) sysconfig_init_summary ;;
-            initswap) declare -F initswap_current >/dev/null 2>&1 && initswap_current || tui_msg "Init system" "Init switching is unavailable in this build." ;;
-            services) declare -F menu_services >/dev/null 2>&1 && menu_services || tui_msg "Services" "Service management is unavailable in this build." ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
-
 # Deliberately do not export these functions: exported Bash function bodies are
 # a major source of ARG_MAX failures on iSH-AOK.

@@ -24,7 +24,6 @@ for _sysconfig_fn in \
     sysconfig_shell_show_accounts \
     sysconfig_sh_provider \
     sysconfig_init_summary \
-    menu_shell_init_login \
     menu_shells \
     menu_shell_hierarchy \
     sysconfig_runtime_one_line \
