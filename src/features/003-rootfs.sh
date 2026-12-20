@@ -6323,17 +6323,6 @@ rootfs_bedrock_fetch_strata() { # <target> <selected> <extra> <arch> <use_qemu> 
 rootfs_is_bedrock() { # <target>
     [ -d "$1/bedrock" ] && { [ -x "$1/bedrock/bin/brl" ] || [ -x "$1/bedrock/libexec/busybox" ]; }
 }
-
-# Run a `brl` (Bedrock CLI) command inside the target chroot, copying its output
-# to the systui report file. Used by the strata manager.
-rootfs_brl_run() { # <target> <desc> <brl-args...>
-    local t="$1" desc="$2"; shift 2
-    rootfs_chroot_exec "$t" "$desc" "brl $* 2>&1 | tee /tmp/systui-brl-report"
-    local rc=$?
-    [ -f "$t/tmp/systui-brl-report" ] && { cp "$t/tmp/systui-brl-report" "$(rootfs_report_file)" 2>/dev/null; rm -f "$t/tmp/systui-brl-report"; }
-    return "$rc"
-}
-
 # Manage the strata of an already-built Bedrock rootfs: list, enable, disable,
 # remove, rename, fetch more, and import an on-disk rootfs as a new stratum.
 rootfs_bedrock_strata_manager() { # <target>

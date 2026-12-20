@@ -47,7 +47,6 @@ systui_refresh_cmd_status() {
 }
 
 valid_safe_name() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; }
-valid_username() { [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_.-]{0,31}$ ]] && getent passwd "$1" >/dev/null 2>&1; }
 valid_uint() { [[ "$1" =~ ^[0-9]+$ ]]; }
 valid_pkg_name() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9+._:@%/~=-]*$ ]]; }
 validate_packages() {
@@ -2103,17 +2102,6 @@ keyring_repo_artifact() {
             url=$(keyring_fetch_latest "$base/" '^void-release-keys-[^/]+\.xbps$') || return 1
             printf 'tar|%s\n' "$url" ;;
         *) return 1 ;;
-    esac
-}
-
-keyring_is_installed() {
-    local distro="$1"
-    case "$distro" in
-        debian) [ -s /usr/share/keyrings/debian-archive-keyring.gpg ] ;;
-        devuan) [ -s /usr/share/keyrings/devuan-archive-keyring.gpg ] || [ -s /usr/share/keyrings/devuan-keyring.gpg ] ;;
-        ubuntu) [ -s /usr/share/keyrings/ubuntu-archive-keyring.gpg ] ;;
-        kali) [ -s /usr/share/keyrings/kali-archive-keyring.gpg ] ;;
-        *) find "/usr/share/keyrings/systui-$distro" -type f -size +0c 2>/dev/null | grep -q . ;;
     esac
 }
 
@@ -5271,22 +5259,6 @@ brew_root_bypass_enabled() {
     grep -qs 'HOMEBREW_ALLOW_ROOT=1' /etc/systui/homebrew.env 2>/dev/null
 }
 
-# Write/remove the persistent root-bypass flag in /etc/systui/homebrew.env.
-brew_set_root_bypass() { # <1|0>
-    local flag="$1"
-    mkdir -p /etc/systui
-    local envf=/etc/systui/homebrew.env
-    touch "$envf" 2>/dev/null || true
-    if [ "$flag" = 1 ]; then
-        grep -qs 'HOMEBREW_ALLOW_ROOT=' "$envf" \
-            && sed -i 's/^HOMEBREW_ALLOW_ROOT=.*/HOMEBREW_ALLOW_ROOT=1/' "$envf" \
-            || echo 'HOMEBREW_ALLOW_ROOT=1' >> "$envf"
-    else
-        sed -i '/^HOMEBREW_ALLOW_ROOT=/d' "$envf" 2>/dev/null || true
-    fi
-    chmod 0644 "$envf"
-}
-
 # Completely remove Homebrew: installation, configs, cache, root-compat layer.
 _brew_complete_uninstall() {
     local buser; buser=$(brew_target_user)
@@ -5529,28 +5501,10 @@ menu_brew_install() {
     done
 }
 
-# ---------------------------------------------------------------------------
-# Root reconfiguration helpers — safe compatibility layer.
-# Older builds spoofed process identity here. That implementation is removed;
-# root invocation delegates to the maintained non-root-owner installer.
-# ---------------------------------------------------------------------------
-
-_brew_root_profile() { printf '%s' "/etc/profile.d/homebrew.sh"; }
 _brew_root_prefix() {
     local p
     p=$(_brew_cfg_get /etc/systui/homebrew.env HOMEBREW_PREFIX)
     printf '%s' "${p:-/home/linuxbrew/.linuxbrew}"
-}
-
-_brew_root_reinstall_wrapper() {
-    local script
-    if [ "$(id -u)" -ne 0 ]; then
-        tui_msg "Root required" "Reinstalling Homebrew root compatibility requires root."
-        return 1
-    fi
-    script=$(brew_root_compat_script)
-    [ -r "$script" ] || { tui_msg "Homebrew" "Installer script not found:\n$script"; return 1; }
-    run_cmd "Reinstall Homebrew root compatibility" bash "$script"
 }
 
 _brew_root_fix_perms() {
@@ -12813,10 +12767,6 @@ fm_plugin_registry() { # <fm>
     done < "$tsv"
 }
 
-fm_plugin_registry_count() { # <fm>
-    fm_plugin_registry "$1" | grep -c . || true
-}
-
 # Space-to-select installation over the merged registry. Large catalogues are
 # paged by category so a 150-entry checklist never has to be rendered at once.
 fm_plugins_install() { # <fm> [category]
@@ -13662,10 +13612,6 @@ awesome_linux_run_installer() { # <name> <github-url>
     typed=$(tui_input "Confirm build" "Type the word yes to build $name from ${github:-source}:" "") || return 0
     [ "$typed" = yes ] || { tui_msg "Aborted" "Confirmation did not match; nothing was run."; return 0; }
     run_cmd "Installing $name from its generated GitHub guide" env SYSTUI_ASSUME_YES=1 /bin/sh "$script" github
-}
-
-awesome_linux_github_build() { # compatibility wrapper
-    awesome_linux_run_installer "$@"
 }
 
 awesome_linux_project_menu() { # TSV fields

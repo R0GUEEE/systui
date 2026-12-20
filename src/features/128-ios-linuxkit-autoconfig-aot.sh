@@ -330,30 +330,6 @@ Source: $IOSKIT_SRC_DIR
 Images: $IOSKIT_IMAGES_DIR ($(systui_ioskit_image_count))
 AOT workspace: $(systui_ioskit_aot_root)"
 }
-
-systui_ioskit_complete_setup() {
-    local arch
-    systui_ioskit_apply_discovery || return 1
-    arch=$(systui_ioskit_host_arch)
-    if [ ! -d "$IOSKIT_SRC_DIR/.git" ]; then
-        systui_ioskit_source_clone "$IOSKIT_REPO_URL" "$IOSKIT_BRANCH" "$IOSKIT_SRC_DIR" || return 1
-    else
-        # Quick setup is idempotent: an existing checkout is refreshed before
-        # rebuilding instead of silently compiling stale source.
-        systui_ioskit_source_update || return 1
-    fi
-    run_cmd "Initialise ios-linuxkit submodules" git -C "$IOSKIT_SRC_DIR" submodule update --init --recursive || return 1
-    if [ "${IOSKIT_AUTO_DEPS:-1}" = 1 ]; then
-        systui_ioskit_install_deps || return 1
-    fi
-    if [ "$arch" = aarch64 ]; then
-        systui_ioskit_run_build "$(systui_ioskit_build_target_for release)" || return 1
-    else
-        tui_msg "Complete setup" "Source and configuration are ready.\n\nLinux runtime compilation was skipped because this host is $arch; the host build requires AArch64."
-    fi
-    systui_ioskit_cache_invalidate
-}
-
 systui_ioskit_aot_root() {
     local v; v=$(systui_ioskit_auto_get IOSKIT_AOT_DIR 2>/dev/null || true)
     printf '%s\n' "${v:-${IOSKIT_SRC_DIR%/src}/aot}"

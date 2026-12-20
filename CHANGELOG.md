@@ -5,6 +5,31 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.12.0 — 2026-12-20
+
+### Orphaned feature functions swept
+
+A zero-reference audit of every function defined in `src/features/` (no caller
+in any source, test or script) removed 23 orphaned functions across eight
+modules:
+
+- `003-rootfs.sh`: `rootfs_brl_run` (superseded by the Bedrock strata manager).
+- `006-sysconfig.sh`: `valid_username`, `keyring_is_installed`,
+  `brew_set_root_bypass`, `_brew_root_profile`, `_brew_root_reinstall_wrapper`,
+  `fm_plugin_registry_count`, `awesome_linux_github_build`.
+- `107-unified-package-installation.sh`: `systui_install_collection_packages`.
+- `112-tmux-catalogue-multiselect.sh`: `systui_tmux_plugin_selector`.
+- `121-package-install-options.sh`: `systui_pm_install_with_choice`.
+- `127-ios-linuxkit-manager.sh`: `systui_ioskit_ish_bin_for`,
+  `systui_ioskit_require_tool`, `systui_ioskit_src_parent`,
+  `systui_ioskit_image_path`, `systui_ioskit_tags_text`,
+  `systui_ioskit_diagnostics`, `systui_ioskit_diagnostics_text`,
+  `systui_ioskit_build_env` (defined twice, dead; `systui_ioskit_build_vars`
+  in `126-build-env.sh` is the live helper).
+- `128-ios-linuxkit-autoconfig-aot.sh`: `systui_ioskit_complete_setup`.
+- `134-rootfs-container-virt.sh`: `cn_require_dialog`, `cn_valid_bool`,
+  `cn_valid_host_port`.
+
 ## 1.11.2 — 2026-12-20
 
 ### Dead Bedrock helpers removed

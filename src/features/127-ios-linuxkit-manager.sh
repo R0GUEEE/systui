@@ -284,11 +284,6 @@ systui_ioskit_ish_bin() {
     done
     return 1
 }
-
-systui_ioskit_ish_bin_for() { # <build-dir-name>
-    printf '%s\n' "$IOSKIT_SRC_DIR/$1/ish"
-}
-
 systui_ioskit_fakefsify_bin() {
     local d
     for d in $(systui_ioskit_build_dirs); do
@@ -323,15 +318,6 @@ systui_ioskit_debug_bin() {
     fi
     return 1
 }
-
-systui_ioskit_require_tool() { # <tool> <what>
-    if systui_ioskit_have "$1"; then
-        return 0
-    fi
-    tui_msg "$2" "$1 is not installed on this host.\n\nInstall it, or use the manual command shown under \"Show the exact commands\"."
-    return 1
-}
-
 # Binary build tool plus the library its pkg-config name resolves to. The
 # dev-library entry is probed separately because a compiler alone does not
 # build the runtime.
@@ -546,11 +532,6 @@ EOF
 ###############################################################################
 # SOURCE TREE
 ###############################################################################
-
-systui_ioskit_src_parent() {
-    printf '%s\n' "${IOSKIT_SRC_DIR%/*}"
-}
-
 systui_ioskit_source_clone() { # <url> <branch> <dir>
     local url="$1" branch="$2" dir="$3"
     mkdir -p "${dir%/*}" 2>/dev/null || true
@@ -677,30 +658,9 @@ systui_ioskit_build_target_triple() {
 
 # Ninja runs one clang per core by default, and this tree's two biggest
 # translation units are not small. On a memory-constrained host that is an
-# OOM, not a slow build: measure what is available and cap the jobs.
-# The AOT and recorder builds launch the same compiler/ninja pair. One helper
-# keeps the choice identical everywhere and lets a caller print the reason once.
-# The array form lives in zzzz…-build-env.sh; this only forwards to it so the
-# manager stays usable if that file is loaded late.
-systui_ioskit_build_env() {
-    systui_ioskit_build_vars
-    printf '%s\n' "${SYSTUI_IOSKIT_BUILD_VARS[@]}"
-}
-
-# Ninja runs one clang per core by default, and this tree's two biggest
-# translation units are not small. On a memory-constrained host that is an
-# OOM, not a slow build: measure what is available and cap the jobs.
-# The AOT and recorder builds launch the same compiler/ninja pair. One helper
-# keeps the choice identical everywhere and lets a caller print the reason once.
-#
-#     systui_ioskit_build_env   -> prints "CC=<cc> NINJA=ninja -j<N>"
-systui_ioskit_build_env() {
-    local cc jobs
-    cc=$(systui_ioskit_build_cc) || return 1
-    jobs=$(systui_ioskit_build_jobs)
-    printf 'CC=%s\nNINJA=ninja -j%s\n' "$cc" "$jobs"
-}
-
+# OOM, not a slow build: measure what is available and cap the jobs. The array
+# form of the build environment (CC=..., NINJA=...) lives in
+# 126-build-env.sh (systui_ioskit_build_vars).
 systui_ioskit_build_jobs() {
     local kb cores
     case "${IOSKIT_BUILD_JOBS:-}" in
@@ -919,11 +879,6 @@ systui_ioskit_run_build() { # <make-target>
 ###############################################################################
 # GUEST ROOT FILESYSTEMS
 ###############################################################################
-
-systui_ioskit_image_path() { # <name> -> path
-    printf '%s\n' "${IOSKIT_IMAGES_DIR:-}/$1"
-}
-
 systui_ioskit_image_list() {
     local d
     [ -d "$IOSKIT_IMAGES_DIR" ] || return 0
@@ -2861,30 +2816,6 @@ systui_ioskit_version_text() {
     printf '  * A tag records source provenance only. It does not prove an archive\n'
     printf '    was signed, installed or uploaded.\n'
 }
-
-systui_ioskit_tags_text() {
-    local line
-    printf 'Tags\n'
-    printf '====\n\n'
-    if ! systui_ioskit_repo_present; then
-        printf 'No checkout.\n'
-        return 0
-    fi
-    if ! systui_ioskit_have git; then
-        printf 'git is not installed.\n'
-        return 0
-    fi
-    printf 'Recent tags (app releases use plain v<version>; arm64-openjdk21-prod-*\n'
-    printf 'tags are dated Linux runtime baselines, not app versions):\n\n'
-    git -C "$IOSKIT_SRC_DIR" tag --sort=-creatordate 2>/dev/null | head -n 15 | while IFS= read -r line; do
-        [ -n "$line" ] && printf '  %s\n' "$line"
-    done
-    printf '\nCurrent checkout: %s\n' "$(systui_ioskit_version)"
-    printf 'HEAD            : %s\n' "$(git -C "$IOSKIT_SRC_DIR" rev-parse --short HEAD 2>/dev/null || printf unknown)"
-    printf '\nThe v2.0.0 tag points to a divergent release commit and is retained for\n'
-    printf 'provenance only; it is not an ancestor of this branch.\n'
-}
-
 systui_ioskit_appcfg_text() {
     local f base url sha arch
     f="$IOSKIT_SRC_DIR/app/iSH.xcconfig"
@@ -3163,56 +3094,8 @@ systui_ioskit_freeze_text() {
 }
 
 ###############################################################################
-# DIAGNOSTICS, ABOUT AND MAINTENANCE
+# ABOUT AND MAINTENANCE
 ###############################################################################
-
-systui_ioskit_diagnostics_text() {
-    local line
-    systui_ioskit_status_text
-    printf '\nRuntime probe\n'
-    printf '  ish binary    : %s\n' "$(systui_ioskit_ish_bin || printf 'absent')"
-    printf '  debug runtime : %s\n' "$(systui_ioskit_debug_bin || printf 'absent')"
-    printf '  fakefsify     : %s\n' "$(systui_ioskit_fakefsify_bin || printf 'absent')"
-    printf '  unfakefsify   : %s\n' "$(systui_ioskit_unfakefsify_bin || printf 'absent')"
-    printf '  pinned rootfs : %s\n' "$(systui_ioskit_rootfs_pin)"
-    printf '  pin source    : %s\n' "$(systui_ioskit_rootfs_pin_source)"
-    printf '  settings file : %s (%s)\n' "$(systui_ioskit_conf_file)" \
-        "$([ -r "$(systui_ioskit_conf_file)" ] && printf readable || printf absent)"
-    printf '\nSubmodules (git)\n'
-    if systui_ioskit_repo_present && systui_ioskit_have git; then
-        git -C "$IOSKIT_SRC_DIR" submodule status 2>/dev/null | while IFS= read -r line; do
-            printf '  %s\n' "$line"
-        done
-    else
-        printf '  no checkout\n'
-    fi
-    printf '\nDisk usage\n'
-    for line in "$IOSKIT_SRC_DIR" "$IOSKIT_IMAGES_DIR" "$IOSKIT_DOWNLOAD_DIR"; do
-        if [ -d "$line" ]; then
-            printf '  %-40s %s\n' "$line" "$(systui_ioskit_image_size "$line")"
-        else
-            printf '  %-40s absent\n' "$line"
-        fi
-    done
-    printf '\nSettings in effect\n'
-    printf '  %-22s %s\n' IOSKIT_REPO_URL "$IOSKIT_REPO_URL"
-    printf '  %-22s %s\n' IOSKIT_BRANCH "$IOSKIT_BRANCH"
-    printf '  %-22s %s\n' IOSKIT_SRC_DIR "$IOSKIT_SRC_DIR"
-    printf '  %-22s %s\n' IOSKIT_IMAGES_DIR "$IOSKIT_IMAGES_DIR"
-    printf '  %-22s %s\n' IOSKIT_DOWNLOAD_DIR "$IOSKIT_DOWNLOAD_DIR"
-    printf '  %-22s %s\n' IOSKIT_DEFAULT_IMAGE "${IOSKIT_DEFAULT_IMAGE:-none}"
-    printf '  %-22s %s\n' IOSKIT_AUTO_DEPS "$IOSKIT_AUTO_DEPS"
-    printf '  %-22s %s\n' IOSKIT_BIND_MOUNTS "${IOSKIT_BIND_MOUNTS:-none}"
-    printf '  %-22s %s\n' IOSKIT_NETLINK "${IOSKIT_NETLINK:-0}"
-    printf '  %-22s %s\n' IOSKIT_RUNTIME "${IOSKIT_RUNTIME:-release}"
-}
-
-# The report is a document, not a menu action that then starts running
-# binaries: the old flow offered to execute the runtime right after a page that
-# exists to be read.
-systui_ioskit_diagnostics() {
-    systui_ioskit_show_text "iOS LinuxKit diagnostics" systui_ioskit_diagnostics_text
-}
 
 systui_ioskit_about_text() {
     printf 'iOS LinuxKit\n'

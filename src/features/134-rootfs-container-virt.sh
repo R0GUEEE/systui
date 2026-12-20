@@ -68,8 +68,6 @@ cn_json_string_array() { # <list> <indent> -> ["a", "b"] or empty
 $out" "$indent"
 }
 
-cn_valid_bool() { case "${1:-}" in true|false|1|0|yes|no|on|off) return 0 ;; *) return 1 ;; esac; }
-
 cn_valid_path() { # <path>
     case "${1:-}" in
         /*) printf '%s' "$1" | grep -Eq '^/[A-Za-z0-9._/@:+-]+$' ;;
@@ -79,18 +77,12 @@ cn_valid_path() { # <path>
 
 cn_valid_cidr() { printf '%s' "${1:-}" | grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$'; }
 
-cn_valid_host_port() { printf '%s' "${1:-}" | grep -Eq '^[A-Za-z0-9._:-]+(:[0-9]{1,5})?$'; }
-
 cn_valid_driver() { # <engine> <driver>
     case "$1:${2:-}" in
         docker:overlay2|docker:overlay|docker:aufs|docker:btrfs|docker:zfs|docker:vfs|docker:devicemapper) return 0 ;;
         podman:overlay|podman:fuse-overlayfs|podman:vfs|podman:btrfs|podman:zfs) return 0 ;;
         *) return 1 ;;
     esac
-}
-
-cn_require_dialog() {
-    command -v "${DIALOG:-dialog}" >/dev/null 2>&1
 }
 
 # ---------------------------------------------------------------------------

@@ -64,12 +64,6 @@ systui_tmux_catalog_browse() { # <category|all> [search]
         tui_msg "Tmux catalogue" "No plugin selection changes were required."
     fi
 }
-
-# Keep old plugin-category entry points on the same multi-select catalogue.
-systui_tmux_plugin_selector() {
-    systui_tmux_catalog_browse plugins
-}
-
 systui_tmux_awesome_plugin_category() { # <category> <title>
     case "$1" in
         themes) systui_tmux_catalog_browse themes ;;

@@ -190,12 +190,4 @@ menu_package_operations() {
         esac
     done
 }
-
-# Collections remain logical/native package sets so distro-specific app_native_name
-# mapping and repository recovery are preserved, but expose the unified installer
-# as the common collection backend entrypoint.
-systui_install_collection_packages() {
-    pm_install "$@"
-}
-
 return 0 2>/dev/null || true

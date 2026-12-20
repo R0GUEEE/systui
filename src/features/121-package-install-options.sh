@@ -175,16 +175,6 @@ systui_choose_install_manager() { # <context> <packages...>
     [ -n "$choice" ] || return 1
     printf '%s\n' "$choice"
 }
-
-# Explicit "install with another package manager" action: the chooser is only
-# shown when the user asks for it.
-systui_pm_install_with_choice() { # <packages...>
-    local mgr
-    [ "$#" -gt 0 ] || return 1
-    mgr=$(SYSTUI_PM_OPTION_PROMPT=1 systui_choose_install_manager "choose a package manager" "$@") || return 1
-    systui_install_with_manager "$mgr" "$@"
-}
-
 # Preserve whichever pm_install implementation all earlier recovery/Bedrock
 # layers produced, then make this the final entrypoint.
 if declare -F pm_install >/dev/null 2>&1 \
