@@ -43,8 +43,6 @@ catalogue_collections() {
     local -a menu_opts=() check_opts=() pkgs=()
 
     systui_catalogue_collections_ensure
-    declare -F systui_catalogue_registry_ensure >/dev/null 2>&1 \
-        && systui_catalogue_registry_ensure >/dev/null 2>&1 || true
 
     menu_opts=(
         ish       "iSH-AOK essentials"

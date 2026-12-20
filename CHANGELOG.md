@@ -5,6 +5,22 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.12.1 — 2026-12-20
+
+### Dead configuration guard removed
+
+- **A heredoc-aware audit found no dead top-level variables** in `src/` — the
+  candidates that looked unreferenced were generated file content inside
+  `cat > file <<EOF` blocks (`/etc/systui-build.conf`, the systemd/OpenRC unit
+  and config files) and `export`s consumed by external tools
+  (`http_proxy`/`HTTP_PROXY`, `NNN_PLUG`), which are intentional.
+- **`103-software-catalogue-collections.sh` no longer guards a function that
+  does not exist**: `catalogue_collections` called
+  `declare -F systui_catalogue_registry_ensure && systui_catalogue_registry_ensure`
+  but `systui_catalogue_registry_ensure` is defined nowhere in the tree (the
+  registry ensures itself through `systui_catalogue_registry_count` in 101).
+  The no-op guard is removed.
+
 ## 1.12.0 — 2026-12-20
 
 ### Orphaned feature functions swept
