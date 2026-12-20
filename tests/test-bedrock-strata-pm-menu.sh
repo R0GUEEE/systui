@@ -16,7 +16,8 @@ safe_edit() { :; }
 run_cmd() { shift; "$@"; }
 log() { :; }
 warn() { :; }
-export SYSTUI_TMP="$(mktemp -d)"
+SYSTUI_TMP="$(mktemp -d)"
+export SYSTUI_TMP
 PM=apt
 INIT=systemd
 trap 'rm -rf "$SYSTUI_TMP"' EXIT
@@ -119,62 +120,53 @@ helper_rejects_bad_pkgs() {
 }
 check "stratum install helper rejects unsafe package names" helper_rejects_bad_pkgs
 
-# --- menu_packages override gating -------------------------------------------
-# When Bedrock is inactive the native menu is used; when active the override
-# builds a menu until Back.  We simulate both by overriding the underlying
-# helpers around the loaded function.
-override_dispatches_native_when_inactive() {
-    # Re-define active to be false, then ensure _systui_native_menu_packages is
-    # called (it returns immediately from our stub loop-free native body below).
-    _systui_native_menu_packages() { return 0; }
-    bedrock_sysconfig_active() { return 1; }
-    menu_packages
-    return 0
+# --- one menu: 016 is the helper library, 091 owns the per-stratum menu -------
+no_duplicate_menu() {
+    ! grep -q '^bedrock_stratum_pm_menu()' "$module" &&
+    ! grep -q '^bedrock_stratum_pm_menu_section()' "$module" &&
+    ! grep -q '^menu_packages()' "$module" &&
+    ! grep -q '_systui_native_menu_packages' "$module"
 }
-check "inactive Bedrock falls through to native Package Configuration menu" \
-    override_dispatches_native_when_inactive
+check "016 defines no second per-stratum menu or Package Configuration front door" \
+    no_duplicate_menu
 
-override_shows_strata_when_active() {
-    local called=0
-    # Re-enable active; tui_menu_no_tags is stubbed to return "back" immediately
-    # but also record that the override's "strata" tag was offered.
-    bedrock_sysconfig_active() { return 0; }
-    tui_menu_no_tags() { return 1; }   # Back -> leaves immediately
-    menu_packages; local rc=$?
-    # Reaching here without error means the override composed fine.
-    [ "$rc" -eq 0 ]
+scan_menu_has_merged_operations() {
+    local full="$PROJECT_DIR/src/features/091-bedrock-full-strata-integration.sh"
+    grep -q '^bedrock_systui_manager_menu()' "$full" &&
+    for tag in 'config "Configuration options' 'install "Install package' 'update "Update and upgrade' \
+               'remove "Remove package' 'search "Search for a package"' 'info "Show package information"' \
+               'list "List installed packages"' 'autoremove "Remove orphaned' 'clean "Clean package caches"' \
+               'audit "Verify package database"' 'file "View/edit' 'shell "Open shell'; do
+        case "$tag" in
+            config*|install*|update*|remove*|search*|info*|list*|autoremove*|clean*|audit*|file*|shell*)
+                grep -Fq "$tag" "$full" || { echo "missing menu entry: $tag" >&2; return 1; } ;;
+        esac
+    done &&
+    grep -q 'bedrock_stratum_pm_query' "$full" &&
+    grep -q 'bedrock_stratum_pm_view' "$full"
 }
-check "active Bedrock builds the extended Package Configuration menu" \
-    override_shows_strata_when_active
+check "the scan-driven manager menu carries the stratum operations" \
+    scan_menu_has_merged_operations
 
-# --- per-stratum menu constructs a stratum-scoped command ---------------------
-pm_menu_search_uses_view_with_stratum_command() {
-    # Sequence: tui_menu returns "search" once then "back".  The menu runs its
-    # tui_menu calls inside $(...) command substitution (a subshell), so the
-    # stub must persist its state in a marker file rather than a shell variable.
-    local cnt="$SYSTUI_TMP/pm-menu-calls" cmd_title="" cmd_st="" cmd_body=""
-    : > "$cnt"
-    tui_menu() {
-        if [ -s "$cnt" ]; then
-            echo "back"                       # already seen first call -> back
-        else
-            printf 'x' > "$cnt"; echo "search"
-        fi
-    }
-    tui_input() { printf 'zzz\n'; }
-    # Intercept the viewer helper to capture the stratum-scoped command.
-    bedrock_stratum_pm_view() {
-        cmd_title="$1"; cmd_st="$2"; cmd_body="$3"
-    }
-    # Force a usable package manager present so the menu builds.
-    bedrock_aok_brl() { printf '%s\n' /bedrock/bin/brl; }
-    bedrock_stratum_pm_menu debian >/dev/null 2>&1
+# --- read-only queries are built as in-stratum commands -----------------------
+query_commands() {
+    [ "$(bedrock_stratum_pm_query apt search zzz)" = "apt-cache search -- 'zzz' | head -30" ] &&
+    [ "$(bedrock_stratum_pm_query pacman info firefox)" = "pacman -Si 'firefox' | head -80" ] &&
+    [ "$(bedrock_stratum_pm_query xbps list)" = "xbps-query -l | head -200" ] &&
+    ! bedrock_stratum_pm_query emacs search zzz 2>/dev/null
+}
+check "query helper builds the in-stratum search/info/list command" query_commands
+
+query_view_is_stratum_scoped() {
+    local cmd_title="" cmd_st="" cmd_body=""
+    bedrock_stratum_pm_view() { cmd_title="$1"; cmd_st="$2"; cmd_body="$3"; }
+    bedrock_stratum_pm_view "Search debian [apt]: zzz" debian "$(bedrock_stratum_pm_query apt search zzz)"
     [ "$cmd_st" = debian ] &&
     [ "$cmd_title" = "Search debian [apt]: zzz" ] &&
     printf '%s' "$cmd_body" | grep -q "apt-cache search -- 'zzz'"
 }
-check "stratum search is executed inside the stratum scope" \
-    pm_menu_search_uses_view_with_stratum_command
+check "stratum search views the command inside the stratum scope" \
+    query_view_is_stratum_scoped
 
 # --- shellcheck must stay clean on the module --------------------------------
 shellcheck_clean() {

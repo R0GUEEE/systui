@@ -1138,7 +1138,9 @@ the scan detects (snap, nix, flatpak, pip, pipx, npm, pnpm, yarn, cargo, Go,
 RubyGems, Composer, Homebrew) — have the same **Configuration options (SPACE to select)**
 checklist as the host, rooted at `/bedrock/strata/<stratum>/etc/...` (or the
 stratum's own `flatpak`/`snap`/`nala` through `brl`) instead of the host's
-`/etc`, plus a separate entry for raw file editing.
+`/etc`, plus a separate entry for raw file editing. Each stratum manager's menu
+is the single scan-driven one and also offers install, update, remove, search,
+info, list, autoremove, clean, audit, a stratum shell and a rescan.
 
 Each manager opens its own menu — update, cache, diagnostics, install and the
 like — and its **Configuration options (SPACE to select)** entry opens a

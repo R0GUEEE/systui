@@ -1,30 +1,13 @@
 # shellcheck shell=bash
-# Bedrock stratum-aware package manager utilities for System Configuration.
+# Bedrock stratum package-manager helpers for System Configuration.
 #
-# The standard Package Configuration > Package Managers flow configures the
-# host/universal/language managers.  When Bedrock-AOK is installed, each
-# installed stratum carries its own package manager (apt/apk/pacman/dnf/...).
-# This last layer surfaces those strata as first-class package-manager
-# utilities so they can be driven concurrently with the host PM, all from the
-# same System Configuration > Packages flow.
-#
-# Loaded last (zzzzzzzzzz-...) so it re-wraps the Package Configuration menu
-# without touching the native package integration or the Bedrock sysconfig
-# layers below it.
-
-# Keep the native Package Configuration menu intact and just extend it.
-
-# standalone safety: pull in the alias helper when this feature is sourced
-# without core/common.sh (tests, reduced builds).
-if ! declare -F systui_alias_function >/dev/null 2>&1; then
-    _systui_alias_mod="${SYSTUI_LIBDIR:-$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)}/src/core/alias.sh"
-    # shellcheck disable=SC1090
-    [ -r "$_systui_alias_mod" ] && . "$_systui_alias_mod"
-    unset _systui_alias_mod
-fi
-if declare -F menu_packages >/dev/null 2>&1 && ! declare -F _systui_native_menu_packages >/dev/null 2>&1; then
-    systui_alias_function menu_packages _systui_native_menu_packages
-fi
+# The scan-driven stratum menus live in 091-bedrock-full-strata-integration.sh
+# (bedrock_systui_manager_menu) and 097-runtime-menu-cleanup.sh
+# (bedrock_systui_package_managers_menu). This module is the helper library
+# they use to run a stratum's own package manager through `brl`: command
+# mapping, package-name validation, read-only queries, viewing and editing the
+# stratum's configuration file. It no longer defines a second per-stratum menu
+# or a second Package Configuration front door.
 
 # Which Bedrock executable `brl` is available for stratum execution.
 bedrock_stratum_pm_brl() { bedrock_aok_brl 2>/dev/null || return 1; }
@@ -220,183 +203,46 @@ bedrock_stratum_pm_edit_config() { # <stratum> <pm>
     rm -f "$src"
 }
 
-# Interactive per-stratum package manager utility menu.
-bedrock_stratum_pm_menu() { # <stratum>
-    local st="$1" pm brl
-    brl=$(bedrock_stratum_pm_brl) || return 1
-    pm=$(bedrock_stratum_pm_of "$st")
-    if [ "$pm" = unknown ]; then
-        tui_msg "Stratum $st" "No recognizable package manager detected in stratum $st."
-        return 1
+# In-stratum shell command for a read-only query of a stratum's manager
+# (search, info or list). Prints the command line; returns 1 for an unknown
+# manager or action.
+bedrock_stratum_pm_query() { # <pm> <search|info|list> [term]
+    local pm="$1" act="$2" t="${3:-}" q
+    if declare -F bedrock_sysconfig_sh_quote >/dev/null 2>&1; then
+        q=$(bedrock_sysconfig_sh_quote "$t")
+    else
+        q="'$(printf '%s' "$t" | sed "s/'/'\\''/g")'"
     fi
-    if ! "$brl" strat -r "$st" /bin/sh -lc "command -v $pm" >/dev/null 2>&1; then
-        tui_msg "Stratum $st" "The $pm manager is not currently usable inside stratum $st."
-    fi
-    while true; do
-        local c
-        c=$(tui_menu "Stratum PM: $st [$pm]" \
-            "Package manager utilities for the Bedrock '$st' stratum ($pm):" \
-            update "Update and upgrade all packages" \
-            search "Search for a package" \
-            info "Show package information" \
-            list "List installed packages" \
-            install "Install packages" \
-            remove "Remove packages" \
-            autoremove "Autoremove orphaned packages" \
-            clean "Clean package caches" \
-            audit "Verify package database" \
-            config "Configuration options (SPACE to select)" \
-            edit "Edit stratum package configuration file" \
-            back "Back") || return 0
-        local p t q
-        case "$c" in
-            back|"") return 0 ;;
-            update)
-                run_cmd "Update $st [$pm]" "$brl" strat -r "$st" /bin/sh -lc "$(bedrock_stratum_pm_command "$st" "$pm" update)" || true
-                ;;
-            search)
-                t=$(tui_input "Search in $st" "Term:" "") || continue
-                [ -n "$t" ] || continue
-                q=$(bedrock_sysconfig_sh_quote "$t")
-                case "$pm" in
-                    apt)    bedrock_stratum_pm_view "Search $st [$pm]: $t" "$st" "apt-cache search -- $q | head -30" ;;
-                    apk)    bedrock_stratum_pm_view "Search $st [$pm]: $t" "$st" "apk search -v -- $q | head -30" ;;
-                    pacman) bedrock_stratum_pm_view "Search $st [$pm]: $t" "$st" "pacman -Ss -- $q | head -30" ;;
-                    dnf)    bedrock_stratum_pm_view "Search $st [$pm]: $t" "$st" "dnf -q search $q | head -30" ;;
-                    yum)    bedrock_stratum_pm_view "Search $st [$pm]: $t" "$st" "yum -q search $q | head -30" ;;
-                    zypper) bedrock_stratum_pm_view "Search $st [$pm]: $t" "$st" "zypper --non-interactive --no-refresh search $q | head -30" ;;
-                    xbps)   bedrock_stratum_pm_view "Search $st [$pm]: $t" "$st" "xbps-query -Rs $q | head -30" ;;
-                    emerge) bedrock_stratum_pm_view "Search $st [$pm]: $t" "$st" "emerge --search $q | head -30" ;;
-                    opkg)   bedrock_stratum_pm_view "Search $st [$pm]: $t" "$st" "opkg list | grep -i -- $q | head -30" ;;
-                esac
-                ;;
-            info)
-                p=$(tui_input "Info in $st" "Package:" "") || continue
-                [ -n "$p" ] || continue
-                q=$(bedrock_sysconfig_sh_quote "$p")
-                case "$pm" in
-                    apt)    bedrock_stratum_pm_view "Info $st [$pm]: $p" "$st" "apt-cache show $q | head -80" ;;
-                    apk)    bedrock_stratum_pm_view "Info $st [$pm]: $p" "$st" "apk info -a $q | head -80" ;;
-                    pacman) bedrock_stratum_pm_view "Info $st [$pm]: $p" "$st" "pacman -Si $q | head -80" ;;
-                    dnf)    bedrock_stratum_pm_view "Info $st [$pm]: $p" "$st" "dnf -q info $q | head -80" ;;
-                    yum)    bedrock_stratum_pm_view "Info $st [$pm]: $p" "$st" "yum -q info $q | head -80" ;;
-                    zypper) bedrock_stratum_pm_view "Info $st [$pm]: $p" "$st" "zypper --non-interactive --no-refresh info $q | head -80" ;;
-                    xbps)   bedrock_stratum_pm_view "Info $st [$pm]: $p" "$st" "xbps-query -RS $q | head -80" ;;
-                    emerge) bedrock_stratum_pm_view "Info $st [$pm]: $p" "$st" "emerge --search $q | head -80" ;;
-                    opkg)   bedrock_stratum_pm_view "Info $st [$pm]: $p" "$st" "opkg info $q | head -80" ;;
-                esac
-                ;;
-            list)
-                case "$pm" in
-                    apt)    bedrock_stratum_pm_view "Installed in $st [$pm]" "$st" "dpkg-query -W | head -200" ;;
-                    apk)    bedrock_stratum_pm_view "Installed in $st [$pm]" "$st" "apk info -v | head -200" ;;
-                    pacman) bedrock_stratum_pm_view "Installed in $st [$pm]" "$st" "pacman -Q | head -200" ;;
-                    dnf|yum) bedrock_stratum_pm_view "Installed in $st [$pm]" "$st" "rpm -qa | head -200" ;;
-                    zypper) bedrock_stratum_pm_view "Installed in $st [$pm]" "$st" "rpm -qa | head -200" ;;
-                    xbps)   bedrock_stratum_pm_view "Installed in $st [$pm]" "$st" "xbps-query -l | head -200" ;;
-                    emerge) bedrock_stratum_pm_view "Installed in $st [$pm]" "$st" "qlist -Iv 2>/dev/null | head -200" ;;
-                    opkg)   bedrock_stratum_pm_view "Installed in $st [$pm]" "$st" "opkg list-installed | head -200" ;;
-                esac
-                ;;
-            install)
-                p=$(tui_input "Install into $st" "Package names (space-separated):" "") || continue
-                [ -n "${p//[[:space:]]/}" ] || continue
-                bedrock_stratum_pm_valid_pkgs "$p" || { tui_msg "Invalid package name" "Use letters, numbers, + . _ : @ / and - only."; continue; }
-                tui_yesno "Install into $st" "Install '$p' into the '$st' stratum [${pm}]?" || continue
-                bedrock_stratum_install_packages "$st" "$p" || true
-                ;;
-            remove)
-                p=$(tui_input "Remove from $st" "Package names (space-separated):" "") || continue
-                [ -n "${p//[[:space:]]/}" ] || continue
-                bedrock_stratum_pm_valid_pkgs "$p" || { tui_msg "Invalid package name" "Use letters, numbers, + . _ : @ / and - only."; continue; }
-                tui_yesno "Remove from $st" "Remove '$p' from the '$st' stratum [${pm}]?" || continue
-                run_cmd "Remove from $st [$pm]: $p" "$brl" strat -r "$st" /bin/sh -lc "$(bedrock_stratum_pm_command "$st" "$pm" remove "$p")" || true
-                ;;
-            autoremove)
-                local acmd
-                acmd=$(bedrock_stratum_pm_command "$st" "$pm" autoremove) || { tui_msg "N/A" "No autoremove defined for $pm in $st."; continue; }
-                tui_yesno "Autoremove in $st" "Remove orphaned/unneeded packages from the '$st' stratum [${pm}]?" || continue
-                run_cmd "Autoremove in $st [$pm]" "$brl" strat -r "$st" /bin/sh -lc "$acmd" || true
-                ;;
-            clean)
-                run_cmd "Clean caches in $st [$pm]" "$brl" strat -r "$st" /bin/sh -lc "$(bedrock_stratum_pm_command "$st" "$pm" clean)" || true
-                ;;
-            audit)
-                bedrock_stratum_pm_view "Audit $st [$pm]" "$st" "$(bedrock_stratum_pm_command "$st" "$pm" audit)" || true
-                ;;
-            config)
-                # Same native-manager checklist as the host, rooted at the
-                # stratum's configuration files.
-                if declare -F pm_stratum_advanced_menu >/dev/null 2>&1; then
-                    pm_stratum_advanced_menu "$st" "$pm" || true
-                else
-                    tui_msg "Stratum configuration" "The configuration checklists are unavailable."
-                fi
-                ;;
-            edit)
-                bedrock_stratum_pm_edit_config "$st" "$pm" || true
-                ;;
-        esac
-    done
-}
-
-# Bedrock strata section: pick one installed stratum and open its package
-# manager utility menu.
-bedrock_stratum_pm_menu_section() {
-    local st opts=()
-    if ! bedrock_sysconfig_active 2>/dev/null; then
-        tui_msg "Bedrock not active" "No installed Bedrock strata were found."
-        return 0
-    fi
-    while IFS= read -r st; do
-        [ -n "$st" ] || continue
-        opts+=("$st" "Stratum $st ($(bedrock_stratum_pm_of "$st"))" off)
-    done <<< "$(bedrock_stratum_pm_strata)"
-    if [ ${#opts[@]} -eq 0 ]; then
-        tui_msg "Bedrock strata" "No Bedrock strata are currently installed."
-        return 0
-    fi
-    local picked
-    picked=$(tui_radio "Bedrock strata package managers" \
-        "Choose a stratum to operate its package manager (SPACE selects):" \
-        "${opts[@]}") || return 0
-    [ -n "$picked" ] || return 0
-    bedrock_stratum_pm_menu "$picked"
-}
-
-# Extend the Package Configuration menu with a "strata" section when Bedrock is
-# present, so each installed stratum's package manager is manageable from here.
-menu_packages() {
-    local st pm active
-    active=$(bedrock_sysconfig_active 2>/dev/null && echo 1 || echo 0)
-    if [ "$active" = 0 ]; then
-        _systui_native_menu_packages
-        return
-    fi
-    local -a tags=(
-        packages "Install, remove, search and update packages"
-        catalogue "Browse the application catalogue"
-        repos "Repositories and keys"
-        managers "Package managers (native, Flatpak, Snap, language)"
-        strata "Bedrock strata package manager utilities"
-        advanced "Advanced package management"
-        back "Back"
-    )
-    while true; do
-        local c
-        c=$(tui_menu_no_tags "Package Configuration [${PM:-unknown}]" \
-            "Select a section (Bedrock strata add their own package managers):" \
-            "${tags[@]}") || return 0
-        case "$c" in
-            packages) menu_package_operations || true ;;
-            catalogue) pkg_catalogue || true ;;
-            repos) menu_repos || true ;;
-            managers) menu_package_managers || true ;;
-            strata) bedrock_stratum_pm_menu_section || true ;;
-            advanced) menu_pkg_advanced || true ;;
-            back|"") return 0 ;;
-        esac
-    done
+    case "$pm:$act" in
+        apt:search)    printf 'apt-cache search -- %s | head -30\n' "$q" ;;
+        apt:info)      printf 'apt-cache show %s | head -80\n' "$q" ;;
+        apt:list)      printf 'dpkg-query -W | head -200\n' ;;
+        apk:search)    printf 'apk search -v -- %s | head -30\n' "$q" ;;
+        apk:info)      printf 'apk info -a %s | head -80\n' "$q" ;;
+        apk:list)      printf 'apk info -v | head -200\n' ;;
+        pacman:search) printf 'pacman -Ss -- %s | head -30\n' "$q" ;;
+        pacman:info)   printf 'pacman -Si %s | head -80\n' "$q" ;;
+        pacman:list)   printf 'pacman -Q | head -200\n' ;;
+        dnf:search)    printf 'dnf -q search %s | head -30\n' "$q" ;;
+        dnf:info)      printf 'dnf -q info %s | head -80\n' "$q" ;;
+        dnf:list)      printf 'rpm -qa | head -200\n' ;;
+        yum:search)    printf 'yum -q search %s | head -30\n' "$q" ;;
+        yum:info)      printf 'yum -q info %s | head -80\n' "$q" ;;
+        yum:list)      printf 'rpm -qa | head -200\n' ;;
+        zypper:search) printf 'zypper --non-interactive --no-refresh search %s | head -30\n' "$q" ;;
+        zypper:info)   printf 'zypper --non-interactive --no-refresh info %s | head -80\n' "$q" ;;
+        zypper:list)   printf 'rpm -qa | head -200\n' ;;
+        xbps:search)   printf 'xbps-query -Rs %s | head -30\n' "$q" ;;
+        xbps:info)     printf 'xbps-query -RS %s | head -80\n' "$q" ;;
+        xbps:list)     printf 'xbps-query -l | head -200\n' ;;
+        emerge:search) printf 'emerge --search %s | head -30\n' "$q" ;;
+        emerge:info)   printf 'emerge --search %s | head -80\n' "$q" ;;
+        emerge:list)   printf 'qlist -Iv 2>/dev/null | head -200\n' ;;
+        opkg:search)   printf 'opkg list | grep -i -- %s | head -30\n' "$q" ;;
+        opkg:info)     printf 'opkg info %s | head -80\n' "$q" ;;
+        opkg:list)     printf 'opkg list-installed | head -200\n' ;;
+        *) return 1 ;;
+    esac
 }
 
 return 0 2>/dev/null || true

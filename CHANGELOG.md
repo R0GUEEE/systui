@@ -5,6 +5,30 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.10.0 — 2026-12-20
+
+### One Bedrock stratum menu
+
+- **The two per-stratum Bedrock menus are now one.** `016-bedrock-strata-pm-menu.sh`
+  defined its own per-stratum menu (`bedrock_stratum_pm_menu`), its own stratum
+  picker and its own Package Configuration front door (`menu_packages`, which
+  the later menu layers overrode, so it was unreachable). That menu, the
+  picker and the front-door override are gone; 016 is now the helper library
+  only (in-stratum command mapping, package-name validation, install helper,
+  view/edit and the query helper below).
+- **The scan-driven stratum manager menu** (`bedrock_systui_manager_menu` in
+  `091-bedrock-full-strata-integration.sh`, reached from Package Managers →
+  Bedrock strata package managers) now carries the operations the old menu
+  had: update, remove, search, info, list, autoremove, clean and audit, beside
+  the configuration checklist, install, raw file editor, stratum shell and
+  rescan.
+- New `bedrock_stratum_pm_query <pm> <search|info|list> [term]` builds the
+  in-stratum query command (apt, apk, pacman, dnf, yum, zypper, xbps, emerge,
+  opkg) with the term quoted for the stratum shell.
+- Tests: `tests/test-bedrock-strata-pm-menu.sh` checks that 016 defines no
+  second menu, that the scan-driven menu carries the merged operations and
+  that the query helper builds the in-stratum command.
+
 ## 1.9.0 — 2026-12-19
 
 ### Bedrock strata: Homebrew, pipx and Go

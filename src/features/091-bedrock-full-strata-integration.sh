@@ -163,12 +163,25 @@ bedrock_systui_edit_config() { # <stratum> <manager> <config-path>
     if declare -F safe_edit >/dev/null 2>&1; then safe_edit "$file"; else "${EDITOR:-vi}" "$file"; fi
 }
 
+# The one per-stratum package-manager menu. It is driven by the capability scan
+# (stratum, manager, class, config path) and covers the configuration checklist,
+# install, update, remove, search, info, list, autoremove, clean, audit, the raw
+# config file, a stratum shell and a rescans. The in-stratum commands come from
+# 016-bedrock-strata-pm-menu.sh (bedrock_stratum_pm_command / _query / _view).
 bedrock_systui_manager_menu() { # <stratum> <manager> <class> <config>
-    local st="$1" pm="$2" class="$3" cfg="$4" c pkgs cmd out
+    local st="$1" pm="$2" class="$3" cfg="$4" c pkgs cmd out t
     while true; do
         c=$(tui_menu "Bedrock: $st [$pm]" "Detected in stratum '$st' ($class manager)." \
             config "Configuration options (SPACE to select)" \
             install "Install package(s) with $pm" \
+            update "Update and upgrade packages in $st" \
+            remove "Remove package(s) from $st" \
+            search "Search for a package" \
+            info "Show package information" \
+            list "List installed packages" \
+            autoremove "Remove orphaned packages" \
+            clean "Clean package caches" \
+            audit "Verify package database" \
             file "View/edit $pm configuration file" \
             shell "Open shell in $st" \
             refresh "Rescan all Bedrock strata" \
@@ -188,6 +201,50 @@ bedrock_systui_manager_menu() { # <stratum> <manager> <class> <config>
                 bedrock_systui_valid_packages "$pkgs" || { tui_msg "Invalid packages" "Use package-name tokens only."; continue; }
                 cmd=$(bedrock_systui_install_command "$pm" "$pkgs") || { tui_msg "Unsupported" "No install mapping for $pm."; continue; }
                 run_cmd "Install in Bedrock stratum $st via $pm" bedrock_systui_exec "$st" "$cmd" || true
+                ;;
+            update)
+                cmd=$(bedrock_stratum_pm_command "$st" "$pm" update 2>/dev/null || true)
+                if [ -n "$cmd" ]; then run_cmd "Update $st [$pm]" bedrock_systui_exec "$st" "$cmd" || true
+                else tui_msg "Unavailable" "No update command is defined for $pm in $st."; fi
+                ;;
+            remove)
+                pkgs=$(tui_input "Remove from $st" "Package names (space-separated):" "") || continue
+                [ -n "${pkgs//[[:space:]]/}" ] || continue
+                if ! bedrock_stratum_pm_valid_pkgs "$pkgs"; then tui_msg "Invalid packages" "Use package-name tokens only."; continue; fi
+                cmd=$(bedrock_stratum_pm_command "$st" "$pm" remove "$pkgs" 2>/dev/null || true)
+                if [ -z "$cmd" ]; then tui_msg "Unavailable" "No remove command is defined for $pm in $st."; continue; fi
+                tui_yesno "Remove from $st" "Remove '$pkgs' from the '$st' stratum [$pm]?" || continue
+                run_cmd "Remove from $st [$pm]: $pkgs" bedrock_systui_exec "$st" "$cmd" || true
+                ;;
+            search)
+                t=$(tui_input "Search in $st" "Term:" "") || continue
+                [ -n "$t" ] || continue
+                cmd=$(bedrock_stratum_pm_query "$pm" search "$t" 2>/dev/null || true)
+                if [ -n "$cmd" ]; then bedrock_stratum_pm_view "Search $st [$pm]: $t" "$st" "$cmd" || true; fi
+                ;;
+            info)
+                t=$(tui_input "Info in $st" "Package:" "") || continue
+                [ -n "$t" ] || continue
+                cmd=$(bedrock_stratum_pm_query "$pm" info "$t" 2>/dev/null || true)
+                if [ -n "$cmd" ]; then bedrock_stratum_pm_view "Info $st [$pm]: $t" "$st" "$cmd" || true; fi
+                ;;
+            list)
+                cmd=$(bedrock_stratum_pm_query "$pm" list 2>/dev/null || true)
+                if [ -n "$cmd" ]; then bedrock_stratum_pm_view "Installed in $st [$pm]" "$st" "$cmd" || true; fi
+                ;;
+            autoremove)
+                cmd=$(bedrock_stratum_pm_command "$st" "$pm" autoremove 2>/dev/null || true)
+                if [ -z "$cmd" ]; then tui_msg "Unavailable" "No autoremove command is defined for $pm in $st."; continue; fi
+                tui_yesno "Autoremove in $st" "Remove orphaned packages from the '$st' stratum [$pm]?" || continue
+                run_cmd "Autoremove in $st [$pm]" bedrock_systui_exec "$st" "$cmd" || true
+                ;;
+            clean)
+                cmd=$(bedrock_stratum_pm_command "$st" "$pm" clean 2>/dev/null || true)
+                if [ -n "$cmd" ]; then run_cmd "Clean caches in $st [$pm]" bedrock_systui_exec "$st" "$cmd" || true; fi
+                ;;
+            audit)
+                cmd=$(bedrock_stratum_pm_command "$st" "$pm" audit 2>/dev/null || true)
+                if [ -n "$cmd" ]; then bedrock_stratum_pm_view "Audit $st [$pm]" "$st" "$cmd" || true; fi
                 ;;
             file)
                 if [ -n "$cfg" ] && [ -r "$(bedrock_systui_stratum_root "$st")$cfg" ]; then

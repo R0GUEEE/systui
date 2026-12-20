@@ -59,8 +59,8 @@ check "the Bedrock manager menu offers the checklist and the raw file" bash -c '
     grep -Fq "config \"Configuration options (SPACE to select)\"" "$1" &&
     grep -Fq "file \"View/edit \$pm configuration file\"" "$1" &&
     grep -Fq "pm_stratum_advanced_menu \"\$st\" \"\$pm\"" "$1"' _ "$FULL"
-check "the stratum utility menu offers the checklist too" bash -c '
-    grep -Fq "pm_stratum_advanced_menu \"\$st\" \"\$pm\"" "$1"' _ "$STRATA"
+check "016 no longer defines a second per-stratum menu" bash -c '
+    ! grep -q "^bedrock_stratum_pm_menu()" "$1" && ! grep -q "^menu_packages()" "$1"' _ "$STRATA"
 check "stratum runner refuses unknown strata without touching /bedrock" bash -c '
     out=$(bash -c ". \"$1/src/core/config.sh\" >/dev/null 2>&1; . \"$1/src/core/tui-widgets.sh\" >/dev/null 2>&1; . \"$1/src/core/common.sh\" >/dev/null 2>&1; . \"$1/src/features/006-sysconfig.sh\"; tui_msg(){ printf \"msg:%s\\n\" \"\$2\"; }; tui_text(){ :; }; pm_stratum_advanced_menu no-such-stratum apt" 2>&1)
     case "$out" in *"No Bedrock stratum directory"*) exit 0 ;; *) echo "$out" >&2; exit 1 ;; esac' _ "$ROOT"
