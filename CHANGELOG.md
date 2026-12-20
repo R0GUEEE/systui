@@ -5,6 +5,36 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.16.0 — 2026-12-20
+
+### Editors menu fixes
+
+- **`menu_micro_plugins` accepts only real users again.** It tested
+  `user_home "$u" >/dev/null || …`, but `user_home` is `getent passwd | cut`
+  whose status is `cut`'s (0) even for an unknown user, so the error never
+  fired. It now captures the home directory and rejects an empty result, like
+  `menu_vim_plugins`.
+- **`vimcfg` keeps the rest of the file.** It rewrote `/etc/vim/vimrc.local`
+  (or `/etc/vimrc.local`) wholesale; it now updates a marked block only. The
+  block markers use vim's comment character (`"` – a leading `#` is an Ex
+  command in vim, not a comment). `write_marked_block` takes an optional
+  comment prefix for that, and drops a legacy `#`-marked block of the same
+  name. `menu_vim_plugins` now writes `~/.vimrc` blocks with quote markers too
+  (the old `# >>> systui vim plugins >>>` line made vim print E488).
+  A `vimrc.local` written by an older release (whole file, known header) is
+  reset before the new block is written. The path is overridable with
+  `SYSTUI_VIMRC_LOCAL` for tests.
+- **`microcfg` merges `settings.json`.** Only `tabsize`, `tabstospaces` and
+  `autoindent` are set now; every other key (colorscheme, truecolor, …) is kept
+  by `micro_settings_write`. A non-flat file is backed up to
+  `.systui.bak` before replacement, and the tab size input must be numeric.
+- **Edit config paths that tests can redirect**: `/etc/nanorc` honours
+  `SYSTUI_NANORC`.
+- **Helix is offered everywhere the editor lists are**: the Editors install
+  checklist, the default-editor radio and the package catalogue's Editors
+  checklist (which also defaults every entry to off like the Editors menu).
+- Tests: new `tests/test-editors-menu.sh` (14 checks).
+
 ## 1.15.1 — 2026-12-20
 
 ### Shadowed shell copies removed from 006

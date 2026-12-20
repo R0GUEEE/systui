@@ -2948,7 +2948,7 @@ pkg_catalogue_cli() {
         local cat
         systui_refresh_cmd_status curl wget git tmux rsync unzip zip tree file less man openssl gpg \
             gcc make cmake pkg-config gdb python3 pip3 node htop iotop ncdu lsof strace iostat fastfetch \
-            ip ifconfig nmap tcpdump mtr dig nc ethtool sshd nano vim nvim micro emacs fzf rg fd jq zsh fish
+            ip ifconfig nmap tcpdump mtr dig nc ethtool sshd nano vim nvim micro emacs helix fzf rg fd jq zsh fish
         cat=$(tui_radio "Package Catalogue" "Category (SPACE to select, ENTER to confirm):" \
             core    "Core utilities (curl, git, tmux, rsync...)" on \
             dev     "Development (compilers, python, node...)" off \
@@ -3005,11 +3005,12 @@ pkg_catalogue_cli() {
                 ethtool "NIC settings ${SYSTUI_CMD_STATUS[ethtool]}" off \
                 openssh-server "OpenSSH server ${SYSTUI_CMD_STATUS[sshd]}" off) ;;
             editors) sel=$(tui_check "Editors" "SPACE toggles, ENTER installs:" \
-                nano "Nano ${SYSTUI_CMD_STATUS[nano]}" on \
+                nano "Nano ${SYSTUI_CMD_STATUS[nano]}" off \
                 vim "Vim ${SYSTUI_CMD_STATUS[vim]}" off \
                 neovim "Neovim ${SYSTUI_CMD_STATUS[nvim]}" off \
                 micro "Micro ${SYSTUI_CMD_STATUS[micro]}" off \
-                emacs "Emacs ${SYSTUI_CMD_STATUS[emacs]}" off) ;;
+                emacs "Emacs ${SYSTUI_CMD_STATUS[emacs]}" off \
+                helix "Helix ${SYSTUI_CMD_STATUS[helix]}" off) ;;
             shellx) sel=$(tui_check "Shell extras" "SPACE toggles, ENTER installs:" \
                 bash-completion "Bash completion" on \
                 fzf "Fuzzy finder ${SYSTUI_CMD_STATUS[fzf]}" off \
@@ -6420,16 +6421,22 @@ catppuccin/tmux|Catppuccin status-bar theme
 dracula/tmux|Dracula theme with widgets"
 
 # Generic helper: manage a marked block of lines in a user rc file.
-# write_marked_block <file> <marker-name> <<< "lines"
+# write_marked_block <file> <marker-name> [comment-prefix] <<< "lines"
+# The comment prefix defaults to "#"; vim script comments start with a double
+# quote (a leading # is an Ex command there).
 write_marked_block() {
-    local rc="$1" mark="$2" content
+    local rc="$1" mark="$2" pfx="${3:-#}" content
     content=$(cat)
     touch "$rc"
-    sed -i "/^# >>> systui $mark >>>/,/^# <<< systui $mark <<</d" "$rc"
+    sed -i "/^${pfx} >>> systui $mark >>>/,/^${pfx} <<< systui $mark <<</d" "$rc"
+    if [ "$pfx" != '#' ]; then
+        # Drop the legacy hash-marked block written by earlier releases.
+        sed -i "/^# >>> systui $mark >>>/,/^# <<< systui $mark <<</d" "$rc"
+    fi
     {
-        echo "# >>> systui $mark >>>"
+        printf '%s >>> systui %s >>>\n' "$pfx" "$mark"
         printf '%s\n' "$content"
-        echo "# <<< systui $mark <<<"
+        printf '%s <<< systui %s <<<\n' "$pfx" "$mark"
     } >> "$rc"
 }
 
@@ -7496,7 +7503,7 @@ menu_vim_plugins() {
                     case " $sel " in *" morhetz/gruvbox "*)
                         echo "silent! colorscheme gruvbox" ;;
                     esac
-                } | write_marked_block "$rc" "vim plugins"
+                } | write_marked_block "$rc" "vim plugins" '"'
                 chown "$u" "$rc" 2>/dev/null
                 tui_yesno "Install now?" "Plugin block written.\nRun :PlugInstall headlessly to download them now?" \
                     && run_cmd "vim :PlugInstall" su - "$u" -c \
@@ -7505,7 +7512,7 @@ menu_vim_plugins() {
                 run_cmd "vim :PlugInstall" su - "$u" -c \
                     "vim -es -u ~/.vimrc -i NONE -c 'PlugInstall --sync' -c 'qa' </dev/null || true" ;;
             current)
-                sed -n '/^# >>> systui vim plugins >>>/,/^# <<< systui vim plugins <<</p' "$rc" 2>/dev/null > ${SYSTUI_TMP}/ed
+                sed -n '/^" >>> systui vim plugins >>>/,/^" <<< systui vim plugins <<</p' "$rc" 2>/dev/null > ${SYSTUI_TMP}/ed
                 [ -s ${SYSTUI_TMP}/ed ] || echo "(no systui plugin block yet)" > ${SYSTUI_TMP}/ed
                 tui_text ".vimrc plugin block — $u" ${SYSTUI_TMP}/ed ;;
             back) return 0 ;;
@@ -7516,8 +7523,10 @@ menu_vim_plugins() {
 # ---- micro plugin management -------------------------------------------------
 menu_micro_plugins() {
     command -v micro >/dev/null || { tui_msg "Missing" "micro is not installed (Editors -> Install)."; return; }
-    local u; u=$(tui_input "User" "Manage micro plugins for which user?" "${SUDO_USER:-root}") || return 0
-    user_home "$u" >/dev/null || { tui_msg "Error" "User $u not found."; return; }
+    local u home_dir
+    u=$(tui_input "User" "Manage micro plugins for which user?" "${SUDO_USER:-root}") || return 0
+    home_dir=$(user_home "$u")
+    [ -z "$home_dir" ] && { tui_msg "Error" "User $u not found."; return; }
     local sel
     sel=$(tui_check "micro plugins — $u" \
         "SPACE toggles, ENTER installs via micro's own plugin manager:" \
@@ -7531,6 +7540,55 @@ menu_micro_plugins() {
     sel=${sel//\"/}
     [ -z "${sel// }" ] && return
     run_cmd "micro plugin install $sel" su - "$u" -c "micro -plugin install $sel"
+}
+
+# micro settings.json is JSON5 and usually a flat object. Update the three
+# settings systui owns and keep everything else the user has set (colorscheme,
+# keybindings, ...). A file that is not a flat object is backed up and replaced.
+micro_settings_write() { # <file> <tabsize>
+    local f="$1" ts="$2" tmp
+    mkdir -p "$(dirname "$f")"
+    tmp="${SYSTUI_TMP:-${TMPDIR:-/tmp}}/micro-settings.$$"
+    if [ -s "$f" ]; then
+        if awk -v ts="$ts" '
+            BEGIN { ok = 1; n = 0 }
+            {
+                line = $0
+                sub(/^[ \t]+/, "", line); sub(/[ \t]+$/, "", line)
+                if (line == "" || line == "{" || line == "}") next
+                sub(/,$/, "", line)
+                if (line !~ /^"[^"]+"[ \t]*:[ \t]*(true|false|-?[0-9]+(\.[0-9]+)?|"[^"]*")$/) { ok = 0; exit }
+                k = line; sub(/[ \t]*:.*/, "", k)
+                v = line; sub(/^"[^"]+"[ \t]*:[ \t]*/, "", v)
+                keys[++n] = k; vals[k] = v
+            }
+            END {
+                if (!ok) exit 3
+                printf "{\n"
+                printf "    \"tabsize\": %s,\n", ts
+                printf "    \"tabstospaces\": true,\n"
+                printf "    \"autoindent\": true"
+                for (i = 1; i <= n; i++) {
+                    k = keys[i]
+                    if (k == "\"tabsize\"" || k == "\"tabstospaces\"" || k == "\"autoindent\"") continue
+                    printf ",\n    %s: %s", k, vals[k]
+                }
+                printf "\n}\n"
+            }' "$f" > "$tmp" 2>/dev/null && [ -s "$tmp" ]; then
+            mv "$tmp" "$f"
+            return 0
+        fi
+        rm -f "$tmp"
+        cp -p "$f" "$f.systui.bak" 2>/dev/null || true
+    fi
+    cat > "$f" <<EOF
+{
+    "tabsize": $ts,
+    "tabstospaces": true,
+    "autoindent": true,
+    "colorscheme": "default"
+}
+EOF
 }
 
 # ---- oh-my-bash management --------------------------------------------------
@@ -8912,7 +8970,7 @@ menu_shells() {
 menu_editors() {
     while true; do
         local c
-        systui_refresh_cmd_status nano vim nvim micro emacs
+        systui_refresh_cmd_status nano vim nvim micro emacs helix
         c=$(tui_menu "Editors" "Text editors:" \
             install "Install editors (nano, vim, neovim...)" \
             nanocfg "Configure nano (line numbers, indent, tabs)" \
@@ -8931,7 +8989,8 @@ menu_editors() {
                     vim "Vim ${SYSTUI_CMD_STATUS[vim]}" off \
                     neovim "Neovim ${SYSTUI_CMD_STATUS[nvim]}" off \
                     micro "Micro ${SYSTUI_CMD_STATUS[micro]}" off \
-                    emacs "Emacs ${SYSTUI_CMD_STATUS[emacs]}" off) || continue
+                    emacs "Emacs ${SYSTUI_CMD_STATUS[emacs]}" off \
+                    helix "Helix ${SYSTUI_CMD_STATUS[helix]}" off) || continue
                 s=${s//\"/}
                 [ -z "${s// }" ] && continue
                 # Dispatch to dedicated install menus for neovim and micro
@@ -8944,10 +9003,11 @@ menu_editors() {
                     if [ -n "${mapped// }" ]; then local -a _pkgs=(); parse_package_input "$mapped" _pkgs && pm_install "${_pkgs[@]}"; fi
                 fi ;;
             nanocfg)
-                touch /etc/nanorc
+                local nf="${SYSTUI_NANORC:-/etc/nanorc}"
+                touch "$nf"
                 local opts
-                nst() { grep -q "^set $1" /etc/nanorc && echo on || echo off; }
-                opts=$(tui_check "nano config (/etc/nanorc)" \
+                nst() { grep -q "^set $1" "$nf" && echo on || echo off; }
+                opts=$(tui_check "nano config ($nf)" \
                     "Current settings pre-checked. SPACE toggles, ENTER applies\n(unchecking REMOVES the setting):" \
                     linenumbers "Show line numbers" "$(nst linenumbers)" \
                     autoindent  "Auto-indent" "$(nst autoindent)" \
@@ -8960,22 +9020,25 @@ menu_editors() {
                 for o in linenumbers autoindent tabstospaces softwrap mouse smarthome; do
                     case "$opts" in
                         *" $o "*)
-                            grep -q "^set $o" /etc/nanorc || echo "set $o" >> /etc/nanorc
-                            [ "$o" = tabstospaces ] && { grep -q '^set tabsize' /etc/nanorc || echo "set tabsize 4" >> /etc/nanorc; } ;;
+                            grep -q "^set $o" "$nf" || echo "set $o" >> "$nf"
+                            [ "$o" = tabstospaces ] && { grep -q '^set tabsize' "$nf" || echo "set tabsize 4" >> "$nf"; } ;;
                         *)
-                            sed -i "/^set $o$/d" /etc/nanorc
-                            [ "$o" = tabstospaces ] && sed -i '/^set tabsize/d' /etc/nanorc ;;
+                            sed -i "/^set $o$/d" "$nf"
+                            [ "$o" = tabstospaces ] && sed -i '/^set tabsize/d' "$nf" ;;
                     esac
                 done
-                tui_msg "Done" "/etc/nanorc now matches your selection." ;;
+                tui_msg "Done" "$nf now matches your selection." ;;
             vimcfg)
-                local vf="/etc/vim/vimrc.local"
-                [ -d /etc/vim ] || vf="/etc/vimrc.local"
+                local vf="${SYSTUI_VIMRC_LOCAL:-}"
+                if [ -z "$vf" ]; then
+                    vf="/etc/vim/vimrc.local"
+                    [ -d /etc/vim ] || vf="/etc/vimrc.local"
+                fi
                 touch "$vf"
                 local vsel
                 vst() { grep -q "$1" "$vf" && echo on || echo off; }
                 vsel=$(tui_check "vim config ($vf)" \
-                    "Current settings pre-checked. SPACE toggles, ENTER rewrites the file:" \
+                    "Current settings pre-checked. SPACE toggles, ENTER updates the\nsystui-managed block (the rest of the file is kept):" \
                     syntax  "Syntax highlighting" "$(vst '^syntax on')" \
                     number  "Line numbers" "$(vst '^set number')" \
                     indent  "Auto-indent" "$(vst '^set autoindent')" \
@@ -8983,16 +9046,20 @@ menu_editors() {
                     search  "Highlight + incremental search" "$(vst hlsearch)" \
                     nomouse "Disable mouse capture" "$(vst '^set mouse=$')") || continue
                 vsel=" ${vsel//\"/} "
+                # Files written by older releases were generated whole with this
+                # header; they are entirely ours, so start them clean.
+                if [ "$(head -n1 "$vf" 2>/dev/null)" = '" systui vim defaults (managed — re-run the menu to change)' ]; then
+                    : > "$vf"
+                fi
                 {
-                    echo '" systui vim defaults (managed — re-run the menu to change)'
                     case "$vsel" in *" syntax "*)  echo "syntax on" ;; esac
                     case "$vsel" in *" number "*)  echo "set number" ;; esac
                     case "$vsel" in *" indent "*)  echo "set autoindent" ;; esac
                     case "$vsel" in *" tabs4 "*)   echo "set tabstop=4 shiftwidth=4 expandtab" ;; esac
                     case "$vsel" in *" search "*)  echo "set hlsearch incsearch" ;; esac
                     case "$vsel" in *" nomouse "*) echo "set mouse=" ;; esac
-                } > "$vf"
-                tui_msg "Done" "$vf rewritten to match your selection.\n(Debian sources vimrc.local automatically; elsewhere add\n'source $vf' to the system vimrc.)" ;;
+                } | write_marked_block "$vf" "vim defaults" '"'
+                tui_msg "Done" "$vf updated to match your selection (systui-managed block).\n(Debian sources vimrc.local automatically; elsewhere add\n'source $vf' to the system vimrc.)" ;;
             nvimcfg)
                 local u home_dir
                 u=$(tui_input "User" "Configure neovim for which user?" "${SUDO_USER:-root}") || continue
@@ -9025,17 +9092,10 @@ EOF
                 local cur_ts
                 cur_ts=$(grep -o '"tabsize": *[0-9]*' "$home_dir/.config/micro/settings.json" 2>/dev/null | grep -o '[0-9]*')
                 ts=$(tui_input "micro" "Tab size (current: ${cur_ts:-unset}):" "${cur_ts:-4}") || continue
-                mkdir -p "$home_dir/.config/micro"
-                cat > "$home_dir/.config/micro/settings.json" <<EOF
-{
-    "tabsize": $ts,
-    "tabstospaces": true,
-    "autoindent": true,
-    "colorscheme": "default"
-}
-EOF
+                case "$ts" in ''|*[!0-9]*) tui_msg "Invalid" "Tab size must be a number."; continue ;; esac
+                micro_settings_write "$home_dir/.config/micro/settings.json" "$ts"
                 chown -R "$u" "$home_dir/.config/micro"
-                tui_msg "Done" "micro settings written for $u." ;;
+                tui_msg "Done" "micro settings updated for $u (other settings kept)." ;;
             default)
                 local e cur_ed
                 cur_ed=$(grep -m1 '^EDITOR=' /etc/profile.d/editor.sh 2>/dev/null | cut -d= -f2)
@@ -9046,7 +9106,8 @@ EOF
                     vim "vim ${SYSTUI_CMD_STATUS[vim]}" "$(est vim)" \
                     nvim "neovim ${SYSTUI_CMD_STATUS[nvim]}" "$(est nvim)" \
                     micro "micro ${SYSTUI_CMD_STATUS[micro]}" "$(est micro)" \
-                    emacs "emacs ${SYSTUI_CMD_STATUS[emacs]}" "$(est emacs)") || continue
+                    emacs "emacs ${SYSTUI_CMD_STATUS[emacs]}" "$(est emacs)" \
+                    helix "helix ${SYSTUI_CMD_STATUS[helix]}" "$(est helix)") || continue
                 [ -z "$e" ] && continue
                 printf 'EDITOR=%s\nVISUAL=%s\nexport EDITOR VISUAL\n' "$e" "$e" > /etc/profile.d/editor.sh
                 command -v update-alternatives >/dev/null && \
