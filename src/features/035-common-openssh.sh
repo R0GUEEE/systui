@@ -141,38 +141,4 @@ sysconfig_openssh_quick_setup() {
     return 1
 }
 
-menu_sysconfig_common() {
-    while true; do
-        local c
-        c=$(tui_menu_no_tags "Common tasks" \
-            "Frequently used settings, without walking the section menus:" \
-            install   "Install or remove packages" \
-            update    "Update and upgrade all packages" \
-            hostname  "Set the system hostname ($(hostname))" \
-            timezone  "Set the timezone ($(cat /etc/timezone 2>/dev/null || readlink /etc/localtime 2>/dev/null | sed 's|.*/zoneinfo/||' || echo unknown))" \
-            user      "Add a user account" \
-            shell     "Set the default login shell" \
-            editor    "Install and configure editors" \
-            sshsetup  "Install, configure, start and enable OpenSSH server" \
-            ssh       "Configure the SSH server" \
-            service   "Start, stop or enable a service" \
-            scan      "Run a full system scan" \
-            back      "Back") || return 0
-        case "$c" in
-            install)  menu_package_operations ;;
-            update)   pm_update || tui_msg "Not supported" "No update command is defined for $PM." ;;
-            hostname) sysconfig_set_hostname ;;
-            timezone) sysconfig_set_timezone ;;
-            user)     menu_users ;;
-            shell)    menu_set_default_shell ;;
-            editor)   menu_editors ;;
-            sshsetup) sysconfig_openssh_quick_setup || true ;;
-            ssh)      menu_ssh_server ;;
-            service)  menu_services ;;
-            scan)     menu_scan_system ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
-
-export -f sysconfig_openssh_quick_setup menu_sysconfig_common
+export -f sysconfig_openssh_quick_setup

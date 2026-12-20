@@ -139,27 +139,6 @@ sysconfig_service_list_for() {
 }
 
 # Override Services front door to expose BusyBox explicitly.
-menu_services() {
-    local c current label
-    while true; do
-        sysconfig_refresh_init_state
-        current=${SYSTUI_INIT_PROVIDER:-${INIT:-unknown}}
-        c=$(tui_menu "Services  [current: $current]" "Manage the active init or any installed alternate init/service implementation:" \
-            current "Manage current provider ($current)" \
-            systemd "systemd services / units" openrc "OpenRC services" runit "runit services" \
-            sysvinit "SysVinit services" busybox "BusyBox init / inittab services" \
-            initmgr "Init Manager / switch provider" advanced "Advanced service settings" back "Back") || return 0
-        case "$c" in
-            current) case "$current" in systemd|openrc|runit|sysvinit|busybox) menu_services_provider "$current" ;; *) tui_msg "Services" "No supported active provider detected." ;; esac ;;
-            systemd|openrc|runit|sysvinit|busybox)
-                if sysconfig_init_provider_available "$c"; then menu_services_provider "$c"; else label="$c"; tui_msg "Services — $label" "$label is not currently installed/detected."; fi ;;
-            initmgr) menu_init_manager ;;
-            advanced) sysconfig_call_menu menu_svc_advanced "Advanced services" ;;
-            back|'') return 0 ;;
-        esac
-    done
-}
-
 # Rootfs support: recognize and wire the BusyBox init applet.
 if declare -F systui_rootfs_init_detect >/dev/null 2>&1 && ! declare -F _systui_rootfs_init_detect_before_busybox >/dev/null 2>&1; then
     _systui_saved_fn=$(declare -f systui_rootfs_init_detect)

@@ -145,55 +145,6 @@ sysconfig_service_output() {
     esac
 }
 
-menu_services() {
-    while true; do
-        local c s a
-        c=$(tui_menu "Services  [init: ${INIT:-unknown}]" "Service management:" \
-            list "List services" failed "Show failed services" enable "Enable service" disable "Disable service" \
-            start "Start service" stop "Stop service" restart "Restart service" status "Show status" logs "Show logs" unit "View unit/init file" \
-            mask "Mask/unmask service (systemd)" analyze "Boot analysis" initswap "Switch init system" advanced "Advanced service settings" back "Back") || return 0
-        case "$c" in
-            list)
-                case "${INIT:-}" in
-                    systemd) if sysconfig_systemd_usable; then systemctl list-units --type=service --no-pager; else echo 'systemd manager is not usable in this runtime.'; fi ;;
-                    openrc) rc-status -a 2>&1 ;;
-                    runit) for s in /var/service/* /run/runit/service/* /service/*; do [ -d "$s" ] && basename "$s"; done ;;
-                    sysvinit) service --status-all 2>&1 ;;
-                    *) echo 'No supported init system detected.' ;;
-                esac > "$SYSTUI_TMP/svc"
-                tui_text "Services (${INIT:-unknown})" "$SYSTUI_TMP/svc" ;;
-            failed)
-                if sysconfig_systemd_usable; then systemctl --failed --no-pager > "$SYSTUI_TMP/svc" 2>&1
-                elif [ "${INIT:-}" = openrc ]; then rc-status -c > "$SYSTUI_TMP/svc" 2>&1
-                else echo 'Failed-service listing is unavailable for this init/runtime.' > "$SYSTUI_TMP/svc"; fi
-                tui_text "Failed services" "$SYSTUI_TMP/svc" ;;
-            status|logs|unit)
-                s=$(tui_input "Service" "Service name:" "") || continue
-                sysconfig_valid_token "$s" || { tui_msg "Invalid service" "Service names cannot contain slashes or whitespace."; continue; }
-                sysconfig_service_output "$c" "$s" "$SYSTUI_TMP/svc" || true
-                tui_text "$c: $s" "$SYSTUI_TMP/svc" ;;
-            enable|disable|start|stop|restart)
-                s=$(tui_input "Service" "Service name:" "") || continue
-                sysconfig_valid_token "$s" || { tui_msg "Invalid service" "Unsafe service name."; continue; }
-                if [ "${INIT:-}" = systemd ] && ! sysconfig_systemd_usable; then tui_msg "systemd unavailable" "systemctl cannot control services in this runtime."; continue; fi
-                run_cmd "$c $s (${INIT:-unknown})" svc "$c" "$s" ;;
-            mask)
-                sysconfig_systemd_usable || { tui_msg "N/A" "Masking requires a running systemd manager."; continue; }
-                a=$(tui_radio "Mask service" "Action:" mask Mask on unmask Unmask off) || continue
-                s=$(tui_input "Mask service" "Service name:" "") || continue
-                sysconfig_valid_token "$s" || { tui_msg "Invalid service" "Unsafe service name."; continue; }
-                run_cmd "systemctl $a $s" systemctl "$a" "$s" ;;
-            analyze)
-                sysconfig_systemd_usable && command -v systemd-analyze >/dev/null 2>&1 || { tui_msg "N/A" "Boot analysis requires a running systemd manager."; continue; }
-                { systemd-analyze; echo; systemd-analyze blame | head -25; } > "$SYSTUI_TMP/svc" 2>&1
-                tui_text "Boot analysis" "$SYSTUI_TMP/svc" ;;
-            initswap) initswap_current ;;
-            advanced) sysconfig_call_menu menu_svc_advanced "Advanced services" ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
-
 sysconfig_scan_owner() {
     local f="$1"
     case "${PM:-}" in
@@ -364,5 +315,5 @@ EOF
 }
 
 export -f sysconfig_valid_ip_or_host sysconfig_user_defaults menu_user_advanced sysconfig_apt_key_menu menu_repos \
-    sysconfig_service_output menu_services sysconfig_scan_owner sysconfig_scan_files menu_scan_queries \
+    sysconfig_service_output sysconfig_scan_owner sysconfig_scan_files menu_scan_queries \
     sysconfig_proxy_url_valid menu_network

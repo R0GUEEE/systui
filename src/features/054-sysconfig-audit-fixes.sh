@@ -408,35 +408,9 @@ menu_storage() {
 
 # Final top-level menu: refresh runtime detection on every pass and guard every
 # submenu call so stale/failed late modules cannot turn a selection into a hang.
-menu_sysconfig() {
-    while true; do
-        detect_pm 2>/dev/null || true
-        detect_init 2>/dev/null || true
-        detect_distro 2>/dev/null || true
-        local c
-        c=$(tui_menu_no_tags "System Configuration" \
-            "Detected: package manager = ${PM:-none}, init = ${INIT:-none}" \
-            common "Common tasks — packages, hostname, timezone, users, SSH" packages "Packages (catalogue, repositories, package managers)" \
-            shells "Shells & plugins" editors "Editors" filemanagers "File managers" network "Network" services "Services (${INIT:-unknown})" \
-            users "Users" storage "Storage" back "Back to main menu") || return 0
-        case "$c" in
-            common) sysconfig_call_menu menu_sysconfig_common "Common tasks" ;;
-            packages) sysconfig_call_menu menu_packages "Packages" ;;
-            shells) sysconfig_call_menu menu_shells "Shells" ;;
-            editors) sysconfig_call_menu menu_editors "Editors" ;;
-            filemanagers) sysconfig_call_menu menu_file_managers "File managers" ;;
-            network) sysconfig_call_menu menu_network "Network" ;;
-            services) sysconfig_call_menu menu_services "Services" ;;
-            users) sysconfig_call_menu menu_users "Users" ;;
-            storage) sysconfig_call_menu menu_storage "Storage" ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
-
 export -f sysconfig_is_ish sysconfig_systemd_usable sysconfig_valid_token sysconfig_valid_iface \
     sysconfig_valid_group_list sysconfig_valid_abs_path sysconfig_valid_size sysconfig_valid_repo_name \
     sysconfig_valid_url sysconfig_require_existing_user sysconfig_call_menu local_pkg_map safe_edit pm_install \
     scan_pkg_count sysconfig_set_hostname sysconfig_set_timezone initswap_current sysconfig_repo_view \
     sysconfig_repo_refresh sysconfig_repo_add_custom menu_repos svc menu_users sysconfig_create_swapfile \
-    menu_storage menu_sysconfig
+    menu_storage

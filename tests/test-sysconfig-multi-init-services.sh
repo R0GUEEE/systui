@@ -13,10 +13,12 @@ grep -Fq '[ "$init" = systemd ]' "$F"
 grep -Fq 'runtime=ish-systemd-compat' "$F"
 grep -Fq 'SYSTUI_SYSTEMD_COMPAT_MODE=ish-aok-auto' "$F"
 
-for provider in systemd openrc runit sysvinit; do
-    grep -Fq "$provider \"" "$F"
-    grep -Fq "menu_services_provider $provider" "$F"
-done
+# The provider rows live in the final Services menu (113); 080 keeps the
+# provider availability check and its own provider menu helper.
+grep -Fq 'sysconfig_init_provider_available() {' "$F"
+grep -Fq 'menu_services_provider() {' "$F"
+grep -Fq 'for p in systemd openrc runit sysvinit busybox; do' \
+    "$ROOT/src/features/113-services-init-full-configuration.sh"
 
 grep -Fq 'sysconfig_service_action_for()' "$F"
 grep -Fq 'sysconfig_service_config_path_for()' "$F"

@@ -64,10 +64,6 @@ sysconfig_vnc_menu() {
 # menu_network is defined once in 055-sysconfig-audit-polish.sh, which also
 # offers the fail2ban and VNC submenus below.
 
-if declare -F menu_services >/dev/null 2>&1 && ! declare -F _systui_audited_menu_services_core >/dev/null 2>&1; then
-    systui_alias_function menu_services _systui_audited_menu_services_core
-fi
-
 sysconfig_create_systemd_service() {
     sysconfig_systemd_usable || { tui_msg "N/A" "Creating and activating a unit requires a usable systemd manager."; return 0; }
     local n d x u tmp
@@ -108,19 +104,4 @@ EOF
     rm -f "$tmp"
 }
 
-menu_services() {
-    local c
-    while true; do
-        c=$(tui_menu "Services  [init: ${INIT:-unknown}]" "Service management:" \
-            manage "List, status, start/stop, logs, units, masking and advanced controls" \
-            create "Create a validated simple systemd service" \
-            back "Back") || return 0
-        case "$c" in
-            manage) _systui_audited_menu_services_core ;;
-            create) sysconfig_create_systemd_service ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
-
-export -f sysconfig_fail2ban_menu sysconfig_vnc_menu menu_network sysconfig_create_systemd_service menu_services
+export -f sysconfig_fail2ban_menu sysconfig_vnc_menu menu_network sysconfig_create_systemd_service

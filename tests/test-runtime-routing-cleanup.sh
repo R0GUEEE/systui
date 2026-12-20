@@ -11,7 +11,7 @@ bash -n "$F"
 grep -Fq 'systui_bedrock_cross_pkg_alias()' "$F"
 grep -Fq 'tigervnc-standalone-server) canonical=tigervnc' "$F"
 grep -Fq 'python3-pip|python-pip|py3-pip) canonical=pip' "$F"
-grep -Fq 'menu_services()' "$F"
+! grep -q '^menu_services()' "$F"
 if grep -Fq 'current "Manage current provider' "$F"; then
     echo 'final Services menu must not duplicate the active provider' >&2
     exit 1

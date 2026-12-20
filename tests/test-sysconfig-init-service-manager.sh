@@ -17,7 +17,7 @@ grep -Fq 'sysconfig_systemd_mask_offline' "$F"
 grep -Fq 'ln -sfn /dev/null "$path"' "$F"
 grep -Fq 'target=$(readlink "$path"' "$F"
 grep -Fq 'Refusing to remove non-mask symlink' "$F"
-grep -Fq 'offline supported' "$F"
+grep -Fq 'was ${action}ed offline' "$F"
 ! grep -Fq 'Masking requires a running systemd manager.' "$F"
 
 bash -n "$F"

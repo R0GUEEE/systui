@@ -551,7 +551,7 @@ check "swappiness input is range-checked"              contains "$SYSCFG" 'valid
 check "cache pressure input is validated"              contains "$SYSCFG" 'valid_uint "$cache"'
 check "nofile limit is validated"                      contains "$SYSCFG" 'valid_uint "$n" ||'
 check "systemd unit name is validated before use as a path" \
-    contains "$SYSCFG" 'valid_safe_name "$n" ||'
+    contains "$PROJECT_DIR/src/features/073-sysconfig-init-service-manager.sh" 'sysconfig_valid_token "$unit" ||'
 
 # `A && echo 0 > f || echo 1 > f` wrote the opposite value on write failure.
 check "turbo toggle no longer uses an inverting and-or chain" \
@@ -639,8 +639,8 @@ check "rootfs manage hides internal tags"     contains "$ROOTFS" 'tui_menu_no_ta
 check "rootfs manage keeps names visible"     contains "$ROOTFS" 'tags+=("$d" "$(basename "$d")  $(du -sh "$d"'
 
 # --- System configuration workflow ------------------------------------------
-check "common tasks front door exists"        contains "$SYSCFG" 'menu_sysconfig_common() {'
-check "common tasks are reachable"            contains "$SYSCFG" 'common)      menu_sysconfig_common'
+check "common tasks front door is removed"    lacks "$SYSCFG" 'menu_sysconfig_common() {'
+check "system configuration menu is consolidated" contains "$PROJECT_DIR/src/features/101-menu-consolidation.sh" 'menu_sysconfig() {'
 check "hostname helper is shared"             contains "$SYSCFG" 'sysconfig_set_hostname() {'
 check "timezone helper is shared"             contains "$SYSCFG" 'sysconfig_set_timezone() {'
 # The section menu must call the same helper, not a second copy of the logic.

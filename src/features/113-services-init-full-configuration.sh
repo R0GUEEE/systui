@@ -507,9 +507,8 @@ systui_services_boot_analysis() {
     tui_text "Boot analysis — $current" "$out"
 }
 
-# Compatibility aliases: old entry points now land in the full provider manager.
+# Compatibility alias: the old entry point now lands in the full provider manager.
 menu_services_provider() { systui_service_manage_menu "$1"; }
-systui_service_provider_menu() { systui_init_provider_admin_menu "$1"; }
 
 menu_init_manager() {
     local c current p label

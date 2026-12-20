@@ -178,38 +178,6 @@ menu_services_provider() { # <provider>
     done
 }
 
-menu_services() {
-    local c current label
-    while true; do
-        sysconfig_refresh_init_state
-        current=${SYSTUI_INIT_PROVIDER:-${INIT:-unknown}}
-        c=$(tui_menu "Services  [current: $current]" "Manage the active init or any installed alternate init/service implementation:" \
-            current "Manage current provider ($current)" \
-            systemd "systemd services / units" \
-            openrc "OpenRC services" \
-            runit "runit services" \
-            sysvinit "SysVinit services" \
-            initmgr "Init Manager / switch provider" \
-            advanced "Advanced service settings" \
-            back "Back") || return 0
-        case "$c" in
-            current)
-                case "$current" in systemd) menu_services_provider systemd ;; openrc) menu_services_provider openrc ;; runit) menu_services_provider runit ;; sysvinit) menu_services_provider sysvinit ;; *) tui_msg "Services" "No supported active provider detected." ;; esac
-                ;;
-            systemd|openrc|runit|sysvinit)
-                if sysconfig_init_provider_available "$c"; then menu_services_provider "$c"
-                else
-                    case "$c" in systemd) label=systemd ;; openrc) label=OpenRC ;; runit) label=runit ;; sysvinit) label=SysVinit ;; esac
-                    tui_msg "Services — $label" "$label is not currently installed/detected. Its manager remains available after installing the corresponding init/service tools."
-                fi
-                ;;
-            initmgr) menu_init_manager ;;
-            advanced) sysconfig_call_menu menu_svc_advanced "Advanced services" ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
-
 rootfs_wb_init_wire() { # <target> <init>
     local t="$1" init="$2" link tmp
     mkdir -p "$t/sbin" || return 1

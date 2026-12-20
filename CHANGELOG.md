@@ -5,6 +5,29 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.21.1 — 2026-12-20
+
+### Dead menu override layers removed
+
+- **Nine shadowed copies of `menu_services` are gone** (006, 055, 056, 063,
+  073, 080, 083, 084, 097); `113-services-init-full-configuration.sh` is the
+  only definition. 056's dead `_systui_audited_menu_services_core` capture,
+  the `menu_services` entries in 055's and 056's `export -f` lists, and 063's
+  unexport loop lost the now-undefined name.
+- **The unreachable Common tasks front door is gone**: `menu_sysconfig_common`
+  was removed from 006 and 035 (with its `export -f`), along with 006's stale
+  `menu_sysconfig` and its export; 101 owns `menu_sysconfig` and
+  `menu_sysconfig_basics` alone. 054's superseded `menu_sysconfig` layer and
+  its export entry are removed too.
+- **Cascade orphans removed**: `systui_service_provider_label` and
+  `systui_service_provider_menu` (097), `menu_init_utilities` (084) and the
+  now-unused `systui_service_provider_menu` compat alias in 113 had no callers
+  once the shadowed menus were gone.
+- Tests updated to check the live owners: 113's provider list, 073's
+  `sysconfig_valid_token` unit check, 080's provider helpers, 097 without
+  `menu_services`, and the common-tasks checks now assert its removal.
+- README: System basics replaces the removed Common tasks description.
+
 ## 1.21.0 — 2026-12-20
 
 ### System basics and scan menu fixes

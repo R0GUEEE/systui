@@ -263,21 +263,6 @@ sysconfig_init_manager_menu() {
     done
 }
 
-menu_services() {
-    local c
-    while true; do
-        c=$(tui_menu "Services  [init: ${INIT:-unknown}]" "Service and init management:" \
-            manage "Comprehensive init configuration and service manager" \
-            create "Create a validated simple systemd service" \
-            back "Back") || return 0
-        case "$c" in
-            manage) sysconfig_init_manager_menu ;;
-            create) declare -F sysconfig_create_systemd_service >/dev/null 2>&1 && sysconfig_create_systemd_service ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
-
 # Systui sources feature files into one shell. These functions are intentionally
 # not exported: serialized Bash function bodies can exhaust iSH-AOK's small
 # execve ARG_MAX and make ordinary commands fail with "Argument list too long".
@@ -285,7 +270,7 @@ for _systui_local_fn in \
     rootfs_ensure_systemd_manager rootfs_postconfig \
     sysconfig_init_detect_all sysconfig_init_service_list sysconfig_init_service_action \
     sysconfig_init_logs sysconfig_init_edit_config sysconfig_systemd_controls \
-    sysconfig_init_install_manager sysconfig_init_manager_menu menu_services
+    sysconfig_init_install_manager sysconfig_init_manager_menu
  do
     export -n -f "$_systui_local_fn" 2>/dev/null || true
 done

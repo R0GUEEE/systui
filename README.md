@@ -606,11 +606,11 @@ The package catalogue now includes:
 - Profile-based custom package installation and additional individual packages.
 - In-rootfs locale, timezone, shell, editor, SSH, services, package update/upgrade, cleanup, machine-id, and mount-helper configuration.
 - Rootfs management exposes the same post-build configuration controls.
-- **System Configuration → Common tasks** is a flat front door to the settings
-  that otherwise sit two or three levels down — install/remove packages, update
-  the system, hostname, timezone, add a user, default shell, editors, SSH,
-  services and a full system scan. Every entry calls the same function the
-  section menu does, so there is one implementation of each action.
+- **System Configuration → System basics** covers the host settings that have
+  no section of their own — hostname, timezone and the full system scan. Each
+  top-level section (Packages, Shells, Editors, File managers, Network,
+  Services, Users, Storage) is reached directly from the System Configuration
+  menu.
 - Midnight Commander is available under System Configuration → File managers,
   with a sectioned configuration editor, skin management and an `mcd` shell
   wrapper that returns the shell to the directory you were browsing. mc has no
