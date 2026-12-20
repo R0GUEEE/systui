@@ -2,8 +2,8 @@
 # Bedrock stratum package-manager helpers for System Configuration.
 #
 # The scan-driven stratum menus live in 091-bedrock-full-strata-integration.sh
-# (bedrock_systui_manager_menu) and 097-runtime-menu-cleanup.sh
-# (bedrock_systui_package_managers_menu). This module is the helper library
+# (bedrock_systui_package_managers_menu and bedrock_systui_manager_menu). This
+# module is the helper library
 # they use to run a stratum's own package manager through `brl`: command
 # mapping, package-name validation, read-only queries, viewing and editing the
 # stratum's configuration file. It no longer defines a second per-stratum menu

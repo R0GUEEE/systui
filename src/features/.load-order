@@ -95,7 +95,6 @@
 094-bedrock-pm-install-routing.sh
 095-install-guard.sh
 096-rootfs-exec.sh
-097-runtime-menu-cleanup.sh
 098-runtime-routing-cleanup.sh
 099-universal-software-catalogue.sh
 100-sysconfig-init-package-safety.sh

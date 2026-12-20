@@ -17,9 +17,9 @@ if grep -Fq 'current "Manage current provider' "$F"; then
     exit 1
 fi
 
-p92=$(grep -n '^097-runtime-menu-cleanup.sh$' "$ORDER" | cut -d: -f1)
+p96=$(grep -n '^096-rootfs-exec.sh$' "$ORDER" | cut -d: -f1)
 p93=$(grep -n '^098-runtime-routing-cleanup.sh$' "$ORDER" | cut -d: -f1)
-[ -n "$p92" ] && [ -n "$p93" ] && [ "$p92" -lt "$p93" ]
+[ -n "$p96" ] && [ -n "$p93" ] && [ "$p96" -lt "$p93" ]
 
 bash -c '
 systui_bedrock_pkg_name() {

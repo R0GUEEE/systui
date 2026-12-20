@@ -5,6 +5,30 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.11.0 — 2026-12-20
+
+### One Bedrock strata module (097 retired)
+
+- **`097-runtime-menu-cleanup.sh` is gone; everything it held now lives in
+  `091-bedrock-full-strata-integration.sh`**, so the whole Bedrock strata
+  surface is one module: the capability scan, the strata manager list
+  (`bedrock_systui_package_managers_menu`), the per-stratum manager menu
+  (`bedrock_systui_manager_menu`), the install-target picker
+  (`systui_bedrock_install_target_menu`, the version that skips strata without
+  a usable package manager), the stratum multi-install helper
+  (`systui_bedrock_stratum_multi_pm_install`) and the `unset -f` of the
+  obsolete host+Bedrock front door.
+- **`093-bedrock-global-install-targets.sh` loses its older, superseded
+  `systui_bedrock_install_target_menu`** (it offered strata with an `[unknown]`
+  manager). 091's version replaces it and still loads before 093's wrappers,
+  which call it by name at run time.
+- The feature manifest and CI's graduated-module list no longer name 097.
+- Tests: `test-runtime-menu-cleanup.sh` folded into
+  `test-bedrock-full-strata-integration.sh` (install-target filtering, helper
+  presence, 093 no longer defines a second picker);
+  `test-bedrock-packages-native-nesting.sh` and
+  `test-runtime-routing-cleanup.sh` order checks updated.
+
 ## 1.10.1 — 2026-12-20
 
 ### One module owns the Bedrock strata menus

@@ -97,7 +97,6 @@ jobs:
             src/features/094-bedrock-pm-install-routing.sh
             src/features/095-install-guard.sh
             src/features/096-rootfs-exec.sh
-            src/features/097-runtime-menu-cleanup.sh
             src/features/098-runtime-routing-cleanup.sh
             src/features/099-universal-software-catalogue.sh
             src/features/100-sysconfig-init-package-safety.sh
@@ -187,7 +186,6 @@ jobs:
             src/features/094-bedrock-pm-install-routing.sh
             src/features/095-install-guard.sh
             src/features/096-rootfs-exec.sh
-            src/features/097-runtime-menu-cleanup.sh
             src/features/098-runtime-routing-cleanup.sh
             src/features/099-universal-software-catalogue.sh
             src/features/100-sysconfig-init-package-safety.sh

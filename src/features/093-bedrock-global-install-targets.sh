@@ -77,21 +77,6 @@ systui_bedrock_stratum_pm() { # <stratum>
     return 1
 }
 
-systui_bedrock_install_target_menu() { # [thing]
-    local thing="${1:-software}" st pm picked
-    local -a opts=(host "Host system [${PM:-native}]" on)
-    systui_bedrock_install_active || { printf 'host\n'; return 0; }
-    while IFS= read -r st; do
-        [ -n "$st" ] || continue
-        pm=$(systui_bedrock_stratum_pm "$st" 2>/dev/null || printf 'unknown')
-        opts+=("stratum:$st" "Bedrock stratum: $st [$pm]" off)
-    done <<< "$(systui_bedrock_install_strata)"
-    [ "${#opts[@]}" -gt 3 ] || { printf 'host\n'; return 0; }
-    picked=$(tui_radio "Install target — $thing" \
-        "Choose where this installation should be performed (SPACE selects):" \
-        "${opts[@]}") || return 1
-    printf '%s\n' "$picked"
-}
 
 systui_bedrock_pkg_name() { # <pm> <canonical>
     local pm="$1" canonical="$2"
