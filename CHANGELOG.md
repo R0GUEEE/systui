@@ -5,6 +5,30 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.19.0 — 2026-12-20
+
+### Storage menu fixes
+
+- **Dead Storage menu copies removed.** `033-local-files.sh` still defined its
+  own two-entry `menu_storage` (and exported it), and `006-sysconfig.sh` kept
+  the original menu; both were replaced by 054/103, and 054's capture of the
+  base (`_systui_base_menu_storage_audit`) was never called. 103's front door
+  (Storage management, iCloud, iPhone) and 054's validated Storage menu are
+  now the only two.
+- **`noatime` matches the fstab entry exactly.** It searched `/etc/fstab` with
+  `grep -E "[[:space:]]${mp}[[:space:]]"` — an unescaped path used as a regular
+  expression, so `/mnt/a.b` also matched `/mnt/axb` and a bracket broke the
+  grep. Detection and the rewrite now compare the second fstab field
+  (`$2 == mp`) in awk, whitespace in the mountpoint is rejected, and the file
+  path honours `SYSTUI_FSTAB` for tests.
+- **Destructive storage actions require a real block device** (luksFormat,
+  luks open, label, format, SMART test) and the mount check for a busy device
+  is a fixed-string match.
+- **LUKS mapper names are validated** (letters, digits, `. _ -` only),
+  btrfs subvolume paths must be absolute, and the fstab entry builder rejects
+  a device/source containing whitespace and honours `SYSTUI_FSTAB`.
+- Tests: new `tests/test-storage-menu.sh` (17 checks).
+
 ## 1.18.0 — 2026-12-20
 
 ### Services menu fixes

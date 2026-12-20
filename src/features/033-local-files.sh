@@ -39,21 +39,4 @@ systui_local_files_mount() { # <icloud|iphone>
     return 1
 }
 
-# Storage exposes the two iOS Local Files mounts directly. Generic storage
-# operations intentionally remain omitted from this menu.
-menu_storage() {
-    while true; do
-        local c
-        c=$(tui_menu "Storage" "Storage configuration:" \
-            icloud "Mount iCloud at /mnt/iCloud" \
-            iphone "Mount iPhone at /mnt/iPhone" \
-            back   "Back") || return 0
-        case "$c" in
-            icloud) systui_local_files_mount icloud || true ;;
-            iphone) systui_local_files_mount iphone || true ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
-
-export -f systui_local_files_mount menu_storage
+export -f systui_local_files_mount

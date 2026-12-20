@@ -9560,138 +9560,8 @@ Really proceed?" || return 0
 }
 
 # ---- 2.7 Storage -----------------------------------------------------------
-menu_storage() {
-    while true; do
-        local c
-        c=$(tui_menu "Storage" "Storage & mounts:" \
-            list    "List block devices & mounts" \
-            mount   "Mount a device" \
-            umount  "Unmount a device/path" \
-            bind    "Create a bind mount" \
-            fstab   "Add an fstab entry" \
-            label   "Label a filesystem" \
-            swap    "Create & enable a swapfile" \
-            tmpfs   "Mount a tmpfs (RAM disk)" \
-            format  "Format a partition (DESTRUCTIVE)" \
-            reserve "Reserved blocks %% (ext filesystems)" \
-            smart   "Disk health (SMART) $(st smartctl)" \
-            usage   "Disk usage overview" \
-            advanced "Advanced (LUKS, btrfs, benchmarks, noatime)" \
-            back    "Back") || return 0
-        case "$c" in
-            list)
-                { lsblk -o NAME,SIZE,FSTYPE,LABEL,TYPE,MOUNTPOINTS 2>/dev/null || lsblk; echo; findmnt -t nodevfs 2>/dev/null | head -40; } > ${SYSTUI_TMP}/stor
-                tui_text "Block devices" ${SYSTUI_TMP}/stor ;;
-            mount)
-                local dev mp
-                dev=$(tui_input "Mount" "Device (e.g. /dev/sdb1):" "") || continue
-                mp=$(tui_input "Mount" "Mountpoint:" "/mnt/data") || continue
-                [ -z "$dev" ] && continue
-                mkdir -p "$mp"
-                run_cmd "mount $dev -> $mp" mount "$dev" "$mp" ;;
-            umount)
-                local t; t=$(tui_input "Unmount" "Device or mountpoint:" "") || continue
-                [ -n "$t" ] && run_cmd "umount $t" umount "$t" ;;
-            bind)
-                local src dst
-                src=$(tui_input "Bind mount" "Source directory:" "") || continue
-                dst=$(tui_input "Bind mount" "Target directory:" "") || continue
-                [ -z "$src" ] || [ -z "$dst" ] && continue
-                [ -d "$src" ] || { tui_msg "Error" "$src is not a directory."; continue; }
-                mkdir -p "$dst"
-                run_cmd "bind $src -> $dst" mount --bind "$src" "$dst" \
-                    && tui_yesno "Persist?" "Add to fstab so it survives reboots?" \
-                    && { grep -q " $dst .*bind" /etc/fstab || echo "$src $dst none bind 0 0" >> /etc/fstab; } ;;
-            fstab)
-                local dev mp fs opts uuid line
-                dev=$(tui_input "fstab 1/4" "Device (e.g. /dev/sdb1):" "") || continue
-                mp=$(tui_input "fstab 2/4" "Mountpoint:" "/mnt/data") || continue
-                fs=$(tui_input "fstab 3/4" "Filesystem type:" "ext4") || continue
-                opts=$(tui_input "fstab 4/4" "Mount options:" "defaults,nofail") || continue
-                uuid=$(blkid -s UUID -o value "$dev" 2>/dev/null)
-                if [ -n "$uuid" ]; then line="UUID=$uuid $mp $fs $opts 0 2"
-                else line="$dev $mp $fs $opts 0 2"; warn "No UUID found for $dev — using device path (less robust)."; fi
-                cp /etc/fstab "/etc/fstab.bak.$(date +%s)"
-                echo "$line" >> /etc/fstab
-                mkdir -p "$mp"
-                if mount -a 2>>"$LOGFILE"; then
-                    tui_msg "fstab" "Added and mounted:\n$line\n\n(Backup: /etc/fstab.bak.*)"
-                else
-                    tui_msg "fstab WARNING" "mount -a reported an error — check /etc/fstab!\nA backup was saved as /etc/fstab.bak.*"
-                fi
-                show_warnings ;;
-            label)
-                local dev lbl fs
-                dev=$(tui_input "Label" "Device (e.g. /dev/sdb1):" "") || continue
-                [ -z "$dev" ] && continue
-                fs=$(blkid -s TYPE -o value "$dev" 2>/dev/null)
-                lbl=$(tui_input "Label" "New label (fs type detected: ${fs:-unknown}):" "") || continue
-                [ -z "$lbl" ] && continue
-                case "$fs" in
-                    ext2|ext3|ext4) run_cmd "e2label $dev $lbl" e2label "$dev" "$lbl" ;;
-                    xfs)            run_cmd "xfs_admin -L $lbl" xfs_admin -L "$lbl" "$dev" ;;
-                    vfat)           run_cmd "fatlabel $dev $lbl" fatlabel "$dev" "$lbl" ;;
-                    btrfs)          run_cmd "btrfs label" btrfs filesystem label "$dev" "$lbl" ;;
-                    *)              tui_msg "N/A" "Labeling not supported for '$fs' here." ;;
-                esac ;;
-            swap)
-                local sz f="/swapfile"
-                sz=$(tui_input "Swapfile" "Size (e.g. 2G):" "2G") || continue
-                run_cmd "Creating $f ($sz)" bash -c \
-                  "fallocate -l $sz $f 2>/dev/null || dd if=/dev/zero of=$f bs=1M count=\$(( \$(numfmt --from=iec ${sz}) / 1048576 )); \
-                   chmod 600 $f && mkswap $f && swapon $f"
-                grep -q "^$f " /etc/fstab || echo "$f none swap sw 0 0" >> /etc/fstab
-                tui_msg "Swap" "Swapfile active and added to fstab." ;;
-            tmpfs)
-                local mp sz
-                mp=$(tui_input "tmpfs" "Mountpoint:" "/mnt/ramdisk") || continue
-                sz=$(tui_input "tmpfs" "Size (e.g. 512M, 1G):" "512M") || continue
-                mkdir -p "$mp"
-                run_cmd "Mounting tmpfs at $mp" mount -t tmpfs -o "size=$sz" tmpfs "$mp" \
-                    && tui_yesno "Persist?" "Add to fstab so it survives reboots?" \
-                    && { grep -q " $mp tmpfs" /etc/fstab || echo "tmpfs $mp tmpfs size=$sz,mode=1777 0 0" >> /etc/fstab; } ;;
-            format)
-                local dev fs
-                dev=$(tui_input "Format" "Partition to format (e.g. /dev/sdb1):" "") || continue
-                [ -z "$dev" ] && continue
-                if mount | grep -q "^$dev "; then
-                    tui_msg "Refused" "$dev is currently mounted. Unmount it first."; continue
-                fi
-                fs=$(tui_radio "Filesystem" "Filesystem (SPACE to select):" \
-                    ext4 "ext4 (general purpose)" on \
-                    xfs  "XFS" off \
-                    btrfs "Btrfs" off \
-                    vfat "FAT32 (USB sticks, ESP)" off) || continue
-                [ -z "$fs" ] && continue
-                tui_yesno "DESTRUCTIVE" "This will ERASE ALL DATA on $dev\nand create a $fs filesystem.\n\nContinue?" || continue
-                local typed
-                typed=$(tui_input "Type to confirm" "Type the device path ($dev) to confirm:" "") || continue
-                [ "$typed" != "$dev" ] && { tui_msg "Aborted" "Confirmation did not match."; continue; }
-                case "$fs" in
-                    ext4)  run_cmd "mkfs.ext4 $dev" mkfs.ext4 -F "$dev" ;;
-                    xfs)   run_cmd "mkfs.xfs $dev" mkfs.xfs -f "$dev" ;;
-                    btrfs) run_cmd "mkfs.btrfs $dev" mkfs.btrfs -f "$dev" ;;
-                    vfat)  run_cmd "mkfs.vfat $dev" mkfs.vfat "$dev" ;;
-                esac ;;
-            reserve)
-                local dev pct
-                dev=$(tui_input "Reserved blocks" "ext2/3/4 device:" "") || continue
-                [ -z "$dev" ] && continue
-                pct=$(tui_input "Reserved blocks" "Reserved %% (default 5; 1 frees space on data disks):" "1") || continue
-                run_cmd "tune2fs -m $pct $dev" tune2fs -m "$pct" "$dev" ;;
-            smart)
-                command -v smartctl >/dev/null || pm_install smartmontools
-                local dev; dev=$(tui_input "SMART" "Disk (e.g. /dev/sda, /dev/nvme0):" "/dev/sda") || continue
-                { smartctl -H "$dev"; echo; smartctl -A "$dev" | head -30; } > ${SYSTUI_TMP}/stor 2>&1
-                tui_text "SMART: $dev" ${SYSTUI_TMP}/stor ;;
-            usage)
-                df -hT -x tmpfs -x devtmpfs > ${SYSTUI_TMP}/stor 2>/dev/null || df -h > ${SYSTUI_TMP}/stor
-                tui_text "Disk usage" ${SYSTUI_TMP}/stor ;;
-            advanced) menu_storage_advanced ;;
-            back) return 0 ;;
-        esac
-    done
-}
+# The Storage menu lives in 054-sysconfig-audit-fixes.sh (validated handlers)
+# and 103-storage-local-files.sh (iOS Local Files mounts).
 
 perf_ish_aok() {
     local opts h
@@ -10329,8 +10199,9 @@ menu_storage_advanced() {
                 command -v cryptsetup >/dev/null || pm_install cryptsetup
                 local dev typed p1 p2
                 dev=$(tui_input "LUKS" "Partition to ENCRYPT (e.g. /dev/sdb1):" "") || continue
-                [ -z "$dev" ] && continue
-                mount | grep -q "^$dev " && { tui_msg "Refused" "$dev is mounted. Unmount first."; continue; }
+                [ -n "$dev" ] || continue
+                [ -b "$dev" ] || { tui_msg "Invalid device" "$dev is not a block device."; continue; }
+                mount | grep -Fq " $dev " && { tui_msg "Refused" "$dev is mounted. Unmount first."; continue; }
                 tui_yesno "DESTRUCTIVE" "luksFormat will DESTROY ALL DATA on $dev.\nContinue?" || continue
                 typed=$(tui_input "Type to confirm" "Type the device path ($dev) to confirm:" "") || continue
                 [ "$typed" != "$dev" ] && { tui_msg "Aborted" "Confirmation did not match."; continue; }
@@ -10352,7 +10223,9 @@ menu_storage_advanced() {
                         local dev name p
                         dev=$(tui_input "Open" "LUKS device (e.g. /dev/sdb1):" "") || continue
                         name=$(tui_input "Open" "Mapper name:" "cryptdata") || continue
-                        [ -z "$dev" ] || [ -z "$name" ] && continue
+                        [ -n "$dev" ] && [ -n "$name" ] || continue
+                        [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || { tui_msg "Invalid mapper name" "Use letters, digits, dots, underscores or dashes."; continue; }
+                        [ -b "$dev" ] || { tui_msg "Invalid device" "$dev is not a block device."; continue; }
                         p=$(tui_password "Passphrase" "LUKS passphrase:") || continue
                         printf '%s' "$p" | cryptsetup open "$dev" "$name" - 2>>"$LOGFILE" \
                             && tui_msg "Open" "Unlocked as /dev/mapper/$name" \
@@ -10360,7 +10233,8 @@ menu_storage_advanced() {
                     close)
                         local name
                         name=$(tui_input "Close" "Mapper name:" "cryptdata") || continue
-                        [ -n "$name" ] && run_cmd "cryptsetup close $name" cryptsetup close "$name" ;;
+                        [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || { tui_msg "Invalid mapper name" "Use letters, digits, dots, underscores or dashes."; continue; }
+                        run_cmd "cryptsetup close $name" cryptsetup close "$name" ;;
                 esac ;;
             btrfs)
                 local a
@@ -10375,30 +10249,37 @@ menu_storage_advanced() {
                         tui_text "Subvolumes: $mp" ${SYSTUI_TMP}/stor ;;
                     create)
                         local pth; pth=$(tui_input "Btrfs" "New subvolume path (on a btrfs fs):" "") || continue
-                        [ -n "$pth" ] && run_cmd "btrfs subvolume create $pth" btrfs subvolume create "$pth" ;;
+                        case "$pth" in /*) ;; *) tui_msg "Invalid path" "The subvolume path must be absolute."; continue ;; esac
+                        run_cmd "btrfs subvolume create $pth" btrfs subvolume create "$pth" ;;
                 esac ;;
             noatime)
-                local mp
+                local mp ff="${SYSTUI_FSTAB:-/etc/fstab}"
                 mp=$(tui_input "noatime" "Mountpoint whose fstab entry gets noatime:" "/") || continue
-                [ -z "$mp" ] && continue
-                grep -qE "[[:space:]]${mp}[[:space:]]" /etc/fstab || { tui_msg "Not found" "No fstab entry for $mp."; continue; }
-                grep -E "[[:space:]]${mp}[[:space:]]" /etc/fstab | grep -q noatime \
+                [ -n "$mp" ] || continue
+                [ -f "$ff" ] || { tui_msg "Not found" "$ff not found."; continue; }
+                # Match the mountpoint as an exact fstab field (an unescaped
+                # path in a grep regex matched the wrong lines or no lines).
+                case "$mp" in *[[:space:]]*) tui_msg "Invalid mountpoint" "A mountpoint cannot contain whitespace."; continue ;; esac
+                awk -v mp="$mp" '$1 !~ /^#/ && $2 == mp { found=1 } END { exit !found }' "$ff" \
+                    || { tui_msg "Not found" "No fstab entry for $mp."; continue; }
+                awk -v mp="$mp" '$1 !~ /^#/ && $2 == mp && $4 ~ /(^|,)noatime(,|$)/ { found=1 } END { exit !found }' "$ff" \
                     && { tui_msg "Already set" "noatime already present for $mp."; continue; }
-                cp /etc/fstab "/etc/fstab.bak.$(date +%s)"
+                cp "$ff" "$ff.bak.$(date +%s)"
                 # Append noatime to the options (4th) field of that entry.
-                awk -v mp="$mp" 'BEGIN{OFS="\t"} $2==mp {$4=$4",noatime"} {print}' /etc/fstab > /etc/fstab.new \
-                    && mv /etc/fstab.new /etc/fstab
+                awk -v mp="$mp" 'BEGIN{OFS="\t"} $1 !~ /^#/ && $2==mp {$4=$4",noatime"} {print}' "$ff" > "$ff.new" \
+                    && mv "$ff.new" "$ff"
                 mount -o remount "$mp" 2>>"$LOGFILE"
-                grep -E "[[:space:]]${mp}[[:space:]]" /etc/fstab > ${SYSTUI_TMP}/stor
-                tui_text "Updated entry" ${SYSTUI_TMP}/stor ;;
+                awk -v mp="$mp" '$1 !~ /^#/ && $2==mp' "$ff" > "${SYSTUI_TMP}/stor"
+                tui_text "Updated entry" "${SYSTUI_TMP}/stor" ;;
             smarttst)
                 command -v smartctl >/dev/null || pm_install smartmontools
                 local dev
                 dev=$(tui_input "SMART test" "Disk (e.g. /dev/sda):" "/dev/sda") || continue
+                [ -b "$dev" ] || { tui_msg "Invalid device" "$dev is not a block device."; continue; }
                 run_cmd "Starting short self-test on $dev" smartctl -t short "$dev"
                 tui_msg "Running" "Short test started (~2 min).\nCheck results later: Storage -> Disk health (SMART)." ;;
             bench)
-                local dev out
+                local dev
                 dev=$(tui_input "Benchmark" "Disk for READ test (e.g. /dev/sda; blank = skip):" "") || continue
                 {
                     echo "=== systui quick disk benchmark — $(date '+%F %T') ==="
