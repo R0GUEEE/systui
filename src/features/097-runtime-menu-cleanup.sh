@@ -1,7 +1,9 @@
 # shellcheck shell=bash
 # PHASE 92 — final runtime/menu cleanup.
 # Consolidates late Bedrock integrations without removing compatibility helpers
-# that older feature layers may still call directly.
+# that older feature layers may still call directly. The Bedrock strata manager
+# list and the per-stratum manager menu live together in
+# 091-bedrock-full-strata-integration.sh.
 
 # The phase-85 host+Bedrock front door was superseded by phase 86. Keeping the
 # helper defined serves no runtime purpose and makes introspection report a
@@ -36,63 +38,6 @@ systui_bedrock_install_target_menu() { # [thing]
         "Choose where this installation should be performed (SPACE selects):" \
         "${opts[@]}") || return 1
     printf '%s\n' "$picked"
-}
-
-# Final nested Bedrock package-manager browser. Rebuild options each iteration
-# so a rescan immediately updates the visible list and deduplicate identical
-# stratum/manager rows produced by overlapping detection paths.
-bedrock_systui_package_managers_menu() {
-    local c st pm class cfg key seen rows
-
-    if ! bedrock_systui_is_installed 2>/dev/null; then
-        tui_msg "Bedrock package managers" "Bedrock is not installed or no Bedrock strata are available."
-        return 0
-    fi
-
-    while true; do
-        local -a opts=()
-        seen='|'
-        bedrock_systui_scan_capabilities >/dev/null 2>&1 || true
-        rows=$(bedrock_systui_capability_rows)
-
-        while IFS='|' read -r st pm class cfg; do
-            [ -n "$st" ] && [ -n "$pm" ] || continue
-            key="br_${st}_${pm}"
-            key=${key//[^A-Za-z0-9_]/_}
-            case "$seen" in *"|$key|"*) continue ;; esac
-            seen+="$key|"
-            opts+=("$key" "$st → $pm [$class]")
-        done <<< "$rows"
-
-        if [ "${#opts[@]}" -eq 0 ]; then
-            tui_msg "Bedrock package managers" "No package managers were detected in the installed Bedrock strata."
-            return 0
-        fi
-
-        opts+=(rescan "Rescan Bedrock strata capabilities" back "Back")
-        c=$(tui_menu "Bedrock strata package managers" \
-            "Package managers discovered across installed Bedrock strata:" \
-            "${opts[@]}") || return 0
-
-        case "$c" in
-            rescan)
-                if bedrock_systui_scan_capabilities; then
-                    tui_msg "Bedrock integration" "Strata capabilities rescanned."
-                fi
-                continue
-                ;;
-            back|'') return 0 ;;
-            br_*)
-                while IFS='|' read -r st pm class cfg; do
-                    key="br_${st}_${pm}"
-                    key=${key//[^A-Za-z0-9_]/_}
-                    [ "$key" = "$c" ] || continue
-                    bedrock_systui_manager_menu "$st" "$pm" "$class" "$cfg"
-                    break
-                done <<< "$rows"
-                ;;
-        esac
-    done
 }
 
 # Multi-select already expresses consent to install the selected managers. Use

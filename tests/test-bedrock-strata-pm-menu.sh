@@ -133,6 +133,7 @@ check "016 defines no second per-stratum menu or Package Configuration front doo
 scan_menu_has_merged_operations() {
     local full="$PROJECT_DIR/src/features/091-bedrock-full-strata-integration.sh"
     grep -q '^bedrock_systui_manager_menu()' "$full" &&
+    grep -q '^bedrock_systui_package_managers_menu()' "$full" &&
     for tag in 'config "Configuration options' 'install "Install package' 'update "Update and upgrade' \
                'remove "Remove package' 'search "Search for a package"' 'info "Show package information"' \
                'list "List installed packages"' 'autoremove "Remove orphaned' 'clean "Clean package caches"' \

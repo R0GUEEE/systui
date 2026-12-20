@@ -10,7 +10,8 @@ bash -n "$F"
 
 grep -Fq 'unset -f bedrock_systui_integrated_packages_menu' "$F"
 grep -Fq 'systui_bedrock_install_target_menu()' "$F"
-grep -Fq 'bedrock_systui_package_managers_menu()' "$F"
+! grep -Fq 'bedrock_systui_package_managers_menu()' "$F"
+grep -Fq 'bedrock_systui_package_managers_menu()' "$ROOT/src/features/091-bedrock-full-strata-integration.sh"
 grep -Fq 'systui_bedrock_stratum_multi_pm_install()' "$F"
 grep -Fq 'continue' "$F"
 

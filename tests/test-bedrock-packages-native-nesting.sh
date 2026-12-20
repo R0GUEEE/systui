@@ -6,10 +6,12 @@ ORDER="$ROOT/src/features/.load-order"
 CONSOLIDATED="$ROOT/src/features/102-menu-consolidation.sh"
 RUNTIME="$ROOT/src/features/097-runtime-menu-cleanup.sh"
 ZYPFINAL="$ROOT/src/features/116-zypper-full-package-functionality.sh"
+FULL="$ROOT/src/features/091-bedrock-full-strata-integration.sh"
 
 bash -n "$CONSOLIDATED"
 bash -n "$RUNTIME"
 bash -n "$ZYPFINAL"
+bash -n "$FULL"
 
 # The old phase-86 wrapper is obsolete: final menu consolidation owns the
 # Package Configuration front door, while runtime cleanup owns Bedrock package
@@ -19,7 +21,7 @@ bash -n "$ZYPFINAL"
 grep -Fq 'menu_packages()' "$CONSOLIDATED"
 grep -Fq 'menu_package_managers()' "$CONSOLIDATED"
 grep -Fq 'bedrock "Bedrock strata package managers"' "$CONSOLIDATED"
-grep -Fq 'bedrock_systui_package_managers_menu()' "$RUNTIME"
+grep -Fq 'bedrock_systui_package_managers_menu()' "$FULL"
 grep -Fq 'config) pm_advanced_menu zypper' "$ZYPFINAL"
 ! grep -Fq '_systui_package_managers_before_zypper_full' "$ZYPFINAL"
 ! grep -Fq 'if ! systui_zypper_available && [ "${PM:-}" != zypper ]; then' "$ZYPFINAL"
@@ -29,7 +31,7 @@ grep -Fq 'catalogue "Software catalogue"' "$CONSOLIDATED"
 grep -Fq 'repos      "Repositories and signing keys"' "$CONSOLIDATED"
 grep -Fq 'advanced   "Advanced package maintenance"' "$CONSOLIDATED"
 
-grep -Fq 'bedrock_systui_package_managers_menu()' "$RUNTIME"
+grep -Fq 'bedrock_systui_package_managers_menu()' "$FULL"
 
 packages_body=$(awk '/^menu_packages\(\)/,/^}/' "$CONSOLIDATED")
 if grep -Fq 'Packages — host + Bedrock' <<<"$packages_body"; then

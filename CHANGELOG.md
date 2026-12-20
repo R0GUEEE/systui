@@ -5,6 +5,19 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.10.1 — 2026-12-20
+
+### One module owns the Bedrock strata menus
+
+- **`091-bedrock-full-strata-integration.sh` now defines both the Bedrock
+  strata manager list (`bedrock_systui_package_managers_menu`) and the
+  per-stratum manager menu (`bedrock_systui_manager_menu`) it opens.** The list
+  moved out of `097-runtime-menu-cleanup.sh`, which keeps the install-target
+  menu, the stratum multi-install helper and the obsolete-helper cleanup.
+- Tests updated: `test-runtime-menu-cleanup.sh` and
+  `test-bedrock-packages-native-nesting.sh` point at 091 for the list menu,
+  and `test-bedrock-strata-pm-menu.sh` asserts 091 owns both menus.
+
 ## 1.10.0 — 2026-12-20
 
 ### One Bedrock stratum menu
