@@ -36,7 +36,12 @@ bedrock_systui_pm_config_path() { # <stratum> <manager>
     root=$(bedrock_systui_stratum_root "$st")
     case "$pm" in
         apt) [ -e "$root/etc/apt/apt.conf" ] && printf '/etc/apt/apt.conf\n' || printf '/etc/apt/sources.list\n' ;;
+        aptfast) printf '/etc/apt-fast.conf\n' ;;
+        aptitude) printf '/etc/apt/apt.conf\n' ;;
         nala) printf '/etc/nala/nala.conf\n' ;;
+        yay) printf '/root/.config/yay/config.json\n' ;;
+        paru) printf '/etc/paru.conf\n' ;;
+        snap) printf '/etc/snapd/snapd.conf\n' ;;
         apk) printf '/etc/apk/repositories\n' ;;
         pacman) printf '/etc/pacman.conf\n' ;;
         dnf) printf '/etc/dnf/dnf.conf\n' ;;
@@ -60,7 +65,7 @@ bedrock_systui_pm_config_path() { # <stratum> <manager>
 
 bedrock_systui_manager_rows_for() { # <stratum> -> stratum|manager|class|config
     local st="$1" pm cfg
-    for pm in apt nala apk pacman dnf yum zypper xbps emerge opkg nix flatpak pip3 pip npm yarn pnpm cargo gem composer; do
+    for pm in apt nala apk pacman dnf yum zypper xbps emerge opkg aptfast aptitude yay paru snap nix flatpak pip3 pip npm yarn pnpm cargo gem composer; do
         bedrock_systui_has_cmd "$st" "$pm" || continue
         cfg=$(bedrock_systui_pm_config_path "$st" "$pm" 2>/dev/null || true)
         case "$pm" in
@@ -107,7 +112,12 @@ bedrock_systui_install_command() { # <manager> <validated package list>
     local pm="$1" pkgs="$2"
     case "$pm" in
         apt) printf 'apt-get install -y -- %s\n' "$pkgs" ;;
+        aptfast) printf 'apt-fast install -y %s\n' "$pkgs" ;;
+        aptitude) printf 'aptitude install -y %s\n' "$pkgs" ;;
         nala) printf 'nala install -y %s\n' "$pkgs" ;;
+        yay) printf 'yay -S --noconfirm %s\n' "$pkgs" ;;
+        paru) printf 'paru -S --noconfirm %s\n' "$pkgs" ;;
+        snap) printf 'snap install %s\n' "$pkgs" ;;
         apk) printf 'apk add -- %s\n' "$pkgs" ;;
         pacman) printf 'pacman -S --noconfirm --needed -- %s\n' "$pkgs" ;;
         dnf) printf 'dnf install -y -- %s\n' "$pkgs" ;;

@@ -5,6 +5,30 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.8.0 — 2026-12-19
+
+### Bedrock strata: apt-fast, aptitude, yay, paru and snap
+
+- **The Bedrock capability scan now detects apt-fast, aptitude, yay, paru and
+  snap in strata**, so they appear in the per-stratum manager menu next to the
+  managers already scanned, with the same *Configuration options (SPACE to
+  select)* checklist as the host.
+- **The apt-fast, aptitude, yay and paru checklists are root-aware**:
+  `/etc/apt-fast.conf`, `/etc/apt/apt.conf.d/90systui-aptitude`,
+  `/root/.config/yay/config.json` and `/etc/paru.conf` under the stratum root.
+  `aptfast_get`/`aptfast_set` now read and write the scoped
+  `/etc/apt-fast.conf` (through `PM_ADV_ROOT`), and the `apt-config dump`
+  validation of the aptitude file is skipped for a stratum.
+- **The snap checklist runs `snap` inside the stratum** through the stratum
+  executor (`pm_adv_run` → `brl strat -r <stratum> snap ...`) for its state
+  probes and writes, like the flatpak checklist.
+- The stratum install helper gained commands for the five managers
+  (`apt-fast install`, `aptitude install`, `yay -S`, `paru -S`,
+  `snap install`) and config paths for the raw file editor.
+- `PM_STRATUM_TAGS` lists them alongside the other stratum-capable managers.
+- Tests: `tests/test-bedrock-stratum-config-checklists.sh` and
+  `tests/test-bedrock-full-strata-integration.sh` updated.
+
 ## 1.7.0 — 2026-12-19
 
 ### Bedrock stratum checklists for the secondary managers

@@ -1132,13 +1132,13 @@ state: APT, apt-fast, Nala, aptitude, pacman, yay, paru, DNF, YUM, zypper, apk,
 XBPS, Portage, Flatpak, Snap, Nix, Homebrew, pip, pipx, npm, pnpm, Yarn, Cargo,
 RubyGems, Composer and Go tools. Bedrock strata package managers appear as one
 extra entry when Bedrock is installed; each stratum's package managers — the
-native ones (apt, pacman, dnf/yum, zypper, apk, XBPS, Portage, opkg) and the
-secondary ecosystems the scan detects (nala, nix, flatpak, pip, npm, pnpm,
-yarn, cargo, RubyGems, Composer) — have the same **Configuration options
-(SPACE to select)** checklist as the host, rooted at
-`/bedrock/strata/<stratum>/etc/...` (or the stratum's own `flatpak`/`nala`
-through `brl`) instead of the host's `/etc`, plus a separate entry for raw
-file editing.
+native ones (apt, pacman, dnf/yum, zypper, apk, XBPS, Portage, opkg), the
+wrappers (apt-fast, aptitude, nala, yay, paru) and the secondary ecosystems
+the scan detects (snap, nix, flatpak, pip, npm, pnpm, yarn, cargo, RubyGems,
+Composer) — have the same **Configuration options (SPACE to select)**
+checklist as the host, rooted at `/bedrock/strata/<stratum>/etc/...` (or the
+stratum's own `flatpak`/`snap`/`nala` through `brl`) instead of the host's
+`/etc`, plus a separate entry for raw file editing.
 
 Each manager opens its own menu — update, cache, diagnostics, install and the
 like — and its **Configuration options (SPACE to select)** entry opens a

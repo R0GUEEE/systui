@@ -3956,8 +3956,9 @@ pm_adv_apt() {
 }
 
 pm_adv_aptitude() {
-    local f=/etc/apt/apt.conf.d/90systui-aptitude o
-    o=$(tui_check "aptitude — configuration" "SPACE toggles, ENTER writes $f:" \
+    local root="${PM_ADV_ROOT:-}" f o
+    f="$root/etc/apt/apt.conf.d/90systui-aptitude"
+    o=$(tui_check "${PM_ADV_PREFIX:-}aptitude — configuration" "SPACE toggles, ENTER writes $f:" \
         norecommends "Do not install recommended packages" "$(pm_adv_state grep -q 'Aptitude::Recommends-Important "false"' "$f")" \
         deleteunused "Delete unused packages automatically" "$(pm_adv_state grep -q 'Aptitude::Delete-Unused "true"' "$f")" \
         purgeunused  "Purge unused packages instead of removing" "$(pm_adv_state grep -q 'Aptitude::Purge-Unused "true"' "$f")" \
@@ -3978,7 +3979,7 @@ pm_adv_aptitude() {
         pm_adv_has "$o" autoinstall  && echo 'Aptitude::Auto-Install "true";'
         pm_adv_has "$o" keepsuggests && echo 'Aptitude::Keep-Suggests "true";'
     } > "$f"
-    if command -v apt-config >/dev/null 2>&1 && ! apt-config dump >/dev/null 2>&1; then
+    if [ -z "$root" ] && command -v apt-config >/dev/null 2>&1 && ! apt-config dump >/dev/null 2>&1; then
         rm -f "$f"
         tui_msg "Rejected" "APT rejected the generated aptitude configuration; it was removed."
         return 1
@@ -3987,8 +3988,9 @@ pm_adv_aptitude() {
 }
 
 pm_adv_aptfast() {
-    local f=/etc/apt-fast.conf o v
-    o=$(tui_check "apt-fast — configuration" "SPACE toggles, ENTER writes $f:" \
+    local root="${PM_ADV_ROOT:-}" f o v
+    f="$root/etc/apt-fast.conf"
+    o=$(tui_check "${PM_ADV_PREFIX:-}apt-fast — configuration" "SPACE toggles, ENTER writes $f:" \
         downloadbefore "Download without asking for confirmation" "$(pm_adv_state test "$(aptfast_get DOWNLOADBEFORE)" = true)" \
         maxnum         "Maximum simultaneous connections (_MAXNUM)" "$(pm_adv_state aptfast_get _MAXNUM)" \
         maxconpersrv   "Maximum connections per server (_MAXCONPERSRV)" "$(pm_adv_state aptfast_get _MAXCONPERSRV)" \
@@ -4000,7 +4002,7 @@ pm_adv_aptfast() {
         aptauth        "Use APT auth credentials (APT_FAST_APT_AUTH)" "$(pm_adv_state test "$(aptfast_get APT_FAST_APT_AUTH)" = 1)" \
         mirrors        "Use a custom mirror list (MIRRORS)" "$(pm_adv_state aptfast_get MIRRORS)" \
         aptmgr         "Use aptitude as the APT front-end (_APTMGR)" "$(pm_adv_state test "$(aptfast_get _APTMGR)" = aptitude)") || return 0
-    touch "$f" 2>/dev/null || true
+    mkdir -p "$(dirname "$f")"; touch "$f" 2>/dev/null || true
     if pm_adv_has "$o" downloadbefore; then aptfast_set DOWNLOADBEFORE true
     else aptfast_set DOWNLOADBEFORE false; fi
     if pm_adv_has "$o" maxnum; then
@@ -4206,9 +4208,11 @@ pm_adv_pacman() {
 }
 
 pm_adv_yay() {
-    local f="${XDG_CONFIG_HOME:-$HOME/.config}/yay/config.json" o i last
+    local root="${PM_ADV_ROOT:-}" f o i last
     local -a lines=()
-    o=$(tui_check "yay — configuration" "SPACE toggles, ENTER writes $f:" \
+    if [ -n "$root" ]; then f="$root/root/.config/yay/config.json"
+    else f="${XDG_CONFIG_HOME:-$HOME/.config}/yay/config.json"; fi
+    o=$(tui_check "${PM_ADV_PREFIX:-}yay — configuration" "SPACE toggles, ENTER writes $f:" \
         combinedupgrade "Combine AUR and repository upgrades (combinedupgrade)" "$(pm_adv_state grep -q '"combinedupgrade": *true' "$f")" \
         batchinstall    "Batch-install several AUR packages (batchinstall)" "$(pm_adv_state grep -q '"batchinstall": *true' "$f")" \
         bottomup        "Show new packages at the bottom (bottomup)" "$(pm_adv_state grep -q '"bottomup": *true' "$f")" \
@@ -4263,8 +4267,10 @@ pm_adv_yay() {
 }
 
 pm_adv_paru() {
-    local f="${XDG_CONFIG_HOME:-$HOME/.config}/paru/paru.conf" o
-    o=$(tui_check "paru — configuration" "SPACE toggles, ENTER writes $f:" \
+    local root="${PM_ADV_ROOT:-}" f o
+    if [ -n "$root" ]; then f="$root/etc/paru.conf"
+    else f="${XDG_CONFIG_HOME:-$HOME/.config}/paru/paru.conf"; fi
+    o=$(tui_check "${PM_ADV_PREFIX:-}paru — configuration" "SPACE toggles, ENTER writes $f:" \
         upgrademenu     "Show the upgrade menu (UpgradeMenu)" "$(pm_adv_state grep -qx 'UpgradeMenu' "$f")" \
         combinedupgrade "Combine repository and AUR upgrades (CombinedUpgrade)" "$(pm_adv_state grep -qx 'CombinedUpgrade' "$f")" \
         batchinstall    "Batch-install several AUR packages (BatchInstall)" "$(pm_adv_state grep -qx 'BatchInstall' "$f")" \
@@ -4597,24 +4603,30 @@ pm_adv_flatpak() {
 
 pm_adv_snap() {
     local o v
-    command -v snap >/dev/null 2>&1 || { tui_msg "Snap" "snapd is not installed."; return 1; }
-    o=$(tui_check "Snap — configuration" "SPACE toggles, ENTER applies:" \
-        holdrefresh "Hold automatic refreshes (refresh.hold)" "$(pm_adv_state sh -c 'snap get system refresh.hold 2>/dev/null | grep -q .')" \
-        metered     "Do not refresh on metered connections (refresh.metered=hold)" "$(pm_adv_state sh -c 'snap get system refresh.metered 2>/dev/null | grep -q hold')" \
-        retain      "Keep only two revisions per snap (refresh.retain=2)" "$(pm_adv_state sh -c 'snap get system refresh.retain 2>/dev/null | grep -q 2')" \
-        timer       "Restrict refreshes to a nightly window (refresh.timer)" "$(pm_adv_state sh -c 'snap get system refresh.timer 2>/dev/null | grep -q .')" \
-        parallel    "Allow parallel instances of a snap (experimental.parallel-instances)" "$(pm_adv_state sh -c 'snap get system experimental.parallel-instances 2>/dev/null | grep -q true')") || return 0
+    if [ -z "${PM_ADV_STRATUM:-}" ]; then
+        command -v snap >/dev/null 2>&1 || { tui_msg "Snap" "snapd is not installed."; return 1; }
+    fi
+    # State and writes go through pm_adv_run: snap on the host, or the Bedrock
+    # stratum's own snap through brl for a stratum checklist.
+    pm_adv_snap_has() { pm_adv_run snap get system "$1" 2>/dev/null | grep -q "$2"; }
+    o=$(tui_check "${PM_ADV_PREFIX:-}Snap — configuration" "SPACE toggles, ENTER applies:" \
+        holdrefresh "Hold automatic refreshes (refresh.hold)" "$(pm_adv_state pm_adv_snap_has refresh.hold .)" \
+        metered     "Do not refresh on metered connections (refresh.metered=hold)" "$(pm_adv_state pm_adv_snap_has refresh.metered hold)" \
+        retain      "Keep only two revisions per snap (refresh.retain=2)" "$(pm_adv_state pm_adv_snap_has refresh.retain 2)" \
+        timer       "Restrict refreshes to a nightly window (refresh.timer)" "$(pm_adv_state pm_adv_snap_has refresh.timer .)" \
+        parallel    "Allow parallel instances of a snap (experimental.parallel-instances)" "$(pm_adv_state pm_adv_snap_has experimental.parallel-instances true)") || return 0
+    unset -f pm_adv_snap_has
     if pm_adv_has "$o" holdrefresh; then
         v=$(tui_input "Refresh hold" "Hold until (24h, 72h, or an RFC3339 timestamp):" "24h") || v=24h
-        snap set system refresh.hold="$v" >/dev/null 2>&1
+        pm_adv_run snap set system refresh.hold="$v" >/dev/null 2>&1
     else
-        snap unset system refresh.hold >/dev/null 2>&1
+        pm_adv_run snap unset system refresh.hold >/dev/null 2>&1
     fi
-    pm_adv_has "$o" metered  && snap set system refresh.metered=hold >/dev/null 2>&1 || snap unset system refresh.metered >/dev/null 2>&1
-    pm_adv_has "$o" retain   && snap set system refresh.retain=2 >/dev/null 2>&1 || snap unset system refresh.retain >/dev/null 2>&1
-    pm_adv_has "$o" timer    && snap set system refresh.timer="02:00-04:00" >/dev/null 2>&1 || snap unset system refresh.timer >/dev/null 2>&1
-    pm_adv_has "$o" parallel && snap set system experimental.parallel-instances=true >/dev/null 2>&1
-    tui_msg "Applied" "snapd configuration updated.\n\n$(snap get system 2>/dev/null | head -12)"
+    pm_adv_has "$o" metered  && pm_adv_run snap set system refresh.metered=hold >/dev/null 2>&1 || pm_adv_run snap unset system refresh.metered >/dev/null 2>&1
+    pm_adv_has "$o" retain   && pm_adv_run snap set system refresh.retain=2 >/dev/null 2>&1 || pm_adv_run snap unset system refresh.retain >/dev/null 2>&1
+    pm_adv_has "$o" timer    && pm_adv_run snap set system refresh.timer="02:00-04:00" >/dev/null 2>&1 || pm_adv_run snap unset system refresh.timer >/dev/null 2>&1
+    pm_adv_has "$o" parallel && pm_adv_run snap set system experimental.parallel-instances=true >/dev/null 2>&1
+    tui_msg "Applied" "snapd configuration updated.\n\n$(pm_adv_run snap get system 2>/dev/null | head -12)"
 }
 
 pm_adv_nix() {
@@ -5130,7 +5142,7 @@ pm_advanced_menu() { # <manager-id>
 # own configuration files (PM_ADV_ROOT) or its own flatpak/nala binary
 # (PM_ADV_STRATUM, through brl). Covers the native managers and the secondary
 # ecosystems the Bedrock capability scan reports.
-PM_STRATUM_TAGS='apt pacman dnf yum zypper apk xbps emerge opkg nala nix flatpak pip pip3 npm pnpm yarn cargo gem composer'
+PM_STRATUM_TAGS='apt pacman dnf yum zypper apk xbps emerge opkg aptfast aptitude nala yay paru snap nix flatpak pip pip3 npm pnpm yarn cargo gem composer'
 
 # Run a native-manager configuration checklist against a Bedrock stratum instead
 # of the host. The checklist functions read their root from PM_ADV_ROOT and the
@@ -6201,13 +6213,17 @@ menu_packages() {
 user_home() { getent passwd "$1" | cut -d: -f6; }
 
 # ---- Package manager configuration ------------------------------------------
-aptfast_get() { grep -E "^$1=" /etc/apt-fast.conf 2>/dev/null | head -1 | cut -d= -f2 | tr -d '"'; }
+# PM_ADV_ROOT is set (dynamically) while a Bedrock stratum checklist runs, so
+# the same helpers read and write that stratum's /etc/apt-fast.conf.
+aptfast_get() { grep -E "^$1=" "${PM_ADV_ROOT:-}/etc/apt-fast.conf" 2>/dev/null | head -1 | cut -d= -f2 | tr -d '"'; }
 aptfast_set() { # key value
-    touch /etc/apt-fast.conf
-    if grep -qE "^#?$1=" /etc/apt-fast.conf; then
-        sed -i -E "s|^#?$1=.*|$1=$2|" /etc/apt-fast.conf
+    local f="${PM_ADV_ROOT:-}/etc/apt-fast.conf"
+    mkdir -p "$(dirname "$f")" 2>/dev/null || true
+    touch "$f"
+    if grep -qE "^#?$1=" "$f"; then
+        sed -i -E "s|^#?$1=.*|$1=$2|" "$f"
     else
-        echo "$1=$2" >> /etc/apt-fast.conf
+        echo "$1=$2" >> "$f"
     fi
 }
 
