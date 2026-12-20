@@ -5,6 +5,29 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.11.2 — 2026-12-20
+
+### Dead Bedrock helpers removed
+
+An audit of the Bedrock modules for helpers nothing calls (and for wrappers of
+functions that no longer exist) removed five orphaned functions:
+
+- `bedrock_stratum_pm_edit_config` (016) — superseded by 091's raw file
+  editor (`bedrock_systui_edit_config`) when the 016 menu was removed.
+- `bedrock_aok_compat_summary` (018).
+- `bedrock_aok_catalog_arch_note` (072).
+- `bedrock_aok_oci_sources_edit` (089) — the `BEDROCK_AOK_OCI_SOURCES` file is
+  still read by the OCI fallback rows; only the unused editor was dropped.
+- `bedrock_systui_quote` (091) — the quoting helper outlived its call sites
+  (the stratum executor quotes its arguments itself).
+
+Every remaining `declare -F` guard in the Bedrock modules resolves to a defined
+function or an external command, and `resolve_url` in 072 is part of the
+heredoc patch written into `brl`, not module code.
+
+- Tests: `test-bedrock-full-strata-integration.sh` asserts the removed names
+  stay gone.
+
 ## 1.11.1 — 2026-12-20
 
 ### Dead host+Bedrock front door swept from 091

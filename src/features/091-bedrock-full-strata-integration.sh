@@ -107,10 +107,6 @@ bedrock_systui_exec() { # <stratum> <command-string>
     "$brl" strat -r "$st" /bin/sh -lc "$cmd"
 }
 
-bedrock_systui_quote() {
-    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\''/g")"
-}
-
 bedrock_systui_install_command() { # <manager> <validated package list>
     local pm="$1" pkgs="$2"
     case "$pm" in

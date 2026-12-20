@@ -108,15 +108,4 @@ bedrock_aok_refresh_urls_resilient() {
     fi
 }
 
-bedrock_aok_catalog_arch_note() {
-    local tag="$1" arch
-    arch=$(bedrock_aok_host_arch 2>/dev/null || uname -m 2>/dev/null || printf 'unknown')
-    case "$arch:$tag" in
-        arm64:amazonlinux|arm64:slackware)
-            printf 'unavailable on arm64 (upstream image server does not publish this architecture)\n'
-            ;;
-        *) return 1 ;;
-    esac
-}
-
 return 0 2>/dev/null || true

@@ -148,10 +148,4 @@ bedrock_aok_fetch_stratum_resilient() { # <tag>
     return 1
 }
 
-bedrock_aok_oci_sources_edit() {
-    mkdir -p "${BEDROCK_AOK_OCI_SOURCES%/*}" || return 1
-    [ -e "$BEDROCK_AOK_OCI_SOURCES" ] || printf '# tag|Menu label|registry/image:tag\n' > "$BEDROCK_AOK_OCI_SOURCES"
-    if declare -F safe_edit >/dev/null 2>&1; then safe_edit "$BEDROCK_AOK_OCI_SOURCES"; else "${EDITOR:-vi}" "$BEDROCK_AOK_OCI_SOURCES"; fi
-}
-
 return 0 2>/dev/null || true

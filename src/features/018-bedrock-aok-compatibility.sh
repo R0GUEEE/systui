@@ -181,15 +181,6 @@ bedrock_aok_compat_finalize() {
     bedrock_aok_compat_install_helper
 }
 
-bedrock_aok_compat_summary() {
-    local cap state line=''
-    for cap in bind_mount mount_ns user_ns pid_ns net_ns ipc_ns cgroup_ns cgroup seccomp; do
-        state=$(bedrock_aok_compat_capability_state "$cap" 2>/dev/null || printf unsupported)
-        line+="$cap=$state\n"
-    done
-    printf '%b' "$line"
-}
-
 if declare -F bedrock_aok_install >/dev/null 2>&1 \
     && ! declare -F _systui_base_bedrock_aok_install_compat >/dev/null 2>&1; then
     _systui_bedrock_install_def=$(declare -f bedrock_aok_install)

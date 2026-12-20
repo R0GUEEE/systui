@@ -177,32 +177,6 @@ bedrock_stratum_install_packages() { # <stratum> <space-separated packages>
     run_cmd "Install into $st [$pm]: $pkgs" "$brl" strat -r "$st" /bin/sh -lc "$cmd"
 }
 
-# Edit the stratum's primary package-manager configuration file via TUI:
-# stage it out, edit, then copy it back into the stratum.
-bedrock_stratum_pm_edit_config() { # <stratum> <pm>
-    local st="$1" pm="$2" f brl src
-    case "$pm" in
-        apt)    f=/etc/apt/apt.conf ;;
-        apk)    f=/etc/apk/repositories ;;
-        pacman) f=/etc/pacman.conf ;;
-        dnf)    f=/etc/dnf/dnf.conf ;;
-        yum)    f=/etc/yum.conf ;;
-        zypper) f=/etc/zypp/zypper.conf ;;
-        xbps)   f=/etc/xbps.d/00-repository-main.conf ;;
-        emerge) f=/etc/portage/make.conf ;;
-        opkg)   f=/etc/opkg/opkg.conf ;;
-        *) tui_msg "Config" "No known config path for $pm in $st."; return 1 ;;
-    esac
-    tui_yesno "Edit config for $st" "Open '$f' inside the '$st' stratum for editing?" || return 0
-    brl=$(bedrock_stratum_pm_brl) || return 1
-    src="${SYSTUI_TMP:?}/bedrock-stratum-${st}-pmconf"
-    : >"$src"
-    "$brl" strat -r "$st" /bin/sh -lc "cat '$f' 2>/dev/null" >"$src" 2>/dev/null || true
-    safe_edit "$src" || { rm -f "$src"; return 0; }
-    "$brl" strat -r "$st" /bin/sh -lc "cat > '$f' 2>/dev/null" <"$src" >>"${SYSTUI_TMP:?}/pkg" 2>&1 || true
-    rm -f "$src"
-}
-
 # In-stratum shell command for a read-only query of a stratum's manager
 # (search, info or list). Prints the command line; returns 1 for an unknown
 # manager or action.

@@ -43,6 +43,12 @@ source "$1"
 [ "$(systui_bedrock_install_target_menu demo)" = host ]
 ' _ "$F"
 
+# Helpers swept as dead in 1.11.2 must not come back.
+for dead in bedrock_stratum_pm_edit_config bedrock_aok_compat_summary \
+            bedrock_aok_catalog_arch_note bedrock_aok_oci_sources_edit bedrock_systui_quote; do
+    ! grep -rq "^${dead}()" "$ROOT/src/features" || { echo "dead helper is back: $dead" >&2; exit 1; }
+done
+
 # 093 keeps the wrappers and package naming, but no second target picker.
 G="$ROOT/src/features/093-bedrock-global-install-targets.sh"
 bash -n "$G"
