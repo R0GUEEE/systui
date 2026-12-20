@@ -13,17 +13,18 @@ grep -Fq 'bedrock_systui_scan_capabilities()' "$F"
 grep -Fq 'bedrock_systui_manager_rows_for()' "$F"
 grep -Fq 'for pm in apt nala apk pacman dnf yum zypper xbps emerge opkg aptfast aptitude yay paru snap nix flatpak pip3 pip pipx npm yarn pnpm cargo go gem composer brew' "$F"
 grep -Fq "nix) printf '/etc/nix/nix.conf" "$F"
-grep -Fq 'bedrock_systui_integrated_packages_menu()' "$F"
-grep -Fq 'menu_packages()' "$F"
-grep -Fq 'if bedrock_systui_is_installed; then' "$F"
 grep -Fq 'bedrock_aok_compat_finalize()' "$F"
+# 102 owns the Package Configuration front door: the old host+Bedrock front
+# door and its menu_packages override are gone.
+! grep -Fq 'bedrock_systui_integrated_packages_menu' "$F"
+! grep -q '^menu_packages()' "$F"
+! grep -Fq '_systui_packages_before_bedrock_full_integration' "$F"
 
 # the strata menus and the install-target surface moved here from 097
 grep -Fq 'bedrock_systui_package_managers_menu()' "$F"
 grep -Fq 'bedrock_systui_manager_menu()' "$F"
 grep -Fq 'systui_bedrock_install_target_menu()' "$F"
 grep -Fq 'systui_bedrock_stratum_multi_pm_install()' "$F"
-grep -Fq 'unset -f bedrock_systui_integrated_packages_menu' "$F"
 grep -Fq 'continue' "$F"
 ! grep -Fxq '097-runtime-menu-cleanup.sh' "$L"
 

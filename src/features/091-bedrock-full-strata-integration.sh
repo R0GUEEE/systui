@@ -328,52 +328,10 @@ bedrock_systui_package_managers_menu() {
     done
 }
 
-bedrock_systui_integrated_packages_menu() {
-    local c st pm class cfg key
-    local -a opts=()
-    bedrock_systui_scan_capabilities >/dev/null 2>&1 || true
-    opts+=(native "Host package/config menus [${PM:-unknown}]")
-    while IFS='|' read -r st pm class cfg; do
-        [ -n "$st" ] && [ -n "$pm" ] || continue
-        key="br_${st}_${pm}"
-        key=${key//[^A-Za-z0-9_]/_}
-        opts+=("$key" "$st → $pm [$class]")
-    done <<< "$(bedrock_systui_capability_rows)"
-    opts+=(rescan "Rescan Bedrock strata capabilities" back "Back")
-
-    while true; do
-        c=$(tui_menu "Packages — host + Bedrock" "Bedrock is installed; package managers discovered in strata are integrated below." "${opts[@]}") || return 0
-        case "$c" in
-            native) _systui_packages_before_bedrock_full_integration ;;
-            rescan)
-                bedrock_systui_scan_capabilities && tui_msg "Bedrock integration" "Strata capabilities rescanned. Reopen Packages to refresh the list."
-                ;;
-            back|'') return 0 ;;
-            br_*)
-                while IFS='|' read -r st pm class cfg; do
-                    key="br_${st}_${pm}"; key=${key//[^A-Za-z0-9_]/_}
-                    [ "$key" = "$c" ] || continue
-                    bedrock_systui_manager_menu "$st" "$pm" "$class" "$cfg"
-                    break
-                done <<< "$(bedrock_systui_capability_rows)"
-                ;;
-        esac
-    done
-}
-
-if declare -F menu_packages >/dev/null 2>&1 && ! declare -F _systui_packages_before_bedrock_full_integration >/dev/null 2>&1; then
-    _systui_saved_fn=$(declare -f menu_packages)
-    _systui_saved_fn=${_systui_saved_fn/#menu_packages /_systui_packages_before_bedrock_full_integration }
-    eval "$_systui_saved_fn"
-    unset _systui_saved_fn
-fi
-menu_packages() {
-    if bedrock_systui_is_installed; then
-        bedrock_systui_integrated_packages_menu
-    else
-        _systui_packages_before_bedrock_full_integration
-    fi
-}
+# The Package Configuration front door is owned by
+# 102-menu-consolidation.sh; this module no longer wraps menu_packages. The
+# phase-85 host+Bedrock front door it used to call was removed with that
+# override, so the obsolete private entry point is gone from the tree.
 
 if declare -F bedrock_aok_compat_finalize >/dev/null 2>&1 && ! declare -F _bedrock_aok_compat_finalize_before_full_integration >/dev/null 2>&1; then
     _systui_saved_fn=$(declare -f bedrock_aok_compat_finalize)
@@ -387,7 +345,7 @@ if declare -F bedrock_aok_compat_finalize >/dev/null 2>&1 && ! declare -F _bedro
 fi
 
 
-# --- install targets, stratum multi-install and the obsolete front door -----
+# --- install targets and stratum multi-install ------------------------------
 
 # Only offer install targets that Systui can actually operate. Previously a
 # stratum with no recognized system package manager appeared as [unknown] and
@@ -465,9 +423,5 @@ systui_bedrock_stratum_multi_pm_install() { # <stratum>
     done
 }
 
-# The phase-85 host+Bedrock front door was superseded by phase 86. Keeping the
-# helper defined serves no runtime purpose and makes introspection report a
-# second package front door, so remove only that obsolete private entry point.
-unset -f bedrock_systui_integrated_packages_menu 2>/dev/null || true
 
 return 0 2>/dev/null || true

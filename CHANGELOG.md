@@ -5,6 +5,23 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.11.1 — 2026-12-20
+
+### Dead host+Bedrock front door swept from 091
+
+- **Removed `bedrock_systui_integrated_packages_menu()` and its
+  `menu_packages` override** (with the
+  `_systui_packages_before_bedrock_full_integration` alias) from
+  `091-bedrock-full-strata-integration.sh`. `102-menu-consolidation.sh` owns
+  the Package Configuration front door, so the override was unreachable, and
+  the helper was `unset` again at the end of the module.
+- The `unset -f` line went with it; `menu_packages` now has just the original
+  006 definition and the final 102 one.
+- The `bedrock_aok_compat_finalize` wrapper stays — `bedrock_aok_install()`
+  resolves it at run time.
+- Tests: `tests/test-bedrock-full-strata-integration.sh` asserts the removed
+  names are gone and keeps the compat wrapper check.
+
 ## 1.11.0 — 2026-12-20
 
 ### One Bedrock strata module (097 retired)
