@@ -9559,132 +9559,6 @@ Really proceed?" || return 0
     esac && tui_msg "Reboot required" "Init packages installed.\nReview boot config, then reboot to switch to $t."
 }
 
-# ---- 2.6 Users -------------------------------------------------------------
-menu_users() {
-    while true; do
-        local c
-        c=$(tui_menu "Users" "User management:" \
-            add     "Add a user" \
-            del     "Delete a user" \
-            passwd  "Change a user's password" \
-            aging   "Password aging policy (per-user)" \
-            expire  "Force password change at next login" \
-            lock    "Lock an account" \
-            unlock  "Unlock an account" \
-            sudo    "Grant sudo (group)" \
-            nopass  "Grant passwordless sudo (drop-in)" \
-            sudoers "Manage systui sudoers drop-ins" \
-            sshkey  "Add an SSH authorized key for a user" \
-            groups  "Add user to extra groups" \
-            whois   "Show a user's details (id, groups, shell)" \
-            defaults "Defaults for NEW users (shell, skel)" \
-            list    "List human users" \
-            advanced "Advanced (system policy, sessions, login audit)" \
-            back    "Back") || return 0
-        case "$c" in
-            add)
-                local u p sh_
-                u=$(tui_input "New user" "Username:" "") || continue; [ -z "$u" ] && continue
-                sh_=$(tui_radio "Shell" "Login shell (SPACE to select):" \
-                    /bin/bash "Bash" on /bin/sh "sh" off /bin/zsh "Zsh" off) || continue
-                if command -v useradd >/dev/null; then
-                    run_cmd "useradd $u" useradd -m -s "$sh_" "$u"
-                else
-                    run_cmd "adduser $u" adduser -D -s "$sh_" "$u"   # busybox
-                fi
-                p=$(tui_password "Password" "Password for $u (blank = locked):")
-                [ -n "$p" ] && echo "$u:$p" | chpasswd ;;
-            del)
-                local u; u=$(tui_input "Delete user" "Username:" "") || continue; [ -z "$u" ] && continue
-                tui_yesno "Confirm" "Delete user '$u' AND their home directory?" || continue
-                run_cmd "Deleting $u" userdel -r "$u" ;;
-            passwd)
-                local u p
-                u=$(tui_input "Password" "Username:" "${SUDO_USER:-root}") || continue
-                p=$(tui_password "Password" "New password for $u:") || continue
-                [ -n "$p" ] && echo "$u:$p" | chpasswd && tui_msg "Done" "Password updated for $u." ;;
-            aging)
-                command -v chage >/dev/null || { tui_msg "N/A" "chage not available (shadow suite missing)."; continue; }
-                local u mx wn
-                u=$(tui_input "Aging" "Username:" "") || continue; [ -z "$u" ] && continue
-                mx=$(tui_input "Aging" "Max password age in days (-1 = never expires):" "-1") || continue
-                wn=$(tui_input "Aging" "Warn this many days before expiry:" "7") || continue
-                run_cmd "chage $u" chage -M "$mx" -W "$wn" "$u"
-                chage -l "$u" > ${SYSTUI_TMP}/usr 2>&1
-                tui_text "Aging policy: $u" ${SYSTUI_TMP}/usr ;;
-            expire)
-                local u; u=$(tui_input "Expire" "Force password change for user:" "") || continue
-                [ -n "$u" ] && run_cmd "passwd -e $u" passwd -e "$u" ;;
-            lock)
-                local u; u=$(tui_input "Lock" "Account to lock:" "") || continue
-                [ -n "$u" ] && run_cmd "usermod -L $u" usermod -L "$u" ;;
-            unlock)
-                local u; u=$(tui_input "Unlock" "Account to unlock:" "") || continue
-                [ -n "$u" ] && run_cmd "usermod -U $u" usermod -U "$u" ;;
-            sudo)
-                local u g="sudo"
-                getent group sudo >/dev/null || g="wheel"
-                u=$(tui_input "Sudo" "Add which user to the '$g' group?" "") || continue
-                [ -n "$u" ] && run_cmd "usermod -aG $g $u" usermod -aG "$g" "$u"
-                [ "$g" = wheel ] && tui_msg "Note" "Ensure '%wheel ALL=(ALL:ALL) ALL' is uncommented in sudoers (visudo)." ;;
-            nopass)
-                local u; u=$(tui_input "NOPASSWD" "Username for passwordless sudo:" "") || continue
-                [ -z "$u" ] && continue
-                echo "$u ALL=(ALL:ALL) NOPASSWD: ALL" > "/etc/sudoers.d/90-systui-$u"
-                chmod 0440 "/etc/sudoers.d/90-systui-$u"
-                if visudo -cf "/etc/sudoers.d/90-systui-$u" >/dev/null 2>&1; then
-                    tui_msg "Done" "Passwordless sudo granted to $u\n(/etc/sudoers.d/90-systui-$u)."
-                else
-                    rm -f "/etc/sudoers.d/90-systui-$u"
-                    tui_msg "Error" "visudo validation failed — change reverted."
-                fi ;;
-            sudoers)
-                local files f tags=()
-                files=$(ls /etc/sudoers.d/90-systui-* 2>/dev/null)
-                [ -z "$files" ] && { tui_msg "None" "No systui sudoers drop-ins found."; continue; }
-                for f in $files; do tags+=("$f" "$(cat "$f")"); done
-                f=$(tui_menu "sudoers drop-ins" "Select a drop-in to DELETE:" "${tags[@]}") || continue
-                tui_yesno "Confirm" "Delete $f?\n\nContents:\n$(cat "$f")" && rm -f "$f" && tui_msg "Removed" "$f deleted." ;;
-            sshkey)
-                local u home_dir key
-                u=$(tui_input "SSH key" "Username:" "${SUDO_USER:-root}") || continue
-                home_dir=$(user_home "$u")
-                [ -z "$home_dir" ] && { tui_msg "Error" "User $u not found."; continue; }
-                key=$(tui_input "SSH key" "Paste the public key (ssh-ed25519/ssh-rsa ...):" "") || continue
-                [ -z "$key" ] && continue
-                mkdir -p "$home_dir/.ssh"
-                echo "$key" >> "$home_dir/.ssh/authorized_keys"
-                chmod 700 "$home_dir/.ssh"; chmod 600 "$home_dir/.ssh/authorized_keys"
-                chown -R "$u" "$home_dir/.ssh"
-                tui_msg "Done" "Key appended to $home_dir/.ssh/authorized_keys." ;;
-            groups)
-                local u g
-                u=$(tui_input "Groups" "Username:" "") || continue
-                g=$(tui_input "Groups" "Comma-separated groups (e.g. video,audio,docker):" "") || continue
-                [ -n "$u" ] && [ -n "$g" ] && run_cmd "usermod -aG $g $u" usermod -aG "$g" "$u" ;;
-            whois)
-                local u; u=$(tui_input "User details" "Username:" "${SUDO_USER:-root}") || continue
-                [ -z "$u" ] && continue
-                { id "$u"; echo; getent passwd "$u"; echo
-                  command -v chage >/dev/null && chage -l "$u" 2>/dev/null
-                  echo; echo "Last logins:"; last -n 5 "$u" 2>/dev/null; } > ${SYSTUI_TMP}/usr 2>&1
-                tui_text "Details: $u" ${SYSTUI_TMP}/usr ;;
-            defaults)
-                command -v useradd >/dev/null || { tui_msg "N/A" "useradd defaults not available (busybox adduser)."; continue; }
-                local sh_
-                sh_=$(tui_radio "New-user defaults" "Default shell for NEW users (SPACE to select):\nCurrent: $(useradd -D | grep SHELL)" \
-                    /bin/bash "Bash" on /bin/sh "sh" off /bin/zsh "Zsh" off) || continue
-                [ -n "$sh_" ] && run_cmd "useradd -D -s $sh_" useradd -D -s "$sh_"
-                tui_msg "Note" "Files in /etc/skel are copied into every new user's home;\ndrop rc files there to pre-configure new accounts." ;;
-            list)
-                awk -F: '$3>=1000 && $3<65534 {printf "%-16s uid=%-6s %s\n",$1,$3,$7}' /etc/passwd > ${SYSTUI_TMP}/usr
-                tui_text "Human users" ${SYSTUI_TMP}/usr ;;
-            advanced) menu_user_advanced ;;
-            back) return 0 ;;
-        esac
-    done
-}
-
 # ---- 2.7 Storage -----------------------------------------------------------
 menu_storage() {
     while true; do
@@ -10373,47 +10247,45 @@ EOF
 }
 
 # ---- Advanced: Users ---------------------------------------------------------
-menu_user_advanced() {
-    while true; do
-        local c
-        c=$(tui_menu "Users — Advanced" "Advanced user policy & auditing:" \
-            policy   "System-wide password aging (login.defs)" \
-            defumask "System-wide default UMASK (login.defs)" \
-            sessions "Who is logged in now" \
-            lastlog  "Recent logins (all users)" \
-            back     "Back") || return 0
-        case "$c" in
-            policy)
-                [ -f /etc/login.defs ] || { tui_msg "N/A" "/etc/login.defs not found."; continue; }
-                local mx mn wa
-                mx=$(tui_input "Policy 1/3" "PASS_MAX_DAYS (99999 = never expire):" "$(awk '/^PASS_MAX_DAYS/{print $2}' /etc/login.defs)") || continue
-                mn=$(tui_input "Policy 2/3" "PASS_MIN_DAYS (min days between changes):" "$(awk '/^PASS_MIN_DAYS/{print $2}' /etc/login.defs)") || continue
-                wa=$(tui_input "Policy 3/3" "PASS_WARN_AGE (warn days before expiry):" "$(awk '/^PASS_WARN_AGE/{print $2}' /etc/login.defs)") || continue
-                cp /etc/login.defs "/etc/login.defs.bak.$(date +%s)"
-                sed -i -E "s/^PASS_MAX_DAYS[[:space:]]+.*/PASS_MAX_DAYS\t$mx/;
-                           s/^PASS_MIN_DAYS[[:space:]]+.*/PASS_MIN_DAYS\t$mn/;
-                           s/^PASS_WARN_AGE[[:space:]]+.*/PASS_WARN_AGE\t$wa/" /etc/login.defs
-                tui_msg "Done" "login.defs updated (applies to NEW accounts;\nuse the per-user Aging option for existing ones).\nBackup: /etc/login.defs.bak.*" ;;
-            defumask)
-                [ -f /etc/login.defs ] || { tui_msg "N/A" "/etc/login.defs not found."; continue; }
-                local m
-                m=$(tui_radio "UMASK" "Default UMASK in login.defs (SPACE to select):" \
-                    022 "022 — group/world readable" on \
-                    027 "027 — group readable only" off \
-                    077 "077 — owner only" off) || continue
-                [ -z "$m" ] && continue
-                cp /etc/login.defs "/etc/login.defs.bak.$(date +%s)"
-                sed -i -E "s/^UMASK[[:space:]]+.*/UMASK\t\t$m/" /etc/login.defs
-                tui_msg "Done" "UMASK $m set in login.defs." ;;
-            sessions)
-                { w; echo; echo "--- loginctl ---"; loginctl list-sessions 2>/dev/null; } > ${SYSTUI_TMP}/usr 2>&1
-                tui_text "Active sessions" ${SYSTUI_TMP}/usr ;;
-            lastlog)
-                { last -n 25 2>/dev/null; echo; lastlog 2>/dev/null | head -25; } > ${SYSTUI_TMP}/usr 2>&1
-                tui_text "Recent logins" ${SYSTUI_TMP}/usr ;;
-            back) return 0 ;;
-        esac
-    done
+# System-wide password aging in /etc/login.defs. The values are numeric fields
+# of a sed replacement, so they are validated before they touch the file.
+sysconfig_user_policy_aging() {
+    local f="${SYSTUI_LOGIN_DEFS:-/etc/login.defs}" mx mn wa
+    [ -f "$f" ] || { tui_msg "N/A" "$f not found."; return 0; }
+    mx=$(tui_input "Policy 1/3" "PASS_MAX_DAYS (99999 = never expire):" "$(awk '/^PASS_MAX_DAYS/{print $2}' "$f")") || return 0
+    mn=$(tui_input "Policy 2/3" "PASS_MIN_DAYS (min days between changes):" "$(awk '/^PASS_MIN_DAYS/{print $2}' "$f")") || return 0
+    wa=$(tui_input "Policy 3/3" "PASS_WARN_AGE (warn days before expiry):" "$(awk '/^PASS_WARN_AGE/{print $2}' "$f")") || return 0
+    [[ "$mx" =~ ^-?[0-9]+$ ]] || { tui_msg "Invalid" "PASS_MAX_DAYS must be an integer."; return 0; }
+    [[ "$mn" =~ ^[0-9]+$ ]]   || { tui_msg "Invalid" "PASS_MIN_DAYS must be a non-negative integer."; return 0; }
+    [[ "$wa" =~ ^[0-9]+$ ]]   || { tui_msg "Invalid" "PASS_WARN_AGE must be a non-negative integer."; return 0; }
+    cp "$f" "$f.bak.$(date +%s)"
+    sed -i -E "s/^PASS_MAX_DAYS[[:space:]]+.*/PASS_MAX_DAYS\t$mx/;
+               s/^PASS_MIN_DAYS[[:space:]]+.*/PASS_MIN_DAYS\t$mn/;
+               s/^PASS_WARN_AGE[[:space:]]+.*/PASS_WARN_AGE\t$wa/" "$f"
+    tui_msg "Done" "$f updated (applies to NEW accounts;\nuse the per-user Aging option for existing ones).\nBackup: $f.bak.*"
+}
+
+sysconfig_user_policy_umask() {
+    local f="${SYSTUI_LOGIN_DEFS:-/etc/login.defs}" m
+    [ -f "$f" ] || { tui_msg "N/A" "$f not found."; return 0; }
+    m=$(tui_radio "UMASK" "Default UMASK in login.defs (SPACE to select):" \
+        022 "022 — group/world readable" on \
+        027 "027 — group readable only" off \
+        077 "077 — owner only" off) || return 0
+    [ -z "$m" ] && return 0
+    cp "$f" "$f.bak.$(date +%s)"
+    sed -i -E "s/^UMASK[[:space:]]+.*/UMASK\t\t$m/" "$f"
+    tui_msg "Done" "UMASK $m set in login.defs."
+}
+
+sysconfig_user_show_sessions() {
+    { w; echo; echo "--- loginctl ---"; loginctl list-sessions 2>/dev/null; } > "${SYSTUI_TMP}/usr" 2>&1
+    tui_text "Active sessions" "${SYSTUI_TMP}/usr"
+}
+
+sysconfig_user_show_lastlog() {
+    { last -n 25 2>/dev/null; echo; lastlog 2>/dev/null | head -25; } > "${SYSTUI_TMP}/usr" 2>&1
+    tui_text "Recent logins" "${SYSTUI_TMP}/usr"
 }
 
 # ---- Advanced: Storage -------------------------------------------------------

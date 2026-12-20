@@ -5,6 +5,31 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.17.0 — 2026-12-20
+
+### Users menu fixes
+
+- **One Users menu.** `006-sysconfig.sh` still defined its own, older
+  `menu_users`, fully replaced by `054-sysconfig-audit-fixes.sh`; the
+  shadowed copy is removed.
+- **"Advanced user settings" is one screen.** The 055 wrapper opened a second
+  "Users — Advanced" menu for the policy items. It now offers new-user
+  defaults, system-wide password aging, default UMASK, active sessions and
+  recent logins directly, calling extracted helpers
+  (`sysconfig_user_policy_aging`, `sysconfig_user_policy_umask`,
+  `sysconfig_user_show_sessions`, `sysconfig_user_show_lastlog`).
+- **login.defs values are validated** before they reach `sed`: a value with a
+  slash or `&` used to corrupt the replacement. Max/min/warn days must be
+  integers (min/warn non-negative); a backup is still taken. The file path
+  honours `SYSTUI_LOGIN_DEFS` for tests.
+- **Passwords containing `:` are rejected** in "Add a user" and "Change
+  password" — chpasswd splits `user:password` at the first colon.
+- **SSH keys are not appended twice**: an existing identical line is reported
+  instead of duplicated.
+- **Adding to groups checks the names** first and reports unknown groups
+  instead of letting usermod fail.
+- Tests: new `tests/test-users-menu.sh` (13 checks).
+
 ## 1.16.1 — 2026-12-20
 
 ### File managers menu fixes

@@ -30,17 +30,24 @@ sysconfig_user_defaults() {
     run_cmd "Set new-user default shell to $sh_" useradd -D -s "$sh_"
 }
 
-if declare -F menu_user_advanced >/dev/null 2>&1 && ! declare -F _systui_base_menu_user_advanced_polish >/dev/null 2>&1; then
-    systui_alias_function menu_user_advanced _systui_base_menu_user_advanced_polish
-fi
+# One level: new-user defaults plus the system policy actions themselves (the
+# menu used to open a second "Users — Advanced" screen for the policy items).
 menu_user_advanced() {
     local c
-    c=$(tui_menu "Users — Advanced" "User defaults and advanced policy:" \
+    c=$(tui_menu "Users — Advanced" "User defaults and system policy:" \
         defaults "Defaults for NEW users (login shell; /etc/skel remains system template)" \
-        policy "Password policy, sessions and login audit" back "Back") || return 0
+        aging    "System-wide password aging (login.defs)" \
+        umask    "System-wide default UMASK (login.defs)" \
+        sessions "Who is logged in now" \
+        lastlog  "Recent logins (all users)" \
+        back     "Back") || return 0
     case "$c" in
         defaults) sysconfig_user_defaults ;;
-        policy) _systui_base_menu_user_advanced_polish ;;
+        aging)    sysconfig_user_policy_aging ;;
+        umask)    sysconfig_user_policy_umask ;;
+        sessions) sysconfig_user_show_sessions ;;
+        lastlog)  sysconfig_user_show_lastlog ;;
+        back|"")  return 0 ;;
     esac
 }
 
