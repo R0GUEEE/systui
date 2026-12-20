@@ -15,6 +15,12 @@ check() {
 check "feature is present exactly once" bash -c '[ "$(grep -Fxc "$2" "$1")" = 1 ]' _ "$LOAD" "$NAME"
 check "package manager menu exposes multi install" grep -Fq 'Install package managers (SPACE to select)' \
     "$ROOT/src/features/102-menu-consolidation.sh"
+check "install checklist catalogue includes the native managers" bash -c '
+    for row in "apt|apt-get|APT" "pacman|pacman|pacman" "dnf|dnf|DNF" "yum|yum|YUM" \
+               "zypper|zypper|zypper" "apk|apk|apk" "xbps|xbps-install|XBPS" "emerge|emerge|Portage/emerge"; do
+        grep -Fq "$row" "$1" || exit 1
+    done' _ "$FILE"
+check "native managers are skipped by the uninstall checklist" grep -Fq 'sysconfig_pm_multi_native "$tag" && continue' "$FILE"
 check "package manager menu exposes multi uninstall" grep -Fq 'Uninstall package managers (SPACE to select)' \
     "$ROOT/src/features/102-menu-consolidation.sh"
 check "multi install uses checklist" grep -Fq 'tui_check "Install package managers"' "$FILE"

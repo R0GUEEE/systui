@@ -5,6 +5,29 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.5.1 — 2026-12-19
+
+### Package Managers install checklist
+
+- **The Install package managers checklist lists the distribution-native
+  managers too** — APT, pacman, DNF, YUM, zypper, apk, XBPS and
+  Portage/emerge — so the checklist covers the same 26 managers as the
+  Package Managers menu (it previously omitted the eight native ones). Each
+  row shows its state: installed, not installed, or "not available for this
+  distro" when the host's package manager has no package for that manager.
+- **A native manager installs through the host's package manager** where a
+  mapping exists — dnf on Debian/Ubuntu and Arch, yum on Debian/Ubuntu,
+  pacman on Debian/Ubuntu (`pacman-package-manager`) and Alpine, zypper on
+  APT/RPM hosts, apt on RPM hosts and Alpine, XBPS on Alpine. The unattended
+  installer layer gained `sysconfig_pm_auto_<manager>` functions for all
+  eight (through `sysconfig_pm_auto_native_manager`), and
+  `sysconfig_pm_auto_command` knows each probe command.
+- **Native managers are never offered by Uninstall package managers**: removing
+  the host's own package manager in bulk is not something the menu should
+  offer.
+- The Bedrock-aware status label (`092-bedrock-native-pm-status.sh`) uses the
+  same native-manager rule as the host checklist.
+
 ## 1.5.0 — 2026-12-19
 
 ### Package Managers menu

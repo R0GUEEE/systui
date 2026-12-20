@@ -21,6 +21,9 @@ sysconfig_pm_native_status() { # <tag> <command>
     local tag="$1" cmd="$2" host strata
     if command -v "$cmd" >/dev/null 2>&1; then
         host='installed'
+    elif declare -F sysconfig_pm_multi_native >/dev/null 2>&1 && sysconfig_pm_multi_native "$tag"; then
+        if sysconfig_pm_multi_package "$tag" >/dev/null 2>&1; then host='not installed'
+        else host='not available for this distro'; fi
     elif sysconfig_pm_multi_package "$tag" >/dev/null 2>&1; then
         host='not installed'
     elif sysconfig_pm_multi_special_installer "$tag" >/dev/null 2>&1; then

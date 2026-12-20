@@ -1145,11 +1145,19 @@ apt-fast and Nala helpers each have their own list (the apt-fast and Nala
 checklists write `/etc/apt-fast.conf` and `/etc/nala/nala.conf` directly).
 
 **Install package managers** (the SPACE-to-select checklist) installs everything
-you select without a single follow-up prompt. Each manager has an automatic
-strategy with fallbacks — native package, official unattended installer, npm
-global, corepack, cargo, official tarball, GitHub release binary or AUR build —
-and every helper runs with stdin closed so upstream installers cannot block on a
-question. The run ends with a log summary of which managers are now available.
+you select without a single follow-up prompt. It lists the same 26 managers as
+the menu, including the distribution-native ones (APT, pacman, DNF, YUM,
+zypper, apk, XBPS, Portage/emerge) with their state — installed, not installed,
+or "not available for this distro". A native manager is installed through the
+host's package manager when this distribution ships it (for example dnf on
+Debian/Ubuntu and Arch, pacman on Debian/Ubuntu and Alpine, apt on RPM hosts
+and Alpine). Each manager has an automatic strategy with fallbacks — native
+package, official unattended installer, npm global, corepack, cargo, official
+tarball, GitHub release binary or AUR build — and every helper runs with stdin
+closed so upstream installers cannot block on a question. The run ends with a
+log summary of which managers are now available. **Uninstall package managers**
+lists installed managers only; distribution-native managers are never offered
+there.
 
 Automation hooks: `SYSTUI_PM_INSTALL_MODE=menu` restores the old method prompts,
 `SYSTUI_PM_AUTO_<TAG>="command"` overrides one manager's install command (for

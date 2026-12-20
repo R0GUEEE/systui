@@ -31,12 +31,28 @@ check "final ARG_MAX cleanup still loads last" bash -c '
     z=$(grep -vE "^[[:space:]]*(#|$)" "$1" | tail -n1)
     case "$z" in *rootfs-ish-argmax-cleanup.sh) exit 0 ;; *) exit 1 ;; esac' _ "$LOAD"
 
+cattags=$(mktemp)
+grep -oE "'[a-z][a-z0-9]*\|[a-z0-9-]+\|[^']*'" "$MULTI" | cut -d"'" -f2 | cut -d'|' -f1 | sort -u > "$cattags"
+check "the catalogue lists all 26 package managers" test "$(wc -l < "$cattags" | tr -d ' ')" -eq 26
 check "every catalogue manager has an automatic installer" bash -c '
     missing=""
-    for tag in $(sed -n "s/^[[:space:]]*\([a-z]*\)|[a-z0-9-]*|.*/\1/p" "$1" | sort -u); do
-        grep -q "^sysconfig_pm_auto_${tag}() {" "$2" || missing="$missing $tag"
-    done
-    [ -z "$missing" ] || { echo "no auto installer:$missing"; exit 1; }' _ "$MULTI" "$AUTO"
+    while IFS= read -r tag; do
+        [ -n "$tag" ] || continue
+        grep -q "^sysconfig_pm_auto_${tag}() {" "$1" || missing="$missing $tag"
+    done < "$2"
+    [ -z "$missing" ] || { echo "no auto installer:$missing"; exit 1; }' _ "$AUTO" "$cattags"
+rm -f "$cattags"
+
+check "the install checklist lists the distribution-native managers" bash -c '
+    for row in "apt|apt-get|APT" "pacman|pacman|pacman" "dnf|dnf|DNF" "yum|yum|YUM" \
+               "zypper|zypper|zypper" "apk|apk|apk" "xbps|xbps-install|XBPS" "emerge|emerge|Portage/emerge"; do
+        grep -Fq "$row" "$1" || { echo "missing $row"; exit 1; }
+    done' _ "$MULTI"
+
+check "native managers are never offered for bulk uninstall" bash -c '
+    grep -q "sysconfig_pm_multi_native \"\$tag\" && continue" "$1"' _ "$MULTI"
+
+check "native managers install through the host package mapping" contains "$AUTO" 'sysconfig_pm_auto_native_manager()'
 
 check "auto layer redirects the special installer hook" contains "$AUTO" 'sysconfig_pm_multi_special_installer() {'
 check "auto layer keeps a menu-mode escape hatch" contains "$AUTO" 'SYSTUI_PM_INSTALL_MODE:-auto}" = menu'
@@ -104,7 +120,7 @@ check "auto install routes through the native package manager" bash -c '
 
 check "absent managers get an unattended installer for every tag" bash -c '
     . "$1"
-    for tag in aptfast nala aptitude flatpak snap pip pipx npm pnpm yarn cargo gem composer go yay paru nix brew; do
+    for tag in apt pacman dnf yum zypper apk xbps emerge aptfast nala aptitude flatpak snap pip pipx npm pnpm yarn cargo gem composer go yay paru nix brew; do
         fn="sysconfig_pm_auto_${tag}"
         declare -F "$fn" >/dev/null 2>&1 || { echo "missing $fn"; exit 1; }
     done' _ "$tmp/probe.sh"

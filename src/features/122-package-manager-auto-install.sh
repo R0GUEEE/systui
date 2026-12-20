@@ -23,6 +23,14 @@ SYSTUI_PM_INSTALL_MODE=${SYSTUI_PM_INSTALL_MODE:-auto}
 # Verification command for a catalogue tag (used for status and summaries).
 sysconfig_pm_auto_command() { # <tag>
     case "$1" in
+        apt) printf 'apt-get\n' ;;
+        pacman) printf 'pacman\n' ;;
+        dnf) printf 'dnf\n' ;;
+        yum) printf 'yum\n' ;;
+        zypper) printf 'zypper\n' ;;
+        apk) printf 'apk\n' ;;
+        xbps) printf 'xbps-install\n' ;;
+        emerge) printf 'emerge\n' ;;
         aptfast) printf 'apt-fast\n' ;;
         nala) printf 'nala\n' ;;
         aptitude) printf 'aptitude\n' ;;
@@ -135,6 +143,31 @@ sysconfig_pm_auto_github_binary() { # <description> <owner/repo> <asset-pattern>
 }
 
 # --- per-manager automatic strategies ---------------------------------------
+
+# --- distribution-native managers -------------------------------------------
+# Offered in the install checklist so the full manager set is visible. They
+# are installed through the host's package manager when a package mapping
+# exists for this distribution (sysconfig_pm_multi_package), and reported as
+# unavailable otherwise.
+sysconfig_pm_auto_native_manager() { # <tag>
+    local tag="$1" pkg
+    pkg=$(sysconfig_pm_multi_package "$tag" 2>/dev/null || true)
+    if [ -z "$pkg" ]; then
+        log "systui: $tag is not provided as a package by ${PM:-this distro}"
+        return 1
+    fi
+    sysconfig_pm_auto_native "$pkg" || true
+    sysconfig_pm_auto_present "$tag"
+}
+
+sysconfig_pm_auto_apt() { sysconfig_pm_auto_present apt && return 0; sysconfig_pm_auto_native_manager apt; }
+sysconfig_pm_auto_pacman() { sysconfig_pm_auto_present pacman && return 0; sysconfig_pm_auto_native_manager pacman; }
+sysconfig_pm_auto_dnf() { sysconfig_pm_auto_present dnf && return 0; sysconfig_pm_auto_native_manager dnf; }
+sysconfig_pm_auto_yum() { sysconfig_pm_auto_present yum && return 0; sysconfig_pm_auto_native_manager yum; }
+sysconfig_pm_auto_zypper() { sysconfig_pm_auto_present zypper && return 0; sysconfig_pm_auto_native_manager zypper; }
+sysconfig_pm_auto_apk() { sysconfig_pm_auto_present apk && return 0; sysconfig_pm_auto_native_manager apk; }
+sysconfig_pm_auto_xbps() { sysconfig_pm_auto_present xbps && return 0; sysconfig_pm_auto_native_manager xbps; }
+sysconfig_pm_auto_emerge() { sysconfig_pm_auto_present emerge && return 0; sysconfig_pm_auto_native_manager emerge; }
 
 sysconfig_pm_auto_aptfast() {
     sysconfig_pm_auto_present aptfast && return 0

@@ -3,13 +3,26 @@
 # SYSTEM CONFIGURATION — PACKAGE MANAGER MULTI-INSTALL / UNINSTALL
 ###############################################################################
 
+# The distribution-native managers come first so the full manager set (the same
+# 26 managers the Package Managers menu lists) is visible in the checklist.
 sysconfig_pm_multi_catalogue() {
     printf '%s\n' \
+        'apt|apt-get|APT' 'pacman|pacman|pacman' 'dnf|dnf|DNF' 'yum|yum|YUM' \
+        'zypper|zypper|zypper' 'apk|apk|apk' 'xbps|xbps-install|XBPS' 'emerge|emerge|Portage/emerge' \
         'aptfast|apt-fast|apt-fast' 'nala|nala|Nala' 'aptitude|aptitude|aptitude' \
         'flatpak|flatpak|Flatpak' 'snap|snap|Snap' 'pip|pip3|pip' 'pipx|pipx|pipx' \
         'npm|npm|npm' 'pnpm|pnpm|pnpm' 'yarn|yarn|Yarn' 'cargo|cargo|Cargo' \
         'gem|gem|RubyGems' 'composer|composer|Composer' 'go|go|Go' \
         'yay|yay|yay' 'paru|paru|paru' 'nix|nix|Nix' 'brew|brew|Homebrew/Linuxbrew'
+}
+
+# Distribution-native managers: listed in the install checklist, never offered
+# for bulk removal (they belong to their own package manager's menu).
+sysconfig_pm_multi_native() { # <tag>
+    case "$1" in
+        apt|pacman|dnf|yum|zypper|apk|xbps|emerge) return 0 ;;
+        *) return 1 ;;
+    esac
 }
 
 sysconfig_pm_multi_package() {
@@ -22,6 +35,16 @@ sysconfig_pm_multi_package() {
         pipx) case "${PM:-}" in pacman) printf 'python-pipx\n';; apk) printf 'py3-pipx\n';; *) printf 'pipx\n';; esac ;;
         npm) printf 'npm\n' ;; cargo) printf 'cargo\n' ;; gem) printf 'ruby\n' ;; composer) printf 'composer\n' ;;
         go) case "${PM:-}" in apt) printf 'golang-go\n';; dnf|yum|zypper) printf 'golang\n';; *) printf 'go\n';; esac ;;
+        # Distribution-native managers: only where this host's package manager
+        # is known to carry the other distribution's manager.
+        apt)    case "${PM:-}" in apt|dnf|yum|apk) printf 'apt\n' ;; *) return 1 ;; esac ;;
+        pacman) case "${PM:-}" in pacman) printf 'pacman\n' ;; apt) printf 'pacman-package-manager\n' ;; apk) printf 'pacman\n' ;; *) return 1 ;; esac ;;
+        dnf)    case "${PM:-}" in dnf|apt|pacman) printf 'dnf\n' ;; *) return 1 ;; esac ;;
+        yum)    case "${PM:-}" in yum|dnf|apt) printf 'yum\n' ;; *) return 1 ;; esac ;;
+        zypper) case "${PM:-}" in zypper|apt|dnf|yum|pacman) printf 'zypper\n' ;; *) return 1 ;; esac ;;
+        apk)    [ "${PM:-}" = apk ] && printf 'apk\n' || return 1 ;;
+        xbps)   case "${PM:-}" in xbps|apk) printf 'xbps\n' ;; *) return 1 ;; esac ;;
+        emerge) [ "${PM:-}" = emerge ] && printf 'portage\n' || return 1 ;;
         *) return 1 ;;
     esac
 }
@@ -36,6 +59,9 @@ sysconfig_pm_multi_install() {
     while IFS='|' read -r tag cmd label; do
         [ -n "$tag" ] || continue
         if command -v "$cmd" >/dev/null 2>&1; then state='installed'
+        elif sysconfig_pm_multi_native "$tag"; then
+            if sysconfig_pm_multi_package "$tag" >/dev/null 2>&1; then state='not installed'
+            else state='not available for this distro'; fi
         elif sysconfig_pm_multi_package "$tag" >/dev/null 2>&1; then state='not installed'
         elif sysconfig_pm_multi_special_installer "$tag" >/dev/null 2>&1; then state='not installed — upstream installer'
         elif [ "$tag" = pnpm ] || [ "$tag" = yarn ]; then state='not installed — npm global install'
@@ -65,10 +91,14 @@ sysconfig_pm_multi_uninstall() {
     while IFS='|' read -r tag cmd label; do
         [ -n "$tag" ] || continue
         command -v "$cmd" >/dev/null 2>&1 || continue
+        # A distribution-native manager is never removed in bulk: removing apt,
+        # pacman, dnf or apk with the host's package manager is how a system
+        # stops being a system.
+        sysconfig_pm_multi_native "$tag" && continue
         opts+=("$tag" "$label — installed" off)
     done <<< "$(sysconfig_pm_multi_catalogue)"
     if [ "${#opts[@]}" -eq 0 ]; then tui_msg "Package Managers" "No removable package managers from the catalogue were detected."; return 0; fi
-    selected=$(tui_check "Uninstall package managers" "SPACE selects installed managers; ENTER removes all selected managers." "${opts[@]}") || return 0
+    selected=$(tui_check "Uninstall package managers" "SPACE selects installed managers; ENTER removes all selected managers. Native distribution managers are not offered here." "${opts[@]}") || return 0
     selected=${selected//\"/}; [ -n "${selected//[[:space:]]/}" ] || return 0
     for tag in $selected; do
         case "$tag" in

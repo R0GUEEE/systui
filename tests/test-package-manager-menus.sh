@@ -13,6 +13,7 @@ export ROOT
 FEATURES="$ROOT/src/features"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
+export tmp
 
 fail=0
 check() {
@@ -60,7 +61,7 @@ tui_menu_no_tags() {
 menu_package_managers
 EOF
 
-if ROOT="$ROOT" tmp="$tmp" PATH="$tmp/bin:$PATH" \
+if PATH="$tmp/bin:$PATH" \
     SYSTUI_LIBDIR="$ROOT" SYSTUI_TMP="$tmp/systui" LOGFILE="$tmp/systui.log" \
     HOME="$tmp/home" DIALOG=true TERM=xterm bash "$tmp/walk.sh"; then
     check "the Package Managers menu opens once" \
@@ -117,7 +118,7 @@ EOF2
 exit "$bad"
 EOF
 
-if ROOT="$ROOT" tmp="$tmp" PATH="$tmp/bin:$PATH" \
+if PATH="$tmp/bin:$PATH" \
     SYSTUI_LIBDIR="$ROOT" SYSTUI_TMP="$tmp/systui" LOGFILE="$tmp/systui.log" \
     HOME="$tmp/home" DIALOG=true TERM=xterm bash "$tmp/checklists.sh"; then
     check "every manager's config option opens a space-to-select checklist" true
@@ -157,6 +158,21 @@ done
 EOF
 check "every package manager has its own configuration checklist function" \
     env ROOT="$ROOT" bash "$tmp/checklists-defined.sh"
+
+# --- the install checklist covers every manager the menu lists ---------------
+cat > "$tmp/catalogue.sh" <<'EOF'
+set -e
+. "$ROOT/src/core/config.sh" >/dev/null 2>&1
+. "$ROOT/src/core/common.sh" >/dev/null 2>&1
+. "$ROOT/src/core/tui-widgets.sh" >/dev/null 2>&1
+. "$ROOT/src/features/006-sysconfig.sh"
+. "$ROOT/src/features/020-package-manager-multiselect.sh"
+systui_pm_catalogue | cut -d'|' -f1 | sort -u > "$tmp/menu.tags"
+sysconfig_pm_multi_catalogue | cut -d'|' -f1 | sort -u > "$tmp/install.tags"
+diff -u "$tmp/menu.tags" "$tmp/install.tags"
+EOF
+check "the install checklist lists every manager the menu offers" \
+    env ROOT="$ROOT" tmp="$tmp" bash "$tmp/catalogue.sh"
 
 printf '\nPackage manager menus: %d failed\n' "$fail"
 [ "$fail" -eq 0 ]
