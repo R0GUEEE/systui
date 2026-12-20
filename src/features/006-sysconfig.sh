@@ -3855,6 +3855,23 @@ pm_adv_has() { # <selection> <tag>
     return 1
 }
 
+# Run a package-manager command in the current configuration scope: directly on
+# the host, or inside the Bedrock stratum (via brl) when a stratum checklist is
+# being shown (PM_ADV_STRATUM). Used by command-driven checklists (flatpak,
+# nala version probe).
+pm_adv_quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\''/g")"; }
+
+pm_adv_run() {
+    local st="${PM_ADV_STRATUM:-}" cmd="" a
+    if [ -n "$st" ]; then
+        declare -F bedrock_systui_exec >/dev/null 2>&1 || return 127
+        for a in "$@"; do cmd="$cmd $(pm_adv_quote "$a")"; done
+        bedrock_systui_exec "$st" "${cmd# }"
+    else
+        "$@"
+    fi
+}
+
 # Writes a managed block into a config file, replacing any previous block.
 pm_adv_write_block() { # <file> <marker> <content-on-stdin>
     local f="$1" marker="$2" tmp
@@ -4045,13 +4062,14 @@ pm_adv_aptfast() {
 }
 
 pm_adv_nala() {
-    local f=/etc/nala/nala.conf o ver classic=1
-    ver=$(nala --version 2>/dev/null | head -n 1 || true)
+    local root="${PM_ADV_ROOT:-}" f o ver classic=1
+    f="$root/etc/nala/nala.conf"
+    ver=$(pm_adv_run nala --version 2>/dev/null | head -n 1 || true)
     case "$ver" in
         ''|*' 0.1[0-5].'*) classic=1 ;;
         *) classic=0 ;;
     esac
-    o=$(tui_check "nala — configuration" "SPACE toggles, ENTER writes $f:" \
+    o=$(tui_check "${PM_ADV_PREFIX:-}nala — configuration" "SPACE toggles, ENTER writes $f:" \
         autoupdate  "Update the package list automatically (auto_update)" "$(pm_adv_state grep -q '^auto_update *= *true' "$f")" \
         autoremove  "Remove unused packages after operations (auto_remove)" "$(pm_adv_state grep -q '^auto_remove *= *true' "$f")" \
         fullupgrade "Use full-upgrade behaviour for upgrade (full_upgrade)" "$(pm_adv_state grep -q '^full_upgrade *= *true' "$f")" \
@@ -4539,34 +4557,42 @@ pm_adv_opkg() {
 
 pm_adv_flatpak() {
     local o v
-    command -v flatpak >/dev/null 2>&1 || { tui_msg "Flatpak" "Flatpak is not installed."; return 1; }
-    o=$(tui_check "Flatpak — configuration" "SPACE toggles, ENTER applies:" \
-        flathub   "Add the Flathub remote" "$(pm_adv_state sh -c 'flatpak remotes --columns=name 2>/dev/null | grep -qx flathub')" \
-        langen    "Install language packs for English only (languages=en)" "$(pm_adv_state sh -c 'flatpak config --get languages 2>/dev/null | grep -qx en')" \
-        langall   "Install language packs for all locales (languages=*)" "$(pm_adv_state sh -c 'flatpak config --get languages 2>/dev/null | grep -qxF "*all*"')" \
-        extralang "Add extra languages (extra-languages)" "$(pm_adv_state sh -c 'flatpak config --get extra-languages 2>/dev/null | grep -q .')" \
-        reportos  "Report OS information to remotes (report-os-info)" "$(pm_adv_state sh -c 'flatpak config --get report-os-info 2>/dev/null | grep -qx true')" \
+    if [ -z "${PM_ADV_STRATUM:-}" ]; then
+        command -v flatpak >/dev/null 2>&1 || { tui_msg "Flatpak" "Flatpak is not installed."; return 1; }
+    fi
+    # State probes and writes go through pm_adv_run: flatpak itself on the host,
+    # the Bedrock stratum's own flatpak via brl for a stratum checklist.
+    pm_adv_flatpak_has_remote() { pm_adv_run flatpak remotes --columns=name 2>/dev/null | grep -qx "$1"; }
+    pm_adv_flatpak_cfg_is() { pm_adv_run flatpak config --get "$1" 2>/dev/null | grep -qxF "$2"; }
+    pm_adv_flatpak_cfg_set() { pm_adv_run flatpak config --get "$1" 2>/dev/null | grep -q .; }
+    o=$(tui_check "${PM_ADV_PREFIX:-}Flatpak — configuration" "SPACE toggles, ENTER applies:" \
+        flathub   "Add the Flathub remote" "$(pm_adv_state pm_adv_flatpak_has_remote flathub)" \
+        langen    "Install language packs for English only (languages=en)" "$(pm_adv_state pm_adv_flatpak_cfg_is languages en)" \
+        langall   "Install language packs for all locales (languages=*)" "$(pm_adv_state pm_adv_flatpak_cfg_is languages '*all*')" \
+        extralang "Add extra languages (extra-languages)" "$(pm_adv_state pm_adv_flatpak_cfg_set extra-languages)" \
+        reportos  "Report OS information to remotes (report-os-info)" "$(pm_adv_state pm_adv_flatpak_cfg_is report-os-info true)" \
         unused    "Remove unused runtimes now" off) || return 0
+    unset -f pm_adv_flatpak_has_remote pm_adv_flatpak_cfg_is pm_adv_flatpak_cfg_set
     if pm_adv_has "$o" flathub; then
-        run_cmd "Adding Flathub" flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+        run_cmd "Adding Flathub" pm_adv_run flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
     fi
     if pm_adv_has "$o" langen; then
-        flatpak config --set languages "en" >/dev/null 2>&1 || true
+        pm_adv_run flatpak config --set languages "en" >/dev/null 2>&1 || true
     elif pm_adv_has "$o" langall; then
-        flatpak config --set languages "*" >/dev/null 2>&1 || true
+        pm_adv_run flatpak config --set languages "*" >/dev/null 2>&1 || true
     fi
     if pm_adv_has "$o" extralang; then
         v=$(tui_input "extra-languages" "Semicolon-separated extra locales (e.g. de;fr):" "") || v=""
         v=$(printf '%s' "$v" | tr -cd 'A-Za-z0-9_;@.-')
-        [ -n "$v" ] && flatpak config --set extra-languages "$v" >/dev/null 2>&1 || true
+        [ -n "$v" ] && pm_adv_run flatpak config --set extra-languages "$v" >/dev/null 2>&1 || true
     fi
     if pm_adv_has "$o" reportos; then
-        flatpak config --set report-os-info true >/dev/null 2>&1 || true
+        pm_adv_run flatpak config --set report-os-info true >/dev/null 2>&1 || true
     else
-        flatpak config --set report-os-info false >/dev/null 2>&1 || true
+        pm_adv_run flatpak config --set report-os-info false >/dev/null 2>&1 || true
     fi
-    pm_adv_has "$o" unused && run_cmd "Removing unused runtimes" flatpak uninstall --unused -y
-    tui_msg "Applied" "Flatpak configuration updated.\nRemotes:\n$(flatpak remotes --columns=name 2>/dev/null | tr '\n' ' ')"
+    pm_adv_has "$o" unused && run_cmd "Removing unused runtimes" pm_adv_run flatpak uninstall --unused -y
+    tui_msg "Applied" "Flatpak configuration updated.\nRemotes:\n$(pm_adv_run flatpak remotes --columns=name 2>/dev/null | tr '\n' ' ')"
 }
 
 pm_adv_snap() {
@@ -4592,10 +4618,14 @@ pm_adv_snap() {
 }
 
 pm_adv_nix() {
-    local f o
-    f="${HOME}/.config/nix/nix.conf"
-    [ "$(id -u)" -eq 0 ] && f=/etc/nix/nix.conf
-    o=$(tui_check "Nix — configuration" "SPACE toggles, ENTER writes $f:" \
+    local root="${PM_ADV_ROOT:-}" f o
+    if [ -n "$root" ]; then
+        f="$root/etc/nix/nix.conf"
+    else
+        f="${HOME}/.config/nix/nix.conf"
+        [ "$(id -u)" -eq 0 ] && f=/etc/nix/nix.conf
+    fi
+    o=$(tui_check "${PM_ADV_PREFIX:-}Nix — configuration" "SPACE toggles, ENTER writes $f:" \
         flakes      "Enable flakes and the new nix command" "$(pm_adv_state grep -q 'experimental-features.*flakes' "$f")" \
         autooptimise "Automatically optimise the store" "$(pm_adv_state grep -q '^auto-optimise-store = true' "$f")" \
         keepoutputs "Keep build outputs for development shells" "$(pm_adv_state grep -q '^keep-outputs = true' "$f")" \
@@ -4712,24 +4742,41 @@ pm_adv_brew() {
 }
 
 pm_adv_lang() { # <id>
-    local id="$1" f o reg marker i last
+    local id="$1" root="${PM_ADV_ROOT:-}" rhome="$HOME" f o reg marker i last
     local -a lines=()
-    case "$id" in
-        pip)      f="${HOME}/.config/pip/pip.conf";              marker=pip ;;
-        pipx)     f="${HOME}/.config/pipx/config";               marker=pipx ;;
-        npm)      f="${HOME}/.npmrc";                            marker=npm ;;
-        pnpm)     f="${HOME}/.config/pnpm/rc";                   marker=pnpm ;;
-        yarn)     f="${HOME}/.yarnrc";                           marker=yarn ;;
-        cargo)    f="${HOME}/.cargo/config.toml";                marker=cargo ;;
-        gem)      f="${HOME}/.gemrc";                            marker=gem ;;
-        composer) f="${HOME}/.config/composer/config.json";      marker=composer ;;
-        go)       f="${HOME}/.config/go/env";                    marker=go ;;
-        *) return 1 ;;
-    esac
+    # In a Bedrock stratum the manager's system-wide file inside the stratum is
+    # edited (the paths bedrock_systui_pm_config_path reports); the stratum's
+    # root home stands in for $HOME in the values written to the file.
+    if [ -n "$root" ]; then
+        rhome=/root
+        case "$id" in
+            pip)      f="$root/etc/pip.conf";                         marker=pip ;;
+            npm)      f="$root/etc/npmrc";                            marker=npm ;;
+            pnpm)     f="$root/etc/pnpmrc";                           marker=pnpm ;;
+            yarn)     f="$root/etc/yarnrc";                           marker=yarn ;;
+            cargo)    f="$root/root/.cargo/config.toml";              marker=cargo ;;
+            gem)      f="$root/etc/gemrc";                            marker=gem ;;
+            composer) f="$root/root/.config/composer/config.json";    marker=composer ;;
+            *) return 1 ;;
+        esac
+    else
+        case "$id" in
+            pip)      f="${HOME}/.config/pip/pip.conf";              marker=pip ;;
+            pipx)     f="${HOME}/.config/pipx/config";               marker=pipx ;;
+            npm)      f="${HOME}/.npmrc";                            marker=npm ;;
+            pnpm)     f="${HOME}/.config/pnpm/rc";                   marker=pnpm ;;
+            yarn)     f="${HOME}/.yarnrc";                           marker=yarn ;;
+            cargo)    f="${HOME}/.cargo/config.toml";                marker=cargo ;;
+            gem)      f="${HOME}/.gemrc";                            marker=gem ;;
+            composer) f="${HOME}/.config/composer/config.json";      marker=composer ;;
+            go)       f="${HOME}/.config/go/env";                    marker=go ;;
+            *) return 1 ;;
+        esac
+    fi
 
     case "$id" in
         pip)
-            o=$(tui_check "pip — configuration" "SPACE toggles, ENTER writes $f:" \
+            o=$(tui_check "${PM_ADV_PREFIX:-}pip — configuration" "SPACE toggles, ENTER writes $f:" \
                 nocache        "Disable the download cache" "$(pm_adv_state grep -q 'no-cache-dir *= *true' "$f")" \
                 usermode       "Install to the user site by default" "$(pm_adv_state grep -q 'user *= *true' "$f")" \
                 breaksystem    "Allow installs outside a virtualenv" "$(pm_adv_state grep -q 'break-system-packages *= *true' "$f")" \
@@ -4769,7 +4816,7 @@ pm_adv_lang() { # <id>
                 fi
             } | pm_adv_write_block "$f" "$marker" ;;
         pipx)
-            o=$(tui_check "pipx — configuration" "SPACE toggles, ENTER writes $f:" \
+            o=$(tui_check "${PM_ADV_PREFIX:-}pipx — configuration" "SPACE toggles, ENTER writes $f:" \
                 nointeraction "Never prompt during operations (PIPX_DEFAULT_PYTHON_ARGS)" "$(pm_adv_state grep -q '^PIPX_DEFAULT_PYTHON_ARGS=' "$f")" \
                 python        "Default Python interpreter (PIPX_DEFAULT_PYTHON)" "$(pm_adv_state grep -q '^PIPX_DEFAULT_PYTHON=' "$f")" \
                 homedir       "pipx home directory (PIPX_HOME)" "$(pm_adv_state grep -q '^PIPX_HOME=' "$f")" \
@@ -4786,15 +4833,15 @@ pm_adv_lang() { # <id>
                     echo "PIPX_DEFAULT_PYTHON=$reg"
                 fi
                 if pm_adv_has "$o" homedir; then
-                    reg=$(tui_input "PIPX_HOME" "pipx home directory:" "$HOME/.local/pipx") || reg="$HOME/.local/pipx"
+                    reg=$(tui_input "PIPX_HOME" "pipx home directory:" "$rhome/.local/pipx") || reg="$rhome/.local/pipx"
                     echo "PIPX_HOME=$reg"
                 fi
                 if pm_adv_has "$o" bindir; then
-                    reg=$(tui_input "PIPX_BIN_DIR" "Binary directory:" "$HOME/.local/bin") || reg="$HOME/.local/bin"
+                    reg=$(tui_input "PIPX_BIN_DIR" "Binary directory:" "$rhome/.local/bin") || reg="$rhome/.local/bin"
                     echo "PIPX_BIN_DIR=$reg"
                 fi
                 if pm_adv_has "$o" mandir; then
-                    reg=$(tui_input "PIPX_MAN_DIR" "Man page directory:" "$HOME/.local/share/man") || reg="$HOME/.local/share/man"
+                    reg=$(tui_input "PIPX_MAN_DIR" "Man page directory:" "$rhome/.local/share/man") || reg="$rhome/.local/share/man"
                     echo "PIPX_MAN_DIR=$reg"
                 fi
                 if pm_adv_has "$o" globaldir; then
@@ -4807,7 +4854,7 @@ pm_adv_lang() { # <id>
                 fi
             } | pm_adv_write_block "$f" "$marker" ;;
         npm)
-            o=$(tui_check "npm — configuration" "SPACE toggles, ENTER writes $f:" \
+            o=$(tui_check "${PM_ADV_PREFIX:-}npm — configuration" "SPACE toggles, ENTER writes $f:" \
                 registry     "Use a custom registry" "$(pm_adv_state grep -q '^registry=' "$f")" \
                 saveexact    "Save exact dependency versions" "$(pm_adv_state grep -q '^save-exact=true' "$f")" \
                 audit        "Run a security audit on install" "$(pm_adv_state grep -q '^audit=true' "$f")" \
@@ -4836,7 +4883,7 @@ pm_adv_lang() { # <id>
                 pm_adv_has "$o" fund          && echo 'fund=true'  || echo 'fund=false'
                 pm_adv_has "$o" progress      && echo 'progress=true' || echo 'progress=false'
                 pm_adv_has "$o" enginestrict  && echo 'engine-strict=true'
-                pm_adv_has "$o" prefixuser    && printf 'prefix=%s/.local\n' "$HOME"
+                pm_adv_has "$o" prefixuser    && printf 'prefix=%s/.local\n' "$rhome"
                 pm_adv_has "$o" nooptional    && echo 'omit=optional'
                 pm_adv_has "$o" ignorescripts && echo 'ignore-scripts=true'
                 pm_adv_has "$o" preferoffline && echo 'prefer-offline=true'
@@ -4849,7 +4896,7 @@ pm_adv_lang() { # <id>
                 pm_adv_has "$o" cachemax      && echo 'cache-max=604800'
             } | pm_adv_write_block "$f" "$marker" ;;
         pnpm)
-            o=$(tui_check "pnpm — configuration" "SPACE toggles, ENTER writes $f:" \
+            o=$(tui_check "${PM_ADV_PREFIX:-}pnpm — configuration" "SPACE toggles, ENTER writes $f:" \
                 registry         "Use a custom registry" "$(pm_adv_state grep -q '^registry=' "$f")" \
                 saveexact        "Save exact dependency versions" "$(pm_adv_state grep -q '^save-exact=true' "$f")" \
                 audit            "Run a security audit on install" "$(pm_adv_state grep -q '^audit=true' "$f")" \
@@ -4879,12 +4926,12 @@ pm_adv_lang() { # <id>
                 pm_adv_has "$o" nooptional       && echo 'omit=optional'
                 pm_adv_has "$o" loglevel         && echo 'loglevel=warn'
                 if pm_adv_has "$o" storedir; then
-                    reg=$(tui_input "store-dir" "pnpm store directory:" "$HOME/.local/share/pnpm/store") || reg="$HOME/.local/share/pnpm/store"
+                    reg=$(tui_input "store-dir" "pnpm store directory:" "$rhome/.local/share/pnpm/store") || reg="$rhome/.local/share/pnpm/store"
                     echo "store-dir=$reg"
                 fi
             } | pm_adv_write_block "$f" "$marker" ;;
         yarn)
-            o=$(tui_check "Yarn — configuration" "SPACE toggles, ENTER writes $f:" \
+            o=$(tui_check "${PM_ADV_PREFIX:-}Yarn — configuration" "SPACE toggles, ENTER writes $f:" \
                 registry      "Use a custom registry" "$(pm_adv_state grep -q '^registry ' "$f")" \
                 saveexact     "Save exact dependency versions" "$(pm_adv_state grep -q '^--save-exact ' "$f")" \
                 timeout       "Longer network timeout (60s)" "$(pm_adv_state grep -q '^network-timeout ' "$f")" \
@@ -4907,16 +4954,16 @@ pm_adv_lang() { # <id>
                 pm_adv_has "$o" selfupdate    && echo 'disable-self-update-check true'
                 pm_adv_has "$o" noprogress    && echo '--no-progress true'
                 if pm_adv_has "$o" cachefolder; then
-                    reg=$(tui_input "Cache folder" "Yarn cache folder:" "$HOME/.cache/yarn") || reg="$HOME/.cache/yarn"
+                    reg=$(tui_input "Cache folder" "Yarn cache folder:" "$rhome/.cache/yarn") || reg="$rhome/.cache/yarn"
                     printf 'cache-folder "%s"\n' "$reg"
                 fi
                 if pm_adv_has "$o" offlinemirror; then
-                    reg=$(tui_input "Offline mirror" "Yarn offline mirror folder:" "$HOME/.yarn-offline-mirror") || reg="$HOME/.yarn-offline-mirror"
+                    reg=$(tui_input "Offline mirror" "Yarn offline mirror folder:" "$rhome/.yarn-offline-mirror") || reg="$rhome/.yarn-offline-mirror"
                     printf 'yarn-offline-mirror "%s"\n' "$reg"
                 fi
             } | pm_adv_write_block "$f" "$marker" ;;
         cargo)
-            o=$(tui_check "Cargo — configuration" "SPACE toggles, ENTER writes $f:" \
+            o=$(tui_check "${PM_ADV_PREFIX:-}Cargo — configuration" "SPACE toggles, ENTER writes $f:" \
                 sparse       "Use the sparse registry protocol (faster)" "$(pm_adv_state grep -q 'protocol *= *.sparse.' "$f")" \
                 jobs         "Build with all available cores" "$(pm_adv_state grep -q '^jobs' "$f")" \
                 incremental  "Enable incremental compilation" "$(pm_adv_state grep -q 'incremental *= *true' "$f")" \
@@ -4944,7 +4991,7 @@ pm_adv_lang() { # <id>
                 printf '[build]\n'
                 pm_adv_has "$o" jobs        && printf 'jobs = %s\n' "$(nproc 2>/dev/null || echo 2)"
                 pm_adv_has "$o" incremental && printf 'incremental = true\n'
-                pm_adv_has "$o" targetdir   && printf 'target-dir = "%s/.cache/cargo-target"\n' "$HOME"
+                pm_adv_has "$o" targetdir   && printf 'target-dir = "%s/.cache/cargo-target"\n' "$rhome"
                 if pm_adv_has "$o" httptimeout; then
                     printf '[http]\ntimeout = 60\n'
                 fi
@@ -4957,7 +5004,7 @@ pm_adv_lang() { # <id>
                 pm_adv_has "$o" colour      && printf '[term]\ncolor = "always"\n'
             } | pm_adv_write_block "$f" "$marker" ;;
         gem)
-            o=$(tui_check "RubyGems — configuration" "SPACE toggles, ENTER writes $f:" \
+            o=$(tui_check "${PM_ADV_PREFIX:-}RubyGems — configuration" "SPACE toggles, ENTER writes $f:" \
                 nodocs         "Do not install documentation" "$(pm_adv_state grep -q 'no-document' "$f")" \
                 usermode       "Install gems to the user directory" "$(pm_adv_state grep -q 'user-install' "$f")" \
                 source         "Use a custom gem source" "$(pm_adv_state grep -q ':sources:' "$f")" \
@@ -4981,7 +5028,7 @@ pm_adv_lang() { # <id>
                 fi
             } | pm_adv_write_block "$f" "$marker" ;;
         go)
-            o=$(tui_check "Go — configuration" "SPACE toggles, ENTER writes $f:" \
+            o=$(tui_check "${PM_ADV_PREFIX:-}Go — configuration" "SPACE toggles, ENTER writes $f:" \
                 proxy      "Use the public module proxy" "$(pm_adv_state grep -q '^GOPROXY=https' "$f")" \
                 sumdb      "Verify modules against the checksum database" "$(pm_adv_state grep -q '^GOSUMDB=sum' "$f")" \
                 private    "Mark internal module paths as private" "$(pm_adv_state grep -q '^GOPRIVATE' "$f")" \
@@ -4996,7 +5043,7 @@ pm_adv_lang() { # <id>
                 pm_adv_has "$o" proxy     && echo 'GOPROXY=https://proxy.golang.org,direct' || echo 'GOPROXY=direct'
                 pm_adv_has "$o" sumdb     && echo 'GOSUMDB=sum.golang.org' || echo 'GOSUMDB=off'
                 pm_adv_has "$o" nocgo     && echo 'CGO_ENABLED=0'
-                pm_adv_has "$o" gobin     && printf 'GOBIN=%s/.local/bin\n' "$HOME"
+                pm_adv_has "$o" gobin     && printf 'GOBIN=%s/.local/bin\n' "$rhome"
                 pm_adv_has "$o" telemetry && echo 'GOTELEMETRY=off'
                 pm_adv_has "$o" toolchain && echo 'GOTOOLCHAIN=local'
                 pm_adv_has "$o" gowork    && echo 'GOWORK=off'
@@ -5007,7 +5054,7 @@ pm_adv_lang() { # <id>
                 fi
             } | pm_adv_write_block "$f" "$marker" ;;
         composer)
-            o=$(tui_check "Composer — configuration" "SPACE toggles, ENTER writes $f:" \
+            o=$(tui_check "${PM_ADV_PREFIX:-}Composer — configuration" "SPACE toggles, ENTER writes $f:" \
                 nointeraction "Never prompt during operations" "$(pm_adv_state grep -q '"no-interaction"' "$f")" \
                 prefersource  "Prefer installing from source" "$(pm_adv_state grep -q '"preferred-install": "source"' "$f")" \
                 nodev         "Skip development dependencies" "$(pm_adv_state grep -q '"no-dev"' "$f")" \
@@ -5026,7 +5073,7 @@ pm_adv_lang() { # <id>
             pm_adv_has "$o" cachettl      && lines+=('    "cache-files-ttl": 604800')
             pm_adv_has "$o" cachefilesmax && lines+=('    "cache-files-maxsize": "4GiB"')
             pm_adv_has "$o" optimise      && lines+=('    "optimize-autoloader": true')
-            pm_adv_has "$o" globalbin     && lines+=("    \"bin-dir\": \"$HOME/.local/bin\"")
+            pm_adv_has "$o" globalbin     && lines+=("    \"bin-dir\": \"$rhome/.local/bin\"")
             pm_adv_has "$o" securehttp    && lines+=('    "secure-http": true')
             pm_adv_has "$o" timeout       && lines+=('    "process-timeout": 600')
             pm_adv_has "$o" discard       && lines+=('    "discard-changes": true')
@@ -5079,9 +5126,11 @@ pm_advanced_menu() { # <manager-id>
     esac
 }
 
-# Native managers whose configuration checklist can run against a Bedrock
-# stratum's own configuration files (PM_ADV_ROOT).
-PM_STRATUM_NATIVE_TAGS='apt pacman dnf yum zypper apk xbps emerge opkg'
+# Managers whose configuration checklist can run against a Bedrock stratum's
+# own configuration files (PM_ADV_ROOT) or its own flatpak/nala binary
+# (PM_ADV_STRATUM, through brl). Covers the native managers and the secondary
+# ecosystems the Bedrock capability scan reports.
+PM_STRATUM_TAGS='apt pacman dnf yum zypper apk xbps emerge opkg nala nix flatpak pip pip3 npm pnpm yarn cargo gem composer'
 
 # Run a native-manager configuration checklist against a Bedrock stratum instead
 # of the host. The checklist functions read their root from PM_ADV_ROOT and the
@@ -5094,11 +5143,13 @@ pm_stratum_advanced_menu() { # <stratum> <manager>
         tui_msg "Bedrock stratum" "No Bedrock stratum directory at $root."
         return 1
     fi
-    case " $PM_STRATUM_NATIVE_TAGS " in
+    case " $PM_STRATUM_TAGS " in
         *" $pm "*) ;;
         *) tui_msg "Stratum configuration" "No configuration checklist is defined for $pm in stratum $st." ; return 1 ;;
     esac
-    ( PM_ADV_ROOT="$root" PM_ADV_PREFIX="[$st] " pm_advanced_menu "$pm" )
+    # The Bedrock capability scan names the Debian pip entry "pip3".
+    case "$pm" in pip3) pm=pip ;; esac
+    ( PM_ADV_ROOT="$root" PM_ADV_STRATUM="$st" PM_ADV_PREFIX="[$st] " pm_advanced_menu "$pm" )
 }
 
 # ---- Per-manager install menus ----------------------------------------------

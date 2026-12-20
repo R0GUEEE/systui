@@ -5,6 +5,30 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.7.0 — 2026-12-19
+
+### Bedrock stratum checklists for the secondary managers
+
+- **Bedrock stratum checklists now cover the secondary managers the capability
+  scan detects as well** — nala, nix, flatpak, pip (including the `pip3` probe
+  name), npm, pnpm, yarn, cargo, RubyGems and Composer, alongside the native
+  managers already supported. `PM_STRATUM_TAGS` lists them and
+  `pm_stratum_advanced_menu` maps `pip3` to `pip`.
+- **Stratum checklists write the stratum's system-wide configuration files**,
+  the same paths the capability scan reports: `/etc/pip.conf`, `/etc/npmrc`,
+  `/etc/pnpmrc`, `/etc/yarnrc`, `/etc/gemrc`, `/root/.cargo/config.toml`,
+  `/root/.config/composer/config.json`, `/etc/nix/nix.conf` and
+  `/etc/nala/nala.conf` under the stratum root. Values that used `$HOME`
+  (npm prefix, cargo target dir, pipx directories, yarn cache, go bin, …) use
+  the stratum's `/root` when a stratum root is set.
+- **Command-driven checklists run inside the stratum.** New `pm_adv_run`
+  executes a manager command directly on the host or, for a stratum, through
+  `bedrock_systui_exec` (`brl strat -r <stratum>`). The flatpak checklist
+  (remotes, languages, report-os-info) and the nala version probe use it.
+- Tests: `tests/test-bedrock-stratum-config-checklists.sh` covers the rooted
+  secondary files, the title prefix, `$HOME` isolation and the flatpak
+  stratum executor routing.
+
 ## 1.6.0 — 2026-12-19
 
 ### Bedrock strata configuration checklists

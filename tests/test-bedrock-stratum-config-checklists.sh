@@ -22,8 +22,12 @@ check() {
 
 # --- static wiring -----------------------------------------------------------
 check "stratum checklist runner exists" grep -q '^pm_stratum_advanced_menu()' "$SYS"
-check "native manager tags are listed for strata" \
-    grep -q "PM_STRATUM_NATIVE_TAGS='apt pacman dnf yum zypper apk xbps emerge opkg'" "$SYS"
+check "stratum manager tags include native and secondary managers" \
+    grep -q "PM_STRATUM_TAGS='apt pacman dnf yum zypper apk xbps emerge opkg nala nix flatpak pip pip3 npm pnpm yarn cargo gem composer'" "$SYS"
+check "the stratum runner maps the Debian pip3 probe name to pip" \
+    grep -q 'pip3) pm=pip ;;' "$SYS"
+check "the stratum runner passes the stratum name for command-driven checklists" \
+    grep -q 'PM_ADV_STRATUM="$st"' "$SYS"
 check "opkg has its own configuration checklist" grep -q '^pm_adv_opkg()' "$SYS"
 check "the dispatcher knows opkg" grep -q 'opkg)                      pm_adv_opkg ;;' "$SYS"
 check "the native checklists honour PM_ADV_ROOT" bash -c '
@@ -31,6 +35,15 @@ check "the native checklists honour PM_ADV_ROOT" bash -c '
         body=$(awk "/^${fn}\\(\\)/,/^}/" "$1")
         printf "%s" "$body" | grep -q "PM_ADV_ROOT" || { echo "no PM_ADV_ROOT in $fn" >&2; exit 1; }
     done' _ "$SYS"
+check "the secondary checklists honour PM_ADV_ROOT or the stratum executor" bash -c '
+    for fn in pm_adv_nala pm_adv_nix pm_adv_lang; do
+        body=$(awk "/^${fn}\\(\\)/,/^}/" "$1")
+        printf "%s" "$body" | grep -q "PM_ADV_ROOT" || { echo "no PM_ADV_ROOT in $fn" >&2; exit 1; }
+    done
+    body=$(awk "/^pm_adv_flatpak\\(\\)/,/^}/" "$1")
+    printf "%s" "$body" | grep -q "pm_adv_run" || { echo "flatpak does not go through pm_adv_run" >&2; exit 1; }' _ "$SYS"
+check "pm_adv_run exists and uses the Bedrock stratum executor" bash -c '
+    grep -q "^pm_adv_run()" "$1" && grep -q "bedrock_systui_exec" "$1"' _ "$SYS"
 check "the Bedrock manager menu offers the checklist and the raw file" bash -c '
     grep -Fq "config \"Configuration options (SPACE to select)\"" "$1" &&
     grep -Fq "file \"View/edit \$pm configuration file\"" "$1" &&
@@ -64,6 +77,10 @@ printf 'option check_signature\n' > "$tmp/openwrt/etc/opkg/opkg.conf"
 PM_ADV_ROOT="$tmp/debian" PM_ADV_PREFIX="[debian] " pm_advanced_menu apt >/dev/null 2>&1
 PM_ADV_ROOT="$tmp/arch"   PM_ADV_PREFIX="[arch] "   pm_advanced_menu pacman >/dev/null 2>&1
 PM_ADV_ROOT="$tmp/openwrt" PM_ADV_PREFIX="[openwrt] " pm_advanced_menu opkg >/dev/null 2>&1
+mkdir -p "$tmp/secondary"
+for id in pip npm pnpm yarn cargo gem composer nix nala; do
+    PM_ADV_ROOT="$tmp/secondary" PM_ADV_PREFIX="[deb] " pm_advanced_menu "$id" >/dev/null 2>&1
+done
 
 grep -q '^\[debian\] APT — configuration' "$tmp/titles"
 grep -q '^\[arch\] pacman — configuration' "$tmp/titles"
@@ -72,6 +89,20 @@ grep -q '^\[openwrt\] opkg — configuration' "$tmp/titles"
 [ "$(grep -c '^Color$' "$tmp/arch/etc/pacman.conf")" = 1 ]
 grep -q '^option check_signature' "$tmp/openwrt/etc/opkg/opkg.conf"
 grep -q '^option nodeps' "$tmp/openwrt/etc/opkg/opkg.conf"
+# secondary managers write the stratum's system-wide files, not $HOME
+[ -s "$tmp/secondary/etc/pip.conf" ]
+[ -s "$tmp/secondary/etc/npmrc" ]
+[ -s "$tmp/secondary/etc/pnpmrc" ]
+[ -s "$tmp/secondary/etc/yarnrc" ]
+[ -s "$tmp/secondary/etc/gemrc" ]
+[ -s "$tmp/secondary/etc/nala/nala.conf" ]
+[ -s "$tmp/secondary/etc/nix/nix.conf" ]
+[ -s "$tmp/secondary/root/.cargo/config.toml" ]
+[ -s "$tmp/secondary/root/.config/composer/config.json" ]
+grep -q '^prefix=/root/.local$' "$tmp/secondary/etc/npmrc"
+grep -q '^\[deb\] pip — configuration' "$tmp/titles"
+grep -q '^\[deb\] nala — configuration' "$tmp/titles"
+[ -z "$(find "$tmp/home" -type f 2>/dev/null)" ]
 # the rooted run must not leave PM_ADV_ROOT pointing at the stratum
 [ -z "${PM_ADV_ROOT:-}" ] || [ "$PM_ADV_ROOT" != "$tmp/debian" ]
 ROOTED_EOF
@@ -80,6 +111,33 @@ if SYSTUI_LIBDIR="$ROOT" SYSTUI_TMP="$tmp/systui" LOGFILE="$tmp/log" \
     check "rooted checklists write into the stratum root and keep the title prefix" true
 else
     check "rooted checklists write into the stratum root and keep the title prefix" false
+fi
+
+# --- command-driven checklist is routed through the stratum executor --------
+cat > "$tmp/executor.sh" <<'EXEC_EOF'
+set -e
+. "$ROOT/src/core/config.sh" >/dev/null 2>&1
+. "$ROOT/src/core/tui-widgets.sh" >/dev/null 2>&1
+. "$ROOT/src/core/common.sh" >/dev/null 2>&1
+. "$ROOT/src/features/006-sysconfig.sh"
+tui_msg() { :; }
+tui_text() { :; }
+tui_yesno() { return 1; }
+tui_input() { printf '%s\n' "${3:-}"; }
+log() { :; }
+select_all() { shift 2; while [ $# -ge 3 ]; do printf '%s ' "$1"; shift 3; done; }
+tui_check() { select_all "$@"; }
+bedrock_systui_exec() { printf 'exec %s :: %s\n' "$1" "$2" >> "$tmp/calls"; return 0; }
+PM_ADV_ROOT="$tmp/noflatpak" PM_ADV_STRATUM=deb PM_ADV_PREFIX="[deb] " pm_advanced_menu flatpak >/dev/null 2>&1
+grep -q "^exec deb :: 'flatpak' 'remote-add' '--if-not-exists' 'flathub'" "$tmp/calls"
+grep -q "^exec deb :: 'flatpak' 'config' '--set' 'languages' 'en'" "$tmp/calls"
+EXEC_EOF
+: > "$tmp/calls"
+if SYSTUI_LIBDIR="$ROOT" SYSTUI_TMP="$tmp/systui" LOGFILE="$tmp/log" \
+    HOME="$tmp/home" DIALOG=true TERM=xterm bash "$tmp/executor.sh"; then
+    check "flatpak checklist runs inside the stratum via brl for a stratum" true
+else
+    check "flatpak checklist runs inside the stratum via brl for a stratum" false
 fi
 
 printf '\nBedrock stratum configuration checklists: %d failed\n' "$fail"
