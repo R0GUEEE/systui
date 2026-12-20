@@ -88,8 +88,8 @@ check_fails() {
 
 # ---- 1. Additional shell options --------------------------------------------
 
-check "more-shells menu exists" function_exists menu_more_shells
-check "generic plain-shell manager exists" function_exists menu_plain_shell
+check "generic plain-shell manager exists" contains \
+    "$PROJECT_DIR/src/features/124-shellconfig-all-shells.sh" 'menu_plain_shell() {'
 check "parameterized shell installer exists" function_exists menu_shell_install_any
 check "safe_remove_shell is now defined" function_exists safe_remove_shell
 check "pwsh GitHub release installer exists" function_exists pwsh_github_install
@@ -102,12 +102,12 @@ check "shell_pkg maps apt ksh to ksh93u+m" test "$(PM=apt shell_pkg ksh)" = "ksh
 check "shell_pkg passes through Alpine elvish" test "$(PM=apk shell_pkg elvish)" = "elvish"
 check "shell_pkg passes through Fedora yash" test "$(PM=dnf shell_pkg yash)" = "yash"
 
-check "shell managers radio offers more shells" contains \
-    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'more "More shells (dash, ksh, tcsh, elvish...)'
-check "shell managers dispatches more-shells menu" contains \
-    "$PROJECT_DIR/src/features/006-sysconfig.sh" "more) menu_more_shells"
-check "more-shells menu lists dash" contains "$PROJECT_DIR/src/features/006-sysconfig.sh" 'dash   "dash — Debian Almquist shell'
-check "more-shells menu lists pwsh" contains "$PROJECT_DIR/src/features/006-sysconfig.sh" 'pwsh   "PowerShell — Microsoft'
+# The old "More shells" submenu is gone: every shell (dash, pwsh, elvish, ...)
+# is listed directly by the all-shell manager in 124-shellconfig-all-shells.sh.
+check "all-shell list includes dash" contains \
+    "$PROJECT_DIR/src/features/124-shellconfig-all-shells.sh" "posix|POSIX sh (dash, ash, yash)"
+check "all-shell list includes pwsh" contains \
+    "$PROJECT_DIR/src/features/124-shellconfig-all-shells.sh" "pwsh|PowerShell|pwsh"
 check "default-shell radio includes elvish" contains \
     "$PROJECT_DIR/src/features/006-sysconfig.sh" "for sh in bash zsh fish nu ksh mksh dash tcsh csh elvish xonsh yash pwsh sh; do"
 check "shell inventory lists pwsh" contains "$PROJECT_DIR/src/features/006-sysconfig.sh" "pwsh|PowerShell|Shells"
@@ -129,9 +129,9 @@ check "azp apply exists" function_exists azp_apply
 check "azp repo lookup exists" function_exists azp_repo_for
 check "plugin file detector exists" function_exists zsh_plugin_file
 check "shell plugins menu offers azp catalogue" contains \
-    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'azp "awesome-zsh-plugins catalogue'
+    "$PROJECT_DIR/src/features/124-shellconfig-all-shells.sh" 'azp "awesome-zsh-plugins catalogue'
 check "shell plugins menu dispatches azp" contains \
-    "$PROJECT_DIR/src/features/006-sysconfig.sh" "azp) menu_azp"
+    "$PROJECT_DIR/src/features/124-shellconfig-all-shells.sh" "azp) menu_azp"
 
 # Catalogue shape: 4 fields per line, unique tags, valid owner/repo, known categories.
 check "AZP_CATALOG has at least 50 entries" test "$(grep -c '^[^ ]' <<<"$AZP_CATALOG")" -ge 50

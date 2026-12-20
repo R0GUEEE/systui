@@ -92,8 +92,11 @@ check "shells menu offers tmux entry" contains \
     "$PROJECT_DIR/src/features/006-sysconfig.sh" 'tmux "tmux — configuration & plugin management"'
 check "shells menu dispatches menu_tmux" contains \
     "$PROJECT_DIR/src/features/006-sysconfig.sh" 'menu_tmux "$_tu" "$_th"'
-check "shell hierarchy dispatches menu_tmux" contains \
-    "$PROJECT_DIR/src/features/006-sysconfig.sh" 'tmux) menu_tmux "$u" "$home_dir"'
+check "shell hierarchy dispatches the tmux manager" bash -c '
+    body=$(awk "/^menu_shell_hierarchy\(\)/,/^}/" "$1")
+    printf "%s" "$body" | grep -q "tmux)" &&
+    printf "%s" "$body" | grep -q "menu_tmux_manager"' _ \
+    "$PROJECT_DIR/src/features/108-tmux-shells-menu-integration.sh"
 check "TPM menu offers custom plugin" contains \
     "$PROJECT_DIR/src/features/006-sysconfig.sh" 'custom "Add a custom plugin (git URL)"'
 check "TPM menu offers plugin update" contains \

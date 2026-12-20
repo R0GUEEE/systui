@@ -7027,26 +7027,6 @@ EOF'
     esac
 }
 
-menu_nushell() { # <user> <home>
-    local u="$1" home_dir="$2"
-    while true; do
-        local c
-        c=$(tui_menu "Nushell — $u" "Install, configure and manage Nushell:" \
-            install "Install/reinstall Nushell (choose method)" \
-            config "Edit config.nu / env.nu / login.nu" \
-            plugins "Manage Nushell plugins" \
-            remove "Uninstall Nushell" \
-            back "Back") || return 0
-        case "$c" in
-            install) menu_nushell_install ;;
-            config) menu_shell_config ;;
-            plugins) menu_nushell_plugins "$u" "$home_dir" ;;
-            remove) case "$PM" in emerge) pm_remove app-shells/nushell ;; *) pm_remove nushell ;; esac ;;
-            back) return 0 ;;
-        esac
-    done
-}
-
 # ---- tmux manager (configuration + TPM plugin management) ----
 
 # Current value of a `set -g <key> <value>` option in a tmux.conf.
@@ -7342,38 +7322,6 @@ install_blesh() { # <user>
     tui_msg "ble.sh" "Installed — bash now gets fish-style autosuggestions\nand syntax highlighting in new interactive shells."
 }
 
-# The shell -> plugin managers -> plugins hierarchy entry point.
-menu_shell_hierarchy() {
-    local u home_dir cur_shell sh_ m
-    u=$(tui_input "User" "Manage shells for which user?" "${SUDO_USER:-root}") || return 0
-    home_dir=$(user_home "$u"); [ -n "$home_dir" ] || { tui_msg "Error" "User not found."; return 0; }
-    cur_shell=$(basename "$(getent passwd "$u" | cut -d: -f7)")
-    while true; do
-        local bash_on=off zsh_on=off fish_on=off nu_on=off
-        systui_refresh_cmd_status bash zsh fish nu
-        case "$cur_shell" in
-            bash) bash_on=on ;;
-            zsh) zsh_on=on ;;
-            fish) fish_on=on ;;
-            nu) nu_on=on ;;
-        esac
-        sh_=$(tui_radio "Shell Managers — $u" "SPACE selects a shell:" \
-            bash "Bash ${SYSTUI_CMD_STATUS[bash]}" "$bash_on" \
-            zsh "Zsh ${SYSTUI_CMD_STATUS[zsh]}" "$zsh_on" \
-            fish "Fish ${SYSTUI_CMD_STATUS[fish]}" "$fish_on" \
-            nu "Nushell ${SYSTUI_CMD_STATUS[nu]}" "$nu_on" \
-            tmux "tmux" off more "More shells (dash, ksh, tcsh, elvish...)" off) || return 0
-        case "$sh_" in
-            bash) m=$(tui_menu "Bash Manager" "Install, remove or configure:" install "Install/reinstall Bash" uninstall "Uninstall Bash" omb "oh-my-bash" bashit "Bash-it" blesh "ble.sh" back "Back") || continue; case "$m" in install) pm_install bash;; uninstall) safe_remove_shell bash;; omb) menu_omb "$u" "$home_dir";; bashit) menu_bashit "$u" "$home_dir";; blesh) menu_blesh "$u" "$home_dir";; esac;;
-            zsh) m=$(tui_menu "Zsh Manager" "Install, remove or configure:" install "Install/reinstall Zsh" uninstall "Uninstall Zsh" omz "oh-my-zsh" zinit "zinit" back "Back") || continue; case "$m" in install) menu_zsh_install;; uninstall) safe_remove_shell zsh;; omz) menu_omz "$u" "$home_dir";; zinit) menu_zinit "$u" "$home_dir";; esac;;
-            fish) m=$(tui_menu "Fish Manager" "Install, remove or configure:" install "Install/reinstall Fish" uninstall "Uninstall Fish" fisher "Fisher" back "Back") || continue; case "$m" in install) menu_fish_install;; uninstall) safe_remove_shell fish;; fisher) menu_fisher "$u" "$home_dir";; esac;;
-            nu) menu_nushell "$u" "$home_dir" ;;
-            tmux) menu_tmux "$u" "$home_dir";;
-            more) menu_more_shells "$u" "$home_dir" ;;
-        esac
-    done
-}
-
 # ---- Additional shells (dash, ksh, mksh, tcsh, elvish, xonsh, yash, pwsh) ----
 
 # Map a shell name to its package name on the active package manager. Verified
@@ -7495,53 +7443,6 @@ menu_shell_install_any() { # <shell> <display>
         brew) run_cmd "Install $disp via Homebrew" brew install "$sh" ;;
         back) return 0 ;;
     esac
-}
-
-# Generic manager for a plain (non-framework) additional shell.
-menu_plain_shell() { # <user> <home> <shell> <display> <blurb>
-    local u="$1" home_dir="$2" sh="$3" disp="$4" blurb="$5"
-    while true; do
-        local c
-        c=$(tui_menu "$disp — $u" "$blurb:" \
-            install "Install/reinstall $disp (choose method)" \
-            default "Set as the default login shell for $u" \
-            uninstall "Uninstall $disp" \
-            back    "Back") || return 0
-        case "$c" in
-            install) menu_shell_install_any "$sh" "$disp" ;;
-            default) menu_set_default_shell ;;
-            uninstall) safe_remove_shell "$sh" ;;
-            back) return 0 ;;
-        esac
-    done
-}
-
-menu_more_shells() { # <user> <home>
-    local u="$1" home_dir="$2"
-    while true; do
-        local c
-        c=$(tui_menu "More shells — $u" "Additional shell options:" \
-            dash   "dash — Debian Almquist shell (POSIX; /bin/sh on Debian)" \
-            ksh    "ksh — KornShell 93u+m (AT&T)" \
-            mksh   "mksh — MirBSD Korn shell (lightweight)" \
-            tcsh   "tcsh — TENEX C shell (with csh)" \
-            elvish "Elvish — modern expressive shell" \
-            xonsh  "xonsh — Python-powered shell" \
-            yash   "yash — yet another shell (POSIX, scriptable)" \
-            pwsh   "PowerShell — Microsoft's shell (pwsh)" \
-            back   "Back") || return 0
-        case "$c" in
-            dash)   menu_plain_shell "$u" "$home_dir" dash "dash" "Debian Almquist shell — fast, minimal POSIX sh" ;;
-            ksh)    menu_plain_shell "$u" "$home_dir" ksh "KornShell" "KornShell 93u+m — ksh93 with modern fixes" ;;
-            mksh)   menu_plain_shell "$u" "$home_dir" mksh "mksh" "MirBSD Korn shell — small, fast, portable" ;;
-            tcsh)   menu_plain_shell "$u" "$home_dir" tcsh "tcsh" "TENEX C shell — interactive C-shell with completion" ;;
-            elvish) menu_plain_shell "$u" "$home_dir" elvish "Elvish" "Expressive scripting + friendly interactive mode" ;;
-            xonsh)  menu_plain_shell "$u" "$home_dir" xonsh "xonsh" "Python REPL + shell hybrid" ;;
-            yash)   menu_plain_shell "$u" "$home_dir" yash "yash" "yet another shell — POSIX with advanced scripting" ;;
-            pwsh)   menu_plain_shell "$u" "$home_dir" pwsh "PowerShell" "Cross-platform automation shell (.NET)" ;;
-            back|"") return 0 ;;
-        esac
-    done
 }
 
 # ---- Vim plugin management (vim-plug + popular GitHub plugins) ---------------
@@ -7877,14 +7778,6 @@ shell_plugin_target() { # [purpose] -> "user|home"
     printf '%s|%s\n' "$u" "$home_dir"
 }
 
-plugin_rc_file() {
-    case "$1" in
-        bash) printf '%s/.bashrc\n' "$2" ;;
-        zsh)  printf '%s/.zshrc\n' "$2" ;;
-        fish) printf '%s/.config/fish/config.fish\n' "$2" ;;
-    esac
-}
-
 plugin_add_line() {
     local file="$1" line="$2" u="$3"
     mkdir -p "$(dirname "$file")"
@@ -7915,28 +7808,6 @@ zsh_plugin_src_path() { # <plugin-name>
     done
     find /usr/share/zsh /usr/share -maxdepth 4 -type f \
         \( -name "$name.zsh" -o -name "$name.plugin.zsh" \) 2>/dev/null | head -1
-}
-
-plugin_choose_shells() {
-    tui_check "Shell integration" "SPACE selects shells to configure:" \
-        bash "Bash (~/.bashrc)" on \
-        zsh  "Zsh (~/.zshrc)" on \
-        fish "Fish (~/.config/fish/config.fish)" off
-}
-
-plugin_show_status() {
-    local name="$1" command_name="$2" home_dir="$3" pattern="$4"
-    {
-        echo "Plugin : $name"
-        echo "Binary : $(command -v "$command_name" 2>/dev/null || echo 'not installed')"
-        echo
-        for sh in bash zsh fish; do
-            local rc; rc=$(plugin_rc_file "$sh" "$home_dir")
-            printf '%-5s : %s\n' "$sh" "$rc"
-            grep -n "$pattern" "$rc" 2>/dev/null || echo "        no integration found"
-        done
-    } > ${SYSTUI_TMP}/plugin-status
-    tui_text "$name status" ${SYSTUI_TMP}/plugin-status
 }
 
 # ---- Per-package multi-method install helpers --------------------------------
@@ -8467,47 +8338,6 @@ oh-my-niu|Official niubash plugin framework and bundle (plugins, themes, prompts
 EOF
 }
 
-menu_shell_github_plugins() {
-    local u="$1" h="$2" chosen tag desc repo shells init dest rc
-    local args=()
-    while IFS='|' read -r tag desc repo shells init; do
-        case "$shells" in
-            bash) dest="$h/.local/share/${tag/bash-/bash-}" ;;
-            zsh) dest="$h/.local/share/zsh-plugins/$tag" ;;
-            fish) dest="$h/.config/fish/functions" ;;
-        esac
-        args+=("$tag" "$desc — $repo [$shells]" off)
-    done <<< "$(shell_github_catalog)"
-    chosen=$(tui_check "GitHub shell plugins — $u" "SPACE selects projects to install/update and integrate:" "${args[@]}") || return 0
-    command -v git >/dev/null 2>&1 || pm_install git
-    for tag in $chosen; do
-        while IFS='|' read -r t desc repo shells init; do
-            [ "$t" = "$tag" ] || continue
-            case "$shells" in
-                bash)
-                    dest="$h/.local/share/$tag"
-                    fm_as_user "$u" "mkdir -p ~/.local/share; if [ -d '$dest/.git' ]; then git -C '$dest' pull --ff-only; else rm -rf '$dest'; git clone --depth 1 --recurse-submodules https://github.com/$repo.git '$dest'; fi"
-                    # ble.sh ships only a Makefile (no pre-built ble.sh), so
-                    # build it before sourcing; it also needs GNU awk.
-                    if [ "$tag" = ble-sh ]; then
-                        command -v make >/dev/null 2>&1 || pm_install make
-                        command -v gawk >/dev/null 2>&1 || pm_install gawk
-                        fm_as_user "$u" "make -C '$dest'"
-                    fi
-                    rc="$h/.bashrc"; plugin_add_line "$rc" "${init/#\~/$h}" "$u" ;;
-                zsh)
-                    dest="$h/.local/share/zsh-plugins/$tag"
-                    fm_as_user "$u" "mkdir -p ~/.local/share/zsh-plugins; if [ -d '$dest/.git' ]; then git -C '$dest' pull --ff-only; else rm -rf '$dest'; git clone --depth 1 --recurse-submodules https://github.com/$repo.git '$dest'; fi"
-                    rc="$h/.zshrc"; plugin_add_line "$rc" "${init/#\~/$h}" "$u" ;;
-                fish)
-                    command -v fish >/dev/null 2>&1 || pm_install fish
-                    fm_as_user "$u" "fish -lc 'type -q fisher; or begin; set t (mktemp); curl -fL --proto =https --tlsv1.2 https://raw.githubusercontent.com/jorgebucaran/fisher/main/functions/fisher.fish -o \"\$t\"; source \"\$t\"; rm -f \"\$t\"; end; $init'" ;;
-            esac
-        done <<< "$(shell_github_catalog)"
-    done
-    tui_msg "Shell plugins" "Selected GitHub projects were installed or updated for $u."
-}
-
 # ---- awesome-zsh-plugins catalogue -------------------------------------------
 #
 # Curated subset of https://github.com/unixorn/awesome-zsh-plugins (Plugins
@@ -8754,80 +8584,11 @@ menu_azp() { # <user> <home>
     menu_azp_category "$u" "$h" "$mgr"
 }
 
-menu_shell_plugins() {
-    local target u home_dir c
-    target=$(shell_plugin_target) || return 0
-    u=${target%%|*}; home_dir=${target#*|}
-    while true; do
-        c=$(tui_menu "Shell Plugins — $u" "Install, configure, inspect or remove cross-shell enhancements:" \
-            starship "Starship prompt — installer, presets and shell integration" \
-            fzf "fzf — key bindings, completion and default options" \
-            comp "Completions — packages and shell initialization" \
-            zoxide "zoxide — shell initialization and configuration" \
-            atuin "Atuin — history initialization and config" \
-            direnv "direnv — shell hooks and direnvrc" \
-            carapace "Carapace — multi-shell completion initialization" \
-            syntax "Zsh syntax highlighting — source and style settings" \
-            autosuggest "Zsh autosuggestions — source and style settings" \
-            github "More GitHub plugins — Bash, Zsh and Fish catalogue" \
-            azp "awesome-zsh-plugins catalogue — curated Zsh plugins (space-select)" \
-            user "Change target user" back "Back") || return 0
-        case "$c" in
-            starship) menu_plugin_starship "$u" "$home_dir" ;;
-            fzf) menu_plugin_fzf "$u" "$home_dir" ;;
-            comp) menu_plugin_completions "$u" "$home_dir" ;;
-            zoxide) menu_plugin_simple_init "zoxide" zoxide zoxide 'eval "$(zoxide init bash)"' 'eval "$(zoxide init zsh)"' 'zoxide init fish | source' "$u" "$home_dir" "$home_dir/.config/zoxide/config.toml" ;;
-            atuin) menu_plugin_simple_init "Atuin" atuin atuin 'eval "$(atuin init bash)"' 'eval "$(atuin init zsh)"' 'atuin init fish | source' "$u" "$home_dir" "$home_dir/.config/atuin/config.toml" ;;
-            direnv) menu_plugin_simple_init "direnv" direnv direnv 'eval "$(direnv hook bash)"' 'eval "$(direnv hook zsh)"' 'direnv hook fish | source' "$u" "$home_dir" "$home_dir/.config/direnv/direnvrc" ;;
-            # eval "$(...)" instead of source <(...): iSH lacks a working
-            # /dev/fd, so process substitution fails in the user's shell too.
-            carapace) menu_plugin_simple_init "Carapace" carapace carapace 'eval "$(carapace _carapace bash)"' 'eval "$(carapace _carapace zsh)"' 'carapace _carapace fish | source' "$u" "$home_dir" "$home_dir/.config/carapace/bridges.yaml" ;;
-            syntax) menu_plugin_simple_init "Zsh syntax highlighting" zsh-syntax-highlighting zsh-syntax-highlighting '' '@detect:zsh-syntax-highlighting' '' "$u" "$home_dir" "$home_dir/.zshrc" ;;
-            github) menu_shell_github_plugins "$u" "$home_dir" ;;
-            azp) menu_azp "$u" "$home_dir" ;;
-            autosuggest) menu_plugin_simple_init "Zsh autosuggestions" zsh-autosuggestions zsh-autosuggestions '' '@detect:zsh-autosuggestions' '' "$u" "$home_dir" "$home_dir/.zshrc" ;;
-            user) target=$(shell_plugin_target) || continue; u=${target%%|*}; home_dir=${target#*|} ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
-
 # ---- Shell configuration and alias management ------------------------------
 shellcfg_target() { # [purpose] -> "user|home"
     local target
     target=$(shell_plugin_target "${1:-shell configuration}") || return 1
     printf '%s\n' "$target"
-}
-
-shellcfg_file_for() { # shellcfg_file_for <kind> <home>
-    case "$1" in
-        bash)    printf '%s/.bashrc\n' "$2" ;;
-        zsh)     printf '%s/.zshrc\n' "$2" ;;
-        fish)    printf '%s/.config/fish/config.fish\n' "$2" ;;
-        nuconfig) printf '%s/.config/nushell/config.nu\n' "$2" ;;
-        nuenv)    printf '%s/.config/nushell/env.nu\n' "$2" ;;
-        nulogin)  printf '%s/.config/nushell/login.nu\n' "$2" ;;
-        profile) printf '%s/.profile\n' "$2" ;;
-        bash_profile) printf '%s/.bash_profile\n' "$2" ;;
-        zprofile) printf '%s/.zprofile\n' "$2" ;;
-        inputrc) printf '%s/.inputrc\n' "$2" ;;
-    esac
-}
-
-shellcfg_choose_file() { # shellcfg_choose_file <home>
-    local h="$1"
-    tui_menu "Shell config file" "Select a populated configuration target:" \
-        bash ".bashrc — Bash interactive config $( [ -f "$h/.bashrc" ] && echo '[exists]' )" \
-        zsh ".zshrc — Zsh interactive config $( [ -f "$h/.zshrc" ] && echo '[exists]' )" \
-        fish "config.fish — Fish config $( [ -f "$h/.config/fish/config.fish" ] && echo '[exists]' )" \
-        nuconfig "config.nu — Nushell startup config $( [ -f "$h/.config/nushell/config.nu" ] && echo '[exists]' )" \
-        nuenv "env.nu — Nushell environment config $( [ -f "$h/.config/nushell/env.nu" ] && echo '[exists]' )" \
-        nulogin "login.nu — Nushell login-shell config $( [ -f "$h/.config/nushell/login.nu" ] && echo '[exists]' )" \
-        profile ".profile — POSIX login environment $( [ -f "$h/.profile" ] && echo '[exists]' )" \
-        bash_profile ".bash_profile — Bash login config $( [ -f "$h/.bash_profile" ] && echo '[exists]' )" \
-        zprofile ".zprofile — Zsh login config $( [ -f "$h/.zprofile" ] && echo '[exists]' )" \
-        inputrc ".inputrc — Readline key bindings $( [ -f "$h/.inputrc" ] && echo '[exists]' )" \
-        back "Back"
 }
 
 shellcfg_backup() { # file user
@@ -8837,141 +8598,6 @@ shellcfg_backup() { # file user
     backup="$f.systui-$stamp.bak"
     cp -a "$f" "$backup" && chown "$u" "$backup" 2>/dev/null || true
     tui_msg "Backup created" "$backup"
-}
-
-shellcfg_validate() { # kind file
-    local k="$1" f="$2" out rc=0
-    [ -f "$f" ] || { tui_msg "Validation" "$f does not exist."; return 0; }
-    out=$(mktemp)
-    case "$k" in
-        bash|profile|bash_profile) bash -n "$f" >"$out" 2>&1 || rc=$? ;;
-        zsh|zprofile) if command -v zsh >/dev/null 2>&1; then zsh -n "$f" >"$out" 2>&1 || rc=$?; else printf 'zsh is not installed; syntax check unavailable.\n' >"$out"; rc=2; fi ;;
-        fish) if command -v fish >/dev/null 2>&1; then fish -n "$f" >"$out" 2>&1 || rc=$?; else printf 'fish is not installed; syntax check unavailable.\n' >"$out"; rc=2; fi ;;
-        nuconfig|nuenv|nulogin) if command -v nu >/dev/null 2>&1; then nu -n -c "source $(nu_quote "$f")" >"$out" 2>&1 || rc=$?; else printf 'nu is not installed; syntax check unavailable.\n' >"$out"; rc=2; fi ;;
-        inputrc) printf 'Readline files do not provide a standalone syntax checker.\n' >"$out" ;;
-    esac
-    if [ "$rc" -eq 0 ]; then tui_msg "Validation passed" "$f contains no detected syntax errors."
-    else tui_text "Validation result — $f" "$out"; fi
-    rm -f "$out"
-}
-
-shellcfg_write_managed() { # kind file user selections editor pager hist_size
-    local k="$1" f="$2" u="$3" selections="$4" editor="$5" pager="$6" hsize="$7" tmp
-    mkdir -p "$(dirname "$f")"; touch "$f"
-    tmp=$(mktemp)
-    awk '/^# >>> systui shell settings >>>$/{skip=1;next}/^# <<< systui shell settings <<<$/{skip=0;next}!skip{print}' "$f" > "$tmp"
-    {
-        cat "$tmp"
-        printf '\n# >>> systui shell settings >>>\n'
-        case "$k" in
-            fish)
-                case " $selections " in *" history "*) printf 'set -gx fish_history default\n' ;; esac
-                case " $selections " in *" editor "*) printf 'set -gx EDITOR %s\nset -gx VISUAL %s\n' "$editor" "$editor" ;; esac
-                case " $selections " in *" pager "*) printf 'set -gx PAGER %s\n' "$pager" ;; esac
-                case " $selections " in *" color "*) printf 'set -gx CLICOLOR 1\n' ;; esac
-                case " $selections " in *" vi "*) printf 'fish_vi_key_bindings\n' ;; esac
-                case " $selections " in *" autocd "*) printf '# Fish changes to a directory when its path is entered.\n' ;; esac
-                ;;
-            nuconfig)
-                case " $selections " in *" editor "*) printf '$env.config.buffer_editor = %s\n' "$(nu_quote "$editor")" ;; esac
-                case " $selections " in *" pager "*) printf '$env.PAGER = %s\n' "$(nu_quote "$pager")" ;; esac
-                case " $selections " in *" vi "*) printf '$env.config.edit_mode = "vi"\n' ;; esac
-                ;;
-            inputrc)
-                case " $selections " in *" completion "*) printf 'set completion-ignore-case on\nset show-all-if-ambiguous on\n' ;; esac
-                case " $selections " in *" vi "*) printf 'set editing-mode vi\n' ;; esac
-                case " $selections " in *" color "*) printf 'set colored-stats on\nset visible-stats on\n' ;; esac
-                ;;
-            *)
-                case " $selections " in *" history "*) printf 'export HISTSIZE=%s\nexport HISTFILESIZE=%s\n' "$hsize" "$((hsize * 2))"; [ "$k" = zsh ] && printf 'setopt APPEND_HISTORY SHARE_HISTORY HIST_IGNORE_DUPS\n' || printf 'export HISTCONTROL=ignoreboth:erasedups\nshopt -s histappend 2>/dev/null || true\n' ;; esac
-                case " $selections " in *" editor "*) printf 'export EDITOR=%q\nexport VISUAL=%q\n' "$editor" "$editor" ;; esac
-                case " $selections " in *" pager "*) printf 'export PAGER=%q\n' "$pager" ;; esac
-                case " $selections " in *" color "*) printf 'export CLICOLOR=1\nexport LS_COLORS="${LS_COLORS:-}"\n' ;; esac
-                case " $selections " in *" completion "*) [ "$k" = zsh ] && printf 'autoload -Uz compinit && compinit\n' || printf '[[ $- == *i* ]] && [ -r /usr/share/bash-completion/bash_completion ] && source /usr/share/bash-completion/bash_completion\n' ;; esac
-                case " $selections " in *" autocd "*) [ "$k" = zsh ] && printf 'setopt AUTO_CD\n' || printf 'shopt -s autocd 2>/dev/null || true\n' ;; esac
-                case " $selections " in *" glob "*) [ "$k" = zsh ] && printf 'setopt EXTENDED_GLOB GLOB_DOTS\n' || printf 'shopt -s globstar dotglob 2>/dev/null || true\n' ;; esac
-                case " $selections " in *" correction "*) [ "$k" = zsh ] && printf 'setopt CORRECT\n' ;; esac
-                case " $selections " in *" vi "*) [ "$k" = zsh ] && printf 'bindkey -v\n' || printf 'set -o vi\n' ;; esac
-                ;;
-        esac
-        printf '# <<< systui shell settings <<<\n'
-    } > "$f"
-    rm -f "$tmp"
-    chown "$u" "$f" 2>/dev/null || true
-}
-
-shellcfg_populated_entries() { # kind file user
-    local k="$1" f="$2" u="$3" selected editor pager hsize
-    case "$k" in
-        nuconfig)
-            selected=$(tui_check "Shell settings" "SPACE selects entries to automatically populate in $(basename "$f"):" \
-                editor "buffer_editor" on \
-                pager "PAGER" off \
-                vi "Vi editing mode" off) || return 0
-            selected=${selected//\"/}
-            editor=$(tui_input "Default editor" "Command for buffer_editor:" "${EDITOR:-nano}") || return 0
-            pager=$(tui_input "Default pager" "Command for PAGER:" "less") || return 0
-            shellcfg_backup "$f" "$u"
-            shellcfg_write_managed "$k" "$f" "$u" "$selected" "$editor" "$pager" 10000
-            shellcfg_validate "$k" "$f"
-            ;;
-        nuenv|nulogin)
-            tui_msg "Nushell config" "Use Edit to work with $(basename "$f") directly.\nPopulate is only provided for config.nu."
-            return 0 ;;
-        *)
-            selected=$(tui_check "Shell settings" "SPACE selects entries to automatically populate in $(basename "$f"):" \
-                history "Persistent history, duplicate filtering and append mode" on \
-                editor "EDITOR and VISUAL environment variables" on \
-                pager "Default PAGER" off \
-                color "Color-aware command environment" on \
-                completion "Programmable/tab completion initialization" on \
-                autocd "Change directory by entering a directory path" off \
-                glob "Recursive and hidden-file globbing" off \
-                correction "Command spelling correction (Zsh)" off \
-                vi "Vi editing/key-binding mode" off) || return 0
-            selected=${selected//\"/}
-            editor=$(tui_input "Default editor" "Command for EDITOR and VISUAL:" "${EDITOR:-nano}") || return 0
-            pager=$(tui_input "Default pager" "Command for PAGER:" "less") || return 0
-            hsize=$(tui_input "History size" "Number of commands retained:" "10000") || return 0
-            [[ "$hsize" =~ ^[0-9]+$ ]] || hsize=10000
-            shellcfg_backup "$f" "$u"
-            shellcfg_write_managed "$k" "$f" "$u" "$selected" "$editor" "$pager" "$hsize"
-            shellcfg_validate "$k" "$f"
-            ;;
-    esac
-}
-
-menu_shell_config() {
-    local target u home_dir k f c line
-    target=$(shellcfg_target) || return 0; u=${target%%|*}; home_dir=${target#*|}
-    while true; do
-        k=$(shellcfg_choose_file "$home_dir") || return 0
-        [ "$k" = back ] || [ -z "$k" ] && return 0
-        f=$(shellcfg_file_for "$k" "$home_dir")
-        while true; do
-            c=$(tui_menu "Shell config — $(basename "$f")" "User: $u\nFile: $f" \
-                populate "Populate common configuration entries" \
-                add "Add a custom configuration line" \
-                edit "Open in editor" \
-                view "View current configuration" \
-                validate "Validate syntax" \
-                backup "Create timestamped backup" \
-                reset "Remove only the systui-managed settings block" \
-                file "Select another config file" user "Change target user" back "Back") || return 0
-            case "$c" in
-                populate) shellcfg_populated_entries "$k" "$f" "$u" ;;
-                add) line=$(tui_input "Add entry" "Enter the exact configuration line:" "") || continue; [ -n "$line" ] && plugin_add_line "$f" "$line" "$u" ;;
-                edit) mkdir -p "$(dirname "$f")"; touch "$f"; chown "$u" "$f" 2>/dev/null || true; safe_edit "$f" || true ;;
-                view) [ -f "$f" ] && tui_text "$f" "$f" || tui_msg "Shell config" "$f does not exist yet." ;;
-                validate) shellcfg_validate "$k" "$f" ;;
-                backup) shellcfg_backup "$f" "$u" ;;
-                reset) [ -f "$f" ] && sed -i '/^# >>> systui shell settings >>>$/,/^# <<< systui shell settings <<<$/{d}' "$f"; tui_msg "Done" "Removed the systui-managed settings block." ;;
-                file) break ;;
-                user) target=$(shellcfg_target) || continue; u=${target%%|*}; home_dir=${target#*|}; break ;;
-                back|"") return 0 ;;
-            esac
-        done
-    done
 }
 
 alias_file_for() { printf '%s/.config/systui/aliases.sh\n' "$1"; }

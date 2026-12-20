@@ -48,7 +48,7 @@ source "$PROJECT_DIR/src/features/006-sysconfig.sh"
 source "$PROJECT_DIR/src/features/001-health.sh"
 
 check "advanced shell menu target exists" function_exists menu_shell_advanced
-check "nushell manager target exists" function_exists menu_nushell
+check "nushell manager target exists" function_exists menu_nushell_install
 check "set default shell function exists" function_exists menu_set_default_shell
 check "set default shell includes nushell (nu)" contains \
     "$PROJECT_DIR/src/features/006-sysconfig.sh" "nu ksh mksh"
@@ -65,7 +65,7 @@ check "obsolete advanced shell target is absent" not_contains \
 check "all password prompts use the defined widget" not_contains \
     "$PROJECT_DIR/src/features/006-sysconfig.sh" "tui_pass "
 check "nushell is exposed in shell config choices" contains \
-    "$PROJECT_DIR/src/features/006-sysconfig.sh" "config.nu — Nushell startup config"
+    "$PROJECT_DIR/src/features/124-shellconfig-all-shells.sh" "nuconfig)       printf '%s/.config/nushell/config.nu"
 check "nushell plugin manager is exposed" contains \
     "$PROJECT_DIR/src/features/006-sysconfig.sh" "Nushell plugins —"
 check "nushell plugin core catalogue defined" contains \
@@ -179,9 +179,9 @@ check "starship menu wired into plugin_starship" contains \
 check "fzf menu wired into plugin_fzf" contains \
     "$PROJECT_DIR/src/features/006-sysconfig.sh" "install) menu_fzf_install"
 check "fish menu wired into shell hierarchy" contains \
-    "$PROJECT_DIR/src/features/006-sysconfig.sh" "install) menu_fish_install"
+    "$PROJECT_DIR/src/features/124-shellconfig-all-shells.sh" "fish) menu_fish_install"
 check "zsh menu wired into shell hierarchy" contains \
-    "$PROJECT_DIR/src/features/006-sysconfig.sh" "install) menu_zsh_install"
+    "$PROJECT_DIR/src/features/124-shellconfig-all-shells.sh" "zsh)  menu_zsh_install"
 
 # Exercise the rootfs package helper without entering a real chroot.
 root_target="$tmpdir/rootfs"

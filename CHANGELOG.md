@@ -5,6 +5,28 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.15.1 — 2026-12-20
+
+### Shadowed shell copies removed from 006
+
+`006-sysconfig.sh` still carried its own copies of the shell configuration,
+plugin and alias menus that `124-shellconfig-all-shells.sh` replaces later in
+the load order. Thirteen shadowed copies (about 370 lines) were removed:
+`menu_shell_config`, `menu_shell_plugins`, `menu_shell_github_plugins`,
+`menu_plain_shell`, `shellcfg_file_for`, `shellcfg_choose_file`,
+`shellcfg_validate`, `shellcfg_write_managed`, `shellcfg_populated_entries`,
+`plugin_rc_file`, `plugin_choose_shells`, `plugin_show_status` and the
+superseded `menu_shell_hierarchy` (which only 108's hierarchy was used in
+practice). `aliases_enable` and `aliases_write_fish` stay in 006 because 124
+captures them as its base implementations.
+
+With the 006 hierarchy gone, `menu_more_shells` and `menu_nushell` had no
+remaining caller and were dropped as well; 124's all-shell list and per-shell
+managers replace them.
+
+- Tests: `test-shells-azp.sh`, `test-regressions.sh` and `test-tmux-omz.sh`
+  point their checks at the live definitions in 124 / 108.
+
 ## 1.15.0 — 2026-12-20
 
 ### Shells menu follow-ups
