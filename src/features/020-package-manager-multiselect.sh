@@ -3,20 +3,6 @@
 # SYSTEM CONFIGURATION — PACKAGE MANAGER MULTI-INSTALL / UNINSTALL
 ###############################################################################
 
-
-# standalone safety: pull in the alias helper when this feature is sourced
-# without core/common.sh (tests, reduced builds).
-if ! declare -F systui_alias_function >/dev/null 2>&1; then
-    _systui_alias_mod="${SYSTUI_LIBDIR:-$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)}/src/core/alias.sh"
-    # shellcheck disable=SC1090
-    [ -r "$_systui_alias_mod" ] && . "$_systui_alias_mod"
-    unset _systui_alias_mod
-fi
-if declare -F menu_package_managers >/dev/null 2>&1 \
-    && ! declare -F _systui_single_menu_package_managers >/dev/null 2>&1; then
-    systui_alias_function menu_package_managers _systui_single_menu_package_managers
-fi
-
 sysconfig_pm_multi_catalogue() {
     printf '%s\n' \
         'aptfast|apt-fast|apt-fast' 'nala|nala|Nala' 'aptitude|aptitude|aptitude' \
@@ -107,17 +93,6 @@ sysconfig_pm_multi_uninstall() {
         for pkg in "${packages[@]}"; do case " ${dedup[*]} " in *" $pkg "*) ;; *) dedup+=("$pkg");; esac; done
         [ "${#dedup[@]}" -eq 0 ] || pm_remove "${dedup[@]}" || true
     fi
-}
-
-menu_package_managers() {
-    local c
-    while true; do
-        c=$(tui_menu_no_tags "Package Managers" "Install, uninstall, or configure package managers:" \
-            install "Install package managers (SPACE to select)" \
-            uninstall "Uninstall package managers (SPACE to select)" \
-            single "Configure individual package managers" back "Back") || return 0
-        case "$c" in install) sysconfig_pm_multi_install;; uninstall) sysconfig_pm_multi_uninstall;; single) _systui_single_menu_package_managers;; back|"") return 0;; esac
-    done
 }
 
 return 0 2>/dev/null || true

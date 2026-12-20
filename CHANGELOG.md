@@ -5,6 +5,87 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.5.0 — 2026-12-19
+
+### Package Managers menu
+
+- **One Package Managers menu instead of four nested ones.** System
+  Configuration > Packages > Package managers used to open three stacked menus
+  with the same title — a multi-install wrapper, a consolidation wrapper and a
+  zypper wrapper — before reaching the individual managers list. The wrappers
+  and their alias helpers are gone; `menu_package_managers` has a single
+  definition (in `102-menu-consolidation.sh`) and offers **Install package
+  managers**, **Uninstall package managers**, one entry per package manager
+  with its installed state, Bedrock strata managers when Bedrock is present,
+  and Back.
+- **The manager list is data-driven** (`systui_pm_catalogue` /
+  `systui_pm_open` in `006-sysconfig.sh`), so the menu and the dispatcher
+  cannot drift apart. zypper opens the full Zypper manager
+  (`menu_zypper_manager`) directly instead of appearing twice.
+
+### Per-manager configuration checklists
+
+- **Every package manager's `config` option is now a space-to-select checklist
+  of that manager's own configuration options**, pre-checked from its
+  configuration file. The duplicate `Advanced settings` entries, the separate
+  `tune` entries and the standalone native tuning menu were folded into it, so
+  each manager menu has one configuration entry.
+- **New manager-specific checklists**:
+  - **apt-fast** — `/etc/apt-fast.conf`: `_MAXNUM`, `_MAXCONPERSRV`,
+    `_SPLITCON`, `_MINSPLITSZ`, `_PIECEALGO`, `DOWNLOADBEFORE`, `APTCACHE`,
+    `DLDIR`, `APT_FAST_APT_AUTH`, `MIRRORS`, `_APTMGR`.
+  - **Nala** — `/etc/nala/nala.conf`: `auto_update`, `auto_remove`,
+    `full_upgrade`, `update_show_packages`, `assume_yes`, condensed summary and
+    the size/speed units (the classic and new nala config keys are selected by
+    the installed nala version).
+  - **aptitude** — `/etc/apt/apt.conf.d/90systui-aptitude`:
+    `Recommends-Important`, `Delete-Unused`, `Purge-Unused`,
+    `Autoclean-After-Update`, `Safe-Resolver`, `Always-Use-Safe-Resolver`,
+    `Auto-Install`, `Keep-Suggests`.
+  - **yay** — `~/.config/yay/config.json`: 20 keys (combinedupgrade,
+    batchinstall, bottomup, sudoloop, devel, cleanAfter, keepSrc, provides,
+    pgpfetch, menus, useask, doubleconfirm, singlelineresults,
+    separatesources, redownload, rebuild, removemake, sortby).
+  - **paru** — `~/.config/paru/paru.conf`: 21 `[options]` flags (UpgradeMenu,
+    CombinedUpgrade, BatchInstall, CleanAfter, KeepSrc, KeepRepoCache, Devel,
+    PgpFetch, Provides, NewsOnUpgrade, UseAsk, SaveChanges, SudoLoop, BottomUp,
+    RemoveMake, FailFast, AurOnly, NoCheck, Sign, InstallDebug, SortBy).
+- **Expanded checklists**: APT (assume-yes, show-versions, phased updates,
+  compressed indexes, download limit), pacman (LocalFileSigLevel, HoldPkg,
+  IgnorePkg, IgnoreGroup), DNF/YUM (assumeyes, repo_gpgcheck,
+  localpkg_gpgcheck, obsoletes, tsflags=nodocs, exclude), zypper
+  (allowVendorChange, allowDowngrade, autoRefresh, autoImportKeys), apk
+  (edge/main), XBPS (ignorepkg, noextract), Portage (getbinpkg,
+  ACCEPT_LICENSE), Nix (accept-flake-config, require-sigs,
+  keep-env-derivations, fallback), Homebrew (all feature toggles plus the
+  value settings in one checklist), pip (require-virtualenv, no-input,
+  progress-bar, proxy), pipx (PIPX_* variables), npm (seven more keys), pnpm
+  (its own pnpm-specific checklist), Yarn (its own yarnrc syntax), Cargo
+  (net.retry, http.timeout, lto, codegen-units), RubyGems (update-sources,
+  bulk_threshold), Composer (secure-http, process-timeout, discard-changes,
+  cache-files-maxsize), Go (GOTOOLCHAIN, GOWORK). Flatpak and Snap checklists
+  now write real `flatpak config` and `snap set system` keys.
+
+### Fixes
+
+- **pacman's checklist no longer duplicates option lines.** Enabling an
+  option that existed commented (`Color`, `VerbosePkgLists`) both uncommented
+  the shipped line and inserted a second one; it now uncomments when the line
+  exists and only inserts when it is absent.
+- **The APT reset entry removes both generated files** (`90systui-advanced`
+  and `90systui-aptitude`) and the `90systui-tune` file the old tune entry
+  left behind.
+
+### Tests
+
+- New `tests/test-package-manager-menus.sh`: one `menu_package_managers`
+  definition, no nested wrapper aliases, the menu lists every catalogue
+  manager, no old nested entries, and every manager resolves to a
+  space-to-select checklist with several options.
+- `test-features.sh` checks the `config)` wiring and `test-package-manager-
+  multiselect.sh` / `test-bedrock-packages-native-nesting.sh` point at the
+  consolidated menu.
+
 ## 1.4.0 — 2026-12-19
 
 ### Main menu

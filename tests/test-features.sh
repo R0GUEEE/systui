@@ -408,12 +408,14 @@ check "advanced menus are idempotent and keep one managed block" bash "$tmpdir/i
 
 helper advwired <<'EOF'
 f="$PROJECT_DIR/src/features/006-sysconfig.sh"
-grep -q 'advanced) pm_advanced_menu "\$id"' "$f" || exit 1
-grep -q 'advanced) pm_advanced_menu "\$PM"' "$f" || exit 1
-grep -q 'advanced) pm_advanced_menu flatpak' "$f" || exit 1
-grep -q 'advanced) pm_advanced_menu snap' "$f" || exit 1
+grep -q 'config) pm_advanced_menu "\$id"' "$f" || exit 1
+grep -q 'config) pm_advanced_menu "\$PM"' "$f" || exit 1
+grep -q 'config) pm_advanced_menu flatpak' "$f" || exit 1
+grep -q 'config) pm_advanced_menu snap' "$f" || exit 1
+z="$PROJECT_DIR/src/features/116-zypper-full-package-functionality.sh"
+grep -q 'config) pm_advanced_menu zypper' "$z" || exit 1
 EOF
-check "advanced entries are wired into the manager menus" bash "$tmpdir/advwired.sh"
+check "config entries open the manager configuration checklists" bash "$tmpdir/advwired.sh"
 
 printf '1..%d\n' "$checks"
 [ "$failures" -eq 0 ]

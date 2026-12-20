@@ -63,33 +63,40 @@ menu_sysconfig() {
     done
 }
 
-# Bedrock managers belong under Package Managers, not beside it in Packages.
-if declare -F menu_package_managers >/dev/null 2>&1 \
-    && ! declare -F _systui_package_managers_before_menu_consolidation >/dev/null 2>&1; then
-    _systui_saved_fn=$(declare -f menu_package_managers)
-    _systui_saved_fn=${_systui_saved_fn/#menu_package_managers /_systui_package_managers_before_menu_consolidation }
-    eval "$_systui_saved_fn"
-    unset _systui_saved_fn
-fi
-
+# One Package Managers menu for the whole tree. Earlier layers stacked three
+# nested menus all titled "Package Managers" (install/uninstall wrapper ->
+# consolidation wrapper -> zypper wrapper -> the individual managers list).
+# This is the only menu: multi-install/uninstall first, then one entry per
+# package manager, each opening its own manager menu whose config option is the
+# manager's space-to-select configuration checklist.
 menu_package_managers() {
-    local c
+    local c tag label cmd
+    local -a opts=()
     while true; do
-        local -a opts=(
-            native "Native and language package managers"
+        opts=(
+            install   "Install package managers (SPACE to select)"
+            uninstall "Uninstall package managers (SPACE to select)"
         )
+        while IFS='|' read -r tag label cmd; do
+            [ -n "$tag" ] || continue
+            opts+=("$tag" "$label $(pm_status "$cmd")")
+        done <<EOF
+$(systui_pm_catalogue)
+EOF
         if declare -F bedrock_systui_is_installed >/dev/null 2>&1 \
             && bedrock_systui_is_installed 2>/dev/null; then
             opts+=(bedrock "Bedrock strata package managers")
         fi
         opts+=(back "Back")
         tui_capture_menu c tui_menu_no_tags "Package Managers" \
-            "Install, remove and configure package-manager ecosystems:$(tui_hint_line Open)" \
+            "Install, remove and configure package managers:$(tui_hint_line Open)" \
             "${opts[@]}" || return $?
         case "$c" in
-            native) tui_call_menu _systui_package_managers_before_menu_consolidation "Native package managers" ;;
+            install) sysconfig_pm_multi_install ;;
+            uninstall) sysconfig_pm_multi_uninstall ;;
             bedrock) tui_call_menu bedrock_systui_package_managers_menu "Bedrock package managers" ;;
             back|'') return 0 ;;
+            *) systui_pm_open "$c" || true ;;
         esac
     done
 }

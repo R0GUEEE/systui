@@ -1124,16 +1124,32 @@ Other ecosystems are one action away rather than in the way:
 
 ## Expanded package-manager configuration
 
-System Configuration > Packages > Managers now provides configuration and maintenance hubs for APT, apt-fast, Nala, aptitude, pacman, yay, paru, DNF, YUM, zypper, apk, XBPS, Portage, Flatpak, Snap, Nix, Homebrew, pip, pipx, npm, pnpm, Yarn, Cargo, RubyGems, Composer, and Go tools.
+System Configuration > Packages > Managers opens one **Package Managers** menu —
+it used to be three nested menus with the same title. The menu offers
+**Install package managers** and **Uninstall package managers** (both
+SPACE-to-select checklists), then one entry per manager with its installed
+state: APT, apt-fast, Nala, aptitude, pacman, yay, paru, DNF, YUM, zypper, apk,
+XBPS, Portage, Flatpak, Snap, Nix, Homebrew, pip, pipx, npm, pnpm, Yarn, Cargo,
+RubyGems, Composer and Go tools. Bedrock strata package managers appear as one
+extra entry when Bedrock is installed.
+
+Each manager opens its own menu — update, cache, diagnostics, install and the
+like — and its **Configuration options (SPACE to select)** entry opens a
+manager-specific checklist with every setting systui knows how to write for that
+manager, pre-checked from the manager's own configuration file. APT's checklist
+covers recommendations, phased updates, download limits, retries, pipelining and
+colour; pacman's covers colour, ILoveCandy, parallel downloads, signatures,
+IgnorePkg/IgnoreGroup, HoldPkg and multilib; dnf/yum, zypper, apk, XBPS, Portage,
+Nix, Homebrew, pip, pipx, npm, pnpm, Yarn, Cargo, RubyGems, Composer, Go and the
+apt-fast and Nala helpers each have their own list (the apt-fast and Nala
+checklists write `/etc/apt-fast.conf` and `/etc/nala/nala.conf` directly).
 
 **Install package managers** (the SPACE-to-select checklist) installs everything
 you select without a single follow-up prompt. Each manager has an automatic
 strategy with fallbacks — native package, official unattended installer, npm
 global, corepack, cargo, official tarball, GitHub release binary or AUR build —
 and every helper runs with stdin closed so upstream installers cannot block on a
-question. The run ends with a log summary of which managers are now available;
-the per-manager method menus remain available under **Configure individual
-package managers**.
+question. The run ends with a log summary of which managers are now available.
 
 Automation hooks: `SYSTUI_PM_INSTALL_MODE=menu` restores the old method prompts,
 `SYSTUI_PM_AUTO_<TAG>="command"` overrides one manager's install command (for

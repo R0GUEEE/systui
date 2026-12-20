@@ -196,7 +196,7 @@ menu_zypper_manager() {
     local c
     systui_zypper_require || return $?
     while true; do
-        tui_capture_menu c tui_menu_no_tags "Zypper package manager"             "Full package management for openSUSE/SUSE:"             install "Install packages"             remove "Remove packages"             reinstall "Reinstall packages"             search "Search packages/capabilities"             info "Show package information"             installed "List installed packages"             updates "List available updates"             refresh "Refresh repositories and import trusted keys"             update "Install normal package updates"             dup "Distribution upgrade (zypper dup)"             patches "List available patches"             patch "Install applicable patches"             patterns "List software patterns"             locks "Package locks"             repos "Repository management"             verify "Verify dependency consistency"             clean "Clean metadata/package caches"             config "Edit /etc/zypp/zypper.conf"             back "Back" || return $?
+        tui_capture_menu c tui_menu_no_tags "Zypper package manager"             "Full package management for openSUSE/SUSE:"             install "Install packages"             remove "Remove packages"             reinstall "Reinstall packages"             search "Search packages/capabilities"             info "Show package information"             installed "List installed packages"             updates "List available updates"             refresh "Refresh repositories and import trusted keys"             update "Install normal package updates"             dup "Distribution upgrade (zypper dup)"             patches "List available patches"             patch "Install applicable patches"             patterns "List software patterns"             locks "Package locks"             repos "Repository management"             verify "Verify dependency consistency"             clean "Clean metadata/package caches"             config "Configuration options (SPACE to select)"             edit "Edit /etc/zypp/zypper.conf"             back "Back" || return $?
         case "$c" in
             install) systui_zypper_install ;;
             remove) systui_zypper_remove ;;
@@ -215,7 +215,8 @@ menu_zypper_manager() {
             repos) systui_zypper_repositories_menu ;;
             verify) systui_zypper_verify ;;
             clean) systui_zypper_clean ;;
-            config)
+            config) pm_advanced_menu zypper ;;
+            edit)
                 if [ -f /etc/zypp/zypper.conf ]; then safe_edit /etc/zypp/zypper.conf
                 else tui_msg "Zypper config" "/etc/zypp/zypper.conf does not exist."; fi
                 ;;
@@ -223,35 +224,6 @@ menu_zypper_manager() {
         esac
     done
 }
-
-# Add Zypper's native administration hub to the final package-manager menu while
-# preserving all generic, language-manager, and Bedrock entries.
-if declare -F menu_package_managers >/dev/null 2>&1     && ! declare -F _systui_package_managers_before_zypper_full >/dev/null 2>&1; then
-    _systui_saved_fn=$(declare -f menu_package_managers)
-    _systui_saved_fn=${_systui_saved_fn/#menu_package_managers /_systui_package_managers_before_zypper_full }
-    eval "$_systui_saved_fn"
-    unset _systui_saved_fn
-fi
-
-menu_package_managers() {
-    local c
-    local -a opts=(existing "Native/language package managers")
-    if systui_zypper_available || [ "${PM:-}" = zypper ]; then
-        opts=(zypper "Zypper — full openSUSE/SUSE package management" "${opts[@]}")
-    fi
-    opts+=(back "Back")
-    while true; do
-        tui_capture_menu c tui_menu_no_tags "Package Managers" \
-            "Configure package-manager ecosystems and native tools:" \
-            "${opts[@]}" || return $?
-        case "$c" in
-            zypper) menu_zypper_manager ;;
-            existing) _systui_package_managers_before_zypper_full ;;
-            back|'') return 0 ;;
-        esac
-    done
-}
-
 
 # These functions are used by the menus in this shell only. Feature files are
 # sourced into one Bash process, and modern core/rootfs/sysconfig modules must

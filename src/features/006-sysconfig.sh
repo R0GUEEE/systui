@@ -3638,28 +3638,27 @@ menu_cfg_apt() {
     while true; do
         local c
         c=$(tui_menu "APT configuration" "Configure APT and dpkg:" \
-            advanced "Advanced settings (SPACE to select)" \
-            tune "Performance/download tuning" config "Edit apt.conf.d configuration" \
+            config "Configuration options (SPACE to select)" \
             policy "Show package policy" verify "Verify package database" \
             repair "Repair interrupted/broken packages" cache "Clean package caches" \
-            history "Show dpkg transaction history" reset "Remove SysTUI tuning file" back "Back") || return 0
+            history "Show dpkg transaction history" reset "Remove SysTUI tuning files" back "Back") || return 0
         case "$c" in
-            advanced) pm_advanced_menu apt ;;
-            tune) menu_cfg_native ;;
-            config) pm_edit_file /etc/apt/apt.conf.d/90systui-custom ;;
+            config) pm_advanced_menu apt ;;
             policy) pm_show_command "APT policy" apt-cache policy ;;
             verify) run_cmd "Verify dpkg database" dpkg --audit ;;
             repair) run_cmd "Repair APT/dpkg" bash -c 'dpkg --configure -a && apt-get -f install -y' ;;
             cache) run_cmd "Clean APT caches" bash -c 'apt-get clean && apt-get autoclean && apt-get autoremove -y' ;;
             history) { zgrep -hE '^(Start-Date|Commandline|Install:|Upgrade:|Remove:|End-Date)' /var/log/apt/history.log* 2>/dev/null | tail -250 || true; } > ${SYSTUI_TMP}/pkg; tui_text "APT history" ${SYSTUI_TMP}/pkg ;;
-            reset) rm -f /etc/apt/apt.conf.d/90systui-tune /etc/apt/apt.conf.d/90systui-custom; tui_msg "Reset" "SysTUI APT configuration removed." ;;
+            reset) rm -f /etc/apt/apt.conf.d/90systui-tune /etc/apt/apt.conf.d/90systui-custom /etc/apt/apt.conf.d/90systui-advanced /etc/apt/apt.conf.d/90systui-aptitude; tui_msg "Reset" "SysTUI APT configuration removed." ;;
             back|"") return 0 ;;
         esac
     done
 }
 
 menu_cfg_cli_manager() { # id command config install-package [install-fn]
-    local id="$1" cmd="$2" cfg="$3" pkg="${4:-$2}" install_fn="${5:-}" c q
+    # $3 is the manager's primary config path; kept in the signature for the
+    # existing callers, the configuration itself is written by pm_advanced_menu.
+    local id="$1" cmd="$2" pkg="${4:-$2}" install_fn="${5:-}" c q
     if ! command -v "$cmd" >/dev/null 2>&1; then
         tui_yesno "$id" "$id is not installed. Install it now?" || return 0
         if [ -n "$install_fn" ] && declare -f "$install_fn" >/dev/null 2>&1; then
@@ -3670,15 +3669,13 @@ menu_cfg_cli_manager() { # id command config install-package [install-fn]
     fi
     while true; do
         c=$(tui_menu "$id configuration" "Manage $id:" \
-            advanced "Advanced settings (SPACE to select)" \
             version "Version and executable" install "Install package/application" \
             update "Update installed packages" list "List installed packages" \
-            cache "Clean or inspect cache" config "Edit configuration" \
+            cache "Clean or inspect cache" config "Configuration options (SPACE to select)" \
             doctor "Diagnostics/health check" \
             setup "$([ "$id" = brew ] && echo 'Setup / reinstall / root config' || echo '')" \
             back "Back") || return 0
         case "$c" in
-            advanced) pm_advanced_menu "$id" ;;
             version) pm_generic_health "$cmd" ;;
             setup)
                 [ "$id" = brew ] && menu_brew_install
@@ -3744,12 +3741,7 @@ menu_cfg_cli_manager() { # id command config install-package [install-fn]
                     brew) brew_run_as "brew cleanup" cleanup -s ;;
                     nix) nix store gc ;;
                 esac ;;
-            config)
-                if [ "$id" = brew ]; then
-                    menu_brew_config
-                else
-                    [ -n "$cfg" ] && pm_edit_file "$cfg" || tui_msg "$id" "No single configuration file is used by this manager."
-                fi ;;
+            config) pm_advanced_menu "$id" ;;
             doctor)
                 case "$id" in
                     pip) pip3 check ;;
@@ -3772,17 +3764,19 @@ menu_cfg_cli_manager() { # id command config install-package [install-fn]
 menu_cfg_flatpak() {
     command -v flatpak >/dev/null 2>&1 || { tui_yesno "Flatpak" "Install Flatpak now?" || return; menu_flatpak_install; }
     while true; do
-        local c q
-        c=$(tui_menu "Flatpak configuration" "Manage Flatpak:" advanced "Advanced settings (SPACE to select)" remotes "Manage/list remotes" flathub "Add Flathub" permissions "Show application overrides" repair "Repair installation" unused "Remove unused runtimes" update "Update all" config "Edit global installation config" back "Back") || return
+        local c
+        c=$(tui_menu "Flatpak configuration" "Manage Flatpak:" \
+            config "Configuration options (SPACE to select)" \
+            remotes "Manage/list remotes" permissions "Show application overrides" \
+            repair "Repair installation" unused "Remove unused runtimes" update "Update all" \
+            back "Back") || return
         case "$c" in
-            advanced) pm_advanced_menu flatpak ;;
+            config) pm_advanced_menu flatpak ;;
             remotes) pm_show_command "Flatpak remotes" flatpak remotes --show-details ;;
-            flathub) flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo ;;
             permissions) pm_show_command "Flatpak overrides" flatpak override --show ;;
             repair) run_cmd "Flatpak repair" flatpak repair ;;
             unused) run_cmd "Remove unused Flatpak runtimes" flatpak uninstall --unused -y ;;
             update) run_cmd "Flatpak update" flatpak update -y ;;
-            config) pm_edit_file /var/lib/flatpak/repo/config ;;
             back|"") return ;;
         esac
     done
@@ -3792,16 +3786,20 @@ menu_cfg_snap() {
     command -v snap >/dev/null 2>&1 || { tui_yesno "Snap" "Install snapd now?" || return; menu_snap_install; }
     while true; do
         local c v
-        c=$(tui_menu "Snap configuration" "Manage snapd:" advanced "Advanced settings (SPACE to select)" changes "Recent changes" refresh "Refresh all snaps" schedule "Show refresh schedule" hold "Set refresh hold" snapshots "List snapshots" connections "List interfaces/connections" config "Show system configuration" back "Back") || return
+        c=$(tui_menu "Snap configuration" "Manage snapd:" \
+            config "Configuration options (SPACE to select)" \
+            show "Show system configuration" changes "Recent changes" refresh "Refresh all snaps" \
+            schedule "Show refresh schedule" hold "Set refresh hold" snapshots "List snapshots" \
+            connections "List interfaces/connections" back "Back") || return
         case "$c" in
-            advanced) pm_advanced_menu snap ;;
+            config) pm_advanced_menu snap ;;
+            show) pm_show_command "Snap system config" snap get system ;;
             changes) pm_show_command "Snap changes" snap changes ;;
             refresh) snap refresh ;;
             schedule) pm_show_command "Snap refresh schedule" snap refresh --time ;;
             hold) v=$(tui_input "Refresh hold" "Hold duration/date (example: 24h or 2026-08-01T00:00:00Z):" "24h") || continue; snap set system refresh.hold="$v" ;;
             snapshots) pm_show_command "Snap snapshots" snap saved ;;
             connections) pm_show_command "Snap connections" snap connections ;;
-            config) pm_show_command "Snap system config" snap get system ;;
             back|"") return ;;
         esac
     done
@@ -3810,10 +3808,13 @@ menu_cfg_snap() {
 menu_cfg_native_full() {
     while true; do
         local c
-        c=$(tui_menu "Native manager: $PM" "Configure and maintain the active native package manager:" advanced "Advanced settings (SPACE to select)" tune "Configuration and performance tuning" repos "Repository management" update "Refresh and upgrade" cache "Cache cleanup" verify "Database/package verification" history "Transaction history" edit "Edit primary configuration" back "Back") || return
+        c=$(tui_menu "Native manager: $PM" "Configure and maintain the active native package manager:" \
+            config "Configuration options (SPACE to select)" \
+            repos "Repository management" update "Refresh and upgrade" cache "Cache cleanup" \
+            verify "Database/package verification" history "Transaction history" \
+            edit "Edit primary configuration file" back "Back") || return
         case "$c" in
-            advanced) pm_advanced_menu "$PM" ;;
-            tune) menu_cfg_native ;;
+            config) pm_advanced_menu "$PM" ;;
             repos) menu_repos ;;
             update) pm_update ;;
             cache) pm_clean ;;
@@ -3875,24 +3876,34 @@ pm_adv_write_block() { # <file> <marker> <content-on-stdin>
 }
 
 pm_adv_apt() {
-    local f=/etc/apt/apt.conf.d/90systui-advanced o n
-    o=$(tui_check "APT — advanced" "Current state pre-checked. SPACE toggles, ENTER writes $f:" \
-        norecommends  "Do not install recommended packages" "$(pm_adv_state grep -q 'Install-Recommends "false"' "$f")" \
-        nosuggests    "Do not install suggested packages" "$(pm_adv_state grep -q 'Install-Suggests "false"' "$f")" \
-        autoremove    "Automatically remove unused dependencies" "$(pm_adv_state grep -q 'AutomaticRemove "true"' "$f")" \
+    local f=/etc/apt/apt.conf.d/90systui-advanced o limit
+    o=$(tui_check "APT — configuration" "SPACE toggles, ENTER writes $f:" \
+        norecommends  "Do not install recommended packages" "$(pm_adv_state grep -q 'APT::Install-Recommends "false"' "$f")" \
+        nosuggests    "Do not install suggested packages" "$(pm_adv_state grep -q 'APT::Install-Suggests "false"' "$f")" \
+        autoremove    "Remove unused dependencies automatically" "$(pm_adv_state grep -q 'APT::Get::AutomaticRemove "true"' "$f")" \
         keepdownloads "Keep downloaded .deb files after install" "$(pm_adv_state grep -q 'Keep-Downloaded-Packages "true"' "$f")" \
-        noauthwarn    "Fail rather than warn on unauthenticated packages" "$(pm_adv_state grep -q 'AllowUnauthenticated "false"' "$f")" \
-        parallel      "Enable parallel downloads" "$(pm_adv_state grep -q 'Queue-Mode' "$f")" \
-        pipeline      "Use HTTP pipelining (faster on good links)" "$(pm_adv_state grep -q 'Pipeline-Depth' "$f")" \
-        noproxycache  "Bypass proxy caches for index files" "$(pm_adv_state grep -q 'No-Cache "true"' "$f")" \
-        ipv4          "Force IPv4 for downloads" "$(pm_adv_state grep -q 'ForceIPv4' "$f")" \
-        timeout       "Shorter network timeout (30s)" "$(pm_adv_state grep -q 'Timeout "30"' "$f")" \
-        retries       "Retry failed downloads three times" "$(pm_adv_state grep -q 'Retries "3"' "$f")" \
-        languages     "Skip translation index downloads" "$(pm_adv_state grep -q 'Languages "none"' "$f")" \
-        nopdiffs      "Disable pdiff index updates" "$(pm_adv_state grep -q 'PDiffs "false"' "$f")" \
-        installsafe   "Never remove essential packages automatically" "$(pm_adv_state grep -q 'Protect-Essential' "$f")" \
-        quiet         "Reduce output verbosity" "$(pm_adv_state grep -q 'quiet "1"' "$f")" \
-        color         "Colourise APT output" "$(pm_adv_state grep -q 'Color "true"' "$f")") || return 0
+        noauthwarn    "Refuse unauthenticated packages" "$(pm_adv_state grep -q 'APT::Get::AllowUnauthenticated "false"' "$f")" \
+        assumeyes     "Assume yes for every prompt" "$(pm_adv_state grep -q 'APT::Get::Assume-Yes "true"' "$f")" \
+        showversions  "Show which versions will be upgraded" "$(pm_adv_state grep -q 'APT::Get::Show-Versions "true"' "$f")" \
+        phased        "Install phased updates immediately" "$(pm_adv_state grep -q 'Always-Include-Phased-Updates "true"' "$f")" \
+        parallel      "Parallel downloads (Queue-Mode host)" "$(pm_adv_state grep -q 'Acquire::Queue-Mode' "$f")" \
+        pipeline      "HTTP pipelining (faster on good links)" "$(pm_adv_state grep -q 'Acquire::http::Pipeline-Depth' "$f")" \
+        noproxycache  "Bypass proxy caches for index files" "$(pm_adv_state grep -q 'Acquire::http::No-Cache "true"' "$f")" \
+        gzipindexes   "Store package indexes compressed" "$(pm_adv_state grep -q 'Acquire::GzipIndexes "true"' "$f")" \
+        ipv4          "Force IPv4 for downloads" "$(pm_adv_state grep -q 'Acquire::ForceIPv4 "true"' "$f")" \
+        timeout       "Shorter network timeout (30s)" "$(pm_adv_state grep -q 'Acquire::http::Timeout "30"' "$f")" \
+        retries       "Retry failed downloads three times" "$(pm_adv_state grep -q 'Acquire::Retries "3"' "$f")" \
+        dllimit       "Limit download bandwidth (KiB/s)" "$(pm_adv_state grep -q 'Acquire::http::Dl-Limit' "$f")" \
+        languages     "Skip translation index downloads" "$(pm_adv_state grep -q 'Acquire::Languages "none"' "$f")" \
+        nopdiffs      "Disable pdiff index updates" "$(pm_adv_state grep -q 'Acquire::PDiffs "false"' "$f")" \
+        installsafe   "Never remove essential packages automatically" "$(pm_adv_state grep -q 'APT::Get::Protect-Essential' "$f")" \
+        quiet         "Reduce output verbosity" "$(pm_adv_state grep -q '^quiet "1"' "$f")" \
+        color         "Colourise APT output" "$(pm_adv_state grep -q 'APT::Color "true"' "$f")") || return 0
+    limit=500
+    if pm_adv_has "$o" dllimit; then
+        limit=$(tui_input "Download limit" "Bandwidth limit in KiB/s:" "500") || limit=500
+        case "$limit" in ''|*[!0-9]*) limit=500 ;; esac
+    fi
     mkdir -p "$(dirname "$f")"
     {
         echo '// Generated by systui. Edits are replaced on the next run.'
@@ -3901,12 +3912,17 @@ pm_adv_apt() {
         pm_adv_has "$o" autoremove    && echo 'APT::Get::AutomaticRemove "true";'
         pm_adv_has "$o" keepdownloads && echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";'
         pm_adv_has "$o" noauthwarn    && echo 'APT::Get::AllowUnauthenticated "false";'
+        pm_adv_has "$o" assumeyes     && echo 'APT::Get::Assume-Yes "true";'
+        pm_adv_has "$o" showversions  && echo 'APT::Get::Show-Versions "true";'
+        pm_adv_has "$o" phased        && echo 'APT::Get::Always-Include-Phased-Updates "true";'
         pm_adv_has "$o" parallel      && echo 'Acquire::Queue-Mode "host";'
         pm_adv_has "$o" pipeline      && echo 'Acquire::http::Pipeline-Depth "5";'
         pm_adv_has "$o" noproxycache  && echo 'Acquire::http::No-Cache "true";'
+        pm_adv_has "$o" gzipindexes   && echo 'Acquire::GzipIndexes "true";'
         pm_adv_has "$o" ipv4          && echo 'Acquire::ForceIPv4 "true";'
         pm_adv_has "$o" timeout       && echo 'Acquire::http::Timeout "30";'
         pm_adv_has "$o" retries       && echo 'Acquire::Retries "3";'
+        pm_adv_has "$o" dllimit       && echo "Acquire::http::Dl-Limit \"$limit\";"
         pm_adv_has "$o" languages     && echo 'Acquire::Languages "none";'
         pm_adv_has "$o" nopdiffs      && echo 'Acquire::PDiffs "false";'
         pm_adv_has "$o" installsafe   && echo 'APT::Get::Protect-Essential "true";'
@@ -3921,9 +3937,153 @@ pm_adv_apt() {
     tui_msg "Applied" "$f written and validated with apt-config.\n$(grep -c '^[A-Za-z]' "$f") directives active."
 }
 
+pm_adv_aptitude() {
+    local f=/etc/apt/apt.conf.d/90systui-aptitude o
+    o=$(tui_check "aptitude — configuration" "SPACE toggles, ENTER writes $f:" \
+        norecommends "Do not install recommended packages" "$(pm_adv_state grep -q 'Aptitude::Recommends-Important "false"' "$f")" \
+        deleteunused "Delete unused packages automatically" "$(pm_adv_state grep -q 'Aptitude::Delete-Unused "true"' "$f")" \
+        purgeunused  "Purge unused packages instead of removing" "$(pm_adv_state grep -q 'Aptitude::Purge-Unused "true"' "$f")" \
+        autoclean    "Clean the package cache after updates" "$(pm_adv_state grep -q 'Aptitude::Autoclean-After-Update "true"' "$f")" \
+        safe         "Prefer the safe dependency resolver" "$(pm_adv_state grep -q 'Aptitude::Safe-Resolver "true"' "$f")" \
+        alwayssafe   "Always use the safe resolver" "$(pm_adv_state grep -q 'Aptitude::Always-Use-Safe-Resolver "true"' "$f")" \
+        autoinstall  "Install packages found as dependencies automatically" "$(pm_adv_state grep -q 'Aptitude::Auto-Install "true"' "$f")" \
+        keepsuggests "Keep suggested packages" "$(pm_adv_state grep -q 'Aptitude::Keep-Suggests "true"' "$f")") || return 0
+    mkdir -p "$(dirname "$f")"
+    {
+        echo '// Generated by systui. Edits are replaced on the next run.'
+        pm_adv_has "$o" norecommends && echo 'Aptitude::Recommends-Important "false";'
+        pm_adv_has "$o" deleteunused && echo 'Aptitude::Delete-Unused "true";'
+        pm_adv_has "$o" purgeunused  && echo 'Aptitude::Purge-Unused "true";'
+        pm_adv_has "$o" autoclean    && echo 'Aptitude::Autoclean-After-Update "true";'
+        pm_adv_has "$o" safe         && echo 'Aptitude::Safe-Resolver "true";'
+        pm_adv_has "$o" alwayssafe   && echo 'Aptitude::Always-Use-Safe-Resolver "true";'
+        pm_adv_has "$o" autoinstall  && echo 'Aptitude::Auto-Install "true";'
+        pm_adv_has "$o" keepsuggests && echo 'Aptitude::Keep-Suggests "true";'
+    } > "$f"
+    if command -v apt-config >/dev/null 2>&1 && ! apt-config dump >/dev/null 2>&1; then
+        rm -f "$f"
+        tui_msg "Rejected" "APT rejected the generated aptitude configuration; it was removed."
+        return 1
+    fi
+    tui_msg "Applied" "$f written.\n$(grep -c '^[A-Za-z]' "$f") directives active."
+}
+
+pm_adv_aptfast() {
+    local f=/etc/apt-fast.conf o v
+    o=$(tui_check "apt-fast — configuration" "SPACE toggles, ENTER writes $f:" \
+        downloadbefore "Download without asking for confirmation" "$(pm_adv_state test "$(aptfast_get DOWNLOADBEFORE)" = true)" \
+        maxnum         "Maximum simultaneous connections (_MAXNUM)" "$(pm_adv_state aptfast_get _MAXNUM)" \
+        maxconpersrv   "Maximum connections per server (_MAXCONPERSRV)" "$(pm_adv_state aptfast_get _MAXCONPERSRV)" \
+        splitcon       "Connections per file (_SPLITCON)" "$(pm_adv_state aptfast_get _SPLITCON)" \
+        minsplitsz     "Minimum split size (_MINSPLITSZ)" "$(pm_adv_state aptfast_get _MINSPLITSZ)" \
+        pieceinorder   "Select pieces in order (_PIECEALGO=inorder)" "$(pm_adv_state test "$(aptfast_get _PIECEALGO)" = inorder)" \
+        aptcache       "Use a custom APT archive cache (APTCACHE)" "$(pm_adv_state aptfast_get APTCACHE)" \
+        dldir          "Use a custom download folder (DLDIR)" "$(pm_adv_state aptfast_get DLDIR)" \
+        aptauth        "Use APT auth credentials (APT_FAST_APT_AUTH)" "$(pm_adv_state test "$(aptfast_get APT_FAST_APT_AUTH)" = 1)" \
+        mirrors        "Use a custom mirror list (MIRRORS)" "$(pm_adv_state aptfast_get MIRRORS)" \
+        aptmgr         "Use aptitude as the APT front-end (_APTMGR)" "$(pm_adv_state test "$(aptfast_get _APTMGR)" = aptitude)") || return 0
+    touch "$f" 2>/dev/null || true
+    if pm_adv_has "$o" downloadbefore; then aptfast_set DOWNLOADBEFORE true
+    else aptfast_set DOWNLOADBEFORE false; fi
+    if pm_adv_has "$o" maxnum; then
+        v=$(tui_input "_MAXNUM" "Maximum simultaneous connections (default 5):" "$(aptfast_get _MAXNUM)") || v=5
+        case "$v" in ''|*[!0-9]*) v=5 ;; esac
+        aptfast_set _MAXNUM "$v"
+    else
+        sed -i '/^_MAXNUM=/d' "$f" 2>/dev/null || true
+    fi
+    if pm_adv_has "$o" maxconpersrv; then
+        v=$(tui_input "_MAXCONPERSRV" "Maximum connections per server (default 10):" "$(aptfast_get _MAXCONPERSRV)") || v=10
+        case "$v" in ''|*[!0-9]*) v=10 ;; esac
+        aptfast_set _MAXCONPERSRV "$v"
+    else
+        sed -i '/^_MAXCONPERSRV=/d' "$f" 2>/dev/null || true
+    fi
+    if pm_adv_has "$o" splitcon; then
+        v=$(tui_input "_SPLITCON" "Connections per file (default 8):" "$(aptfast_get _SPLITCON)") || v=8
+        case "$v" in ''|*[!0-9]*) v=8 ;; esac
+        aptfast_set _SPLITCON "$v"
+    else
+        sed -i '/^_SPLITCON=/d' "$f" 2>/dev/null || true
+    fi
+    if pm_adv_has "$o" minsplitsz; then
+        v=$(tui_input "_MINSPLITSZ" "Minimum split size, 1M-1024M:" "1M") || v=1M
+        case "$v" in [1-9]M|[1-9][0-9]M|[1-9][0-9][0-9]M|1024M) ;; *) v=1M ;; esac
+        aptfast_set _MINSPLITSZ "$v"
+    else
+        sed -i '/^_MINSPLITSZ=/d' "$f" 2>/dev/null || true
+    fi
+    if pm_adv_has "$o" pieceinorder; then aptfast_set _PIECEALGO inorder
+    else sed -i '/^_PIECEALGO=/d' "$f" 2>/dev/null || true; fi
+    if pm_adv_has "$o" aptcache; then
+        v=$(tui_input "APTCACHE" "APT archive cache directory:" "/var/cache/apt/archives") || v=/var/cache/apt/archives
+        v=$(printf '%s' "$v" | tr -d '|&\\')
+        [ -n "$v" ] && aptfast_set APTCACHE "$v"
+    else
+        sed -i '/^APTCACHE=/d' "$f" 2>/dev/null || true
+    fi
+    if pm_adv_has "$o" dldir; then
+        v=$(tui_input "DLDIR" "Temporary download directory:" "/var/cache/apt/apt-fast") || v=/var/cache/apt/apt-fast
+        v=$(printf '%s' "$v" | tr -d '|&\\')
+        [ -n "$v" ] && aptfast_set DLDIR "$v"
+    else
+        sed -i '/^DLDIR=/d' "$f" 2>/dev/null || true
+    fi
+    if pm_adv_has "$o" aptauth; then aptfast_set APT_FAST_APT_AUTH 1
+    else aptfast_set APT_FAST_APT_AUTH 0; fi
+    if pm_adv_has "$o" mirrors; then
+        v=$(tui_input "MIRRORS" "Comma-separated mirror URLs for one distribution:" "") || v=""
+        v=$(printf '%s' "$v" | tr -d '|&\\')
+        [ -n "$v" ] && aptfast_set MIRRORS "( '$v' )"
+    else
+        sed -i '/^MIRRORS=/d' "$f" 2>/dev/null || true
+    fi
+    if pm_adv_has "$o" aptmgr; then aptfast_set _APTMGR aptitude
+    else sed -i '/^_APTMGR=/d' "$f" 2>/dev/null || true; fi
+    tui_msg "Applied" "apt-fast configuration updated in $f:\\n$(aptfast_get _MAXNUM | sed 's/^$/(default) /') connections, $(aptfast_get _SPLITCON | sed 's/^$/(default) /') per file."
+}
+
+pm_adv_nala() {
+    local f=/etc/nala/nala.conf o ver classic=1
+    ver=$(nala --version 2>/dev/null | head -n 1 || true)
+    case "$ver" in
+        ''|*' 0.1[0-5].'*) classic=1 ;;
+        *) classic=0 ;;
+    esac
+    o=$(tui_check "nala — configuration" "SPACE toggles, ENTER writes $f:" \
+        autoupdate  "Update the package list automatically (auto_update)" "$(pm_adv_state grep -q '^auto_update *= *true' "$f")" \
+        autoremove  "Remove unused packages after operations (auto_remove)" "$(pm_adv_state grep -q '^auto_remove *= *true' "$f")" \
+        fullupgrade "Use full-upgrade behaviour for upgrade (full_upgrade)" "$(pm_adv_state grep -q '^full_upgrade *= *true' "$f")" \
+        shownew     "List upgradable packages after update (update_show_packages)" "$(pm_adv_state grep -q '^update_show_packages *= *true' "$f")" \
+        assumeyes   "Always assume yes (assume_yes)" "$(pm_adv_state grep -q '^assume_yes *= *true' "$f")" \
+        simple      "Condensed transaction summary (simple_summary)" "$(pm_adv_state grep -qE '^simple(_summary)? *= *true' "$f")" \
+        binary      "Show file sizes in MiB/GiB (filesize_binary)" "$(pm_adv_state grep -q '^filesize_binary *= *true' "$f")" \
+        bits        "Show transfer speed in Mbit/s (transfer_speed_bits)" "$(pm_adv_state grep -q '^transfer_speed_bits *= *true' "$f")") || return 0
+    mkdir -p "$(dirname "$f")"
+    {
+        echo '# Generated by systui. Edits are replaced on the next run.'
+        echo '[Nala]'
+        if pm_adv_has "$o" autoupdate;  then echo 'auto_update = true';  else echo 'auto_update = false'; fi
+        if pm_adv_has "$o" autoremove;  then echo 'auto_remove = true';  else echo 'auto_remove = false'; fi
+        if pm_adv_has "$o" fullupgrade; then echo 'full_upgrade = true'; else echo 'full_upgrade = false'; fi
+        if pm_adv_has "$o" shownew;     then echo 'update_show_packages = true'; else echo 'update_show_packages = false'; fi
+        if pm_adv_has "$o" assumeyes;   then echo 'assume_yes = true';   else echo 'assume_yes = false'; fi
+        if [ "$classic" = 1 ]; then
+            if pm_adv_has "$o" simple;   then echo 'simple_summary = true'; else echo 'simple_summary = false'; fi
+            if pm_adv_has "$o" binary;   then echo 'filesize_binary = true'; else echo 'filesize_binary = false'; fi
+            if pm_adv_has "$o" bits;     then echo 'transfer_speed_bits = true'; else echo 'transfer_speed_bits = false'; fi
+        else
+            if pm_adv_has "$o" simple;   then echo 'simple = true'; else echo 'simple = false'; fi
+            echo '[Ui]'
+            if pm_adv_has "$o" binary;   then echo 'unit = "Binary"'; else echo 'unit = "Decimal"'; fi
+        fi
+    } > "$f"
+    tui_msg "Applied" "$f written for nala $(printf '%s' "${ver:-classic}")."
+}
+
 pm_adv_pacman() {
     local f=/etc/pacman.conf o n
-    o=$(tui_check "pacman — advanced" "Current state pre-checked. SPACE toggles, ENTER applies to $f:" \
+    o=$(tui_check "pacman — configuration" "SPACE toggles, ENTER applies to $f:" \
         color         "Colour output" "$(pm_adv_state grep -qE '^Color$' "$f")" \
         candy         "ILoveCandy progress bar" "$(pm_adv_state grep -qE '^ILoveCandy' "$f")" \
         verbose       "Verbose package lists" "$(pm_adv_state grep -qE '^VerbosePkgLists' "$f")" \
@@ -3931,17 +4091,28 @@ pm_adv_pacman() {
         parallel      "Parallel downloads" "$(pm_adv_state grep -qE '^ParallelDownloads' "$f")" \
         disabledl     "Disable the download timeout" "$(pm_adv_state grep -qE '^DisableDownloadTimeout' "$f")" \
         siglevel      "Require signatures for all packages" "$(pm_adv_state grep -qE '^SigLevel *= *Required' "$f")" \
+        localsig      "Allow unsigned local packages (LocalFileSigLevel)" "$(pm_adv_state grep -qE '^LocalFileSigLevel *= *Optional' "$f")" \
         multilib      "Enable the multilib repository" "$(pm_adv_state grep -qE '^\[multilib\]' "$f")" \
         noupgrade     "Protect /etc/passwd and /etc/group from upgrades" "$(pm_adv_state grep -qE '^NoUpgrade' "$f")" \
+        holdpkg       "Hold pacman's core packages (HoldPkg)" "$(pm_adv_state grep -qE '^HoldPkg' "$f")" \
         usesyslog     "Log operations to syslog" "$(pm_adv_state grep -qE '^UseSyslog' "$f")" \
         totaldl       "Show a single total download bar" "$(pm_adv_state grep -qE '^TotalDownload' "$f")" \
-        cleanmethod   "Keep only the installed version in the cache" "$(pm_adv_state grep -qE '^CleanMethod' "$f")") || return 0
+        cleanmethod   "Keep only the installed version in the cache" "$(pm_adv_state grep -qE '^CleanMethod' "$f")" \
+        ignorepkg     "Ignore updates for packages (IgnorePkg)" "$(pm_adv_state grep -qE '^IgnorePkg' "$f")" \
+        ignoregroup   "Ignore package groups (IgnoreGroup)" "$(pm_adv_state grep -qE '^IgnoreGroup' "$f")") || return 0
+    if [ ! -f "$f" ]; then
+        tui_msg "pacman" "$f does not exist."
+        return 1
+    fi
     cp -a "$f" "$f.systui.bak.$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
 
     pm_adv_toggle_line() { # <regex> <line> <enabled>
         if [ "$3" = 1 ]; then
-            grep -qE "^$1" "$f" || sed -i "/^\[options\]/a $2" "$f"
-            sed -i -E "s/^#($1.*)/\\1/" "$f"
+            # Uncomment the shipped line when it exists; only insert a new one
+            # when the option is absent entirely (inserting as well as
+            # uncommenting used to leave two active copies).
+            if grep -qE "^#?$1" "$f"; then sed -i -E "s/^#($1.*)/\\1/" "$f"
+            else sed -i "/^\[options\]/a $2" "$f"; fi
         else
             sed -i -E "s/^($1.*)/#\\1/" "$f"
         fi
@@ -3953,6 +4124,7 @@ pm_adv_pacman() {
     pm_adv_toggle_line 'DisableDownloadTimeout' 'DisableDownloadTimeout' "$(pm_adv_has "$o" disabledl && echo 1 || echo 0)"
     pm_adv_toggle_line 'UseSyslog'              'UseSyslog'              "$(pm_adv_has "$o" usesyslog && echo 1 || echo 0)"
     pm_adv_toggle_line 'TotalDownload'          'TotalDownload'          "$(pm_adv_has "$o" totaldl && echo 1 || echo 0)"
+    pm_adv_toggle_line 'HoldPkg'                'HoldPkg = pacman glibc' "$(pm_adv_has "$o" holdpkg && echo 1 || echo 0)"
     unset -f pm_adv_toggle_line
 
     if pm_adv_has "$o" parallel; then
@@ -3973,43 +4145,198 @@ pm_adv_pacman() {
     else
         sed -i -E 's/^NoUpgrade/#NoUpgrade/' "$f"
     fi
+    if pm_adv_has "$o" siglevel; then
+        if grep -qE '^#?SigLevel' "$f"; then sed -i -E 's|^#?SigLevel.*|SigLevel = Required DatabaseOptional|' "$f"
+        else sed -i '/^\[options\]/a SigLevel = Required DatabaseOptional' "$f"; fi
+    fi
+    if pm_adv_has "$o" localsig; then
+        if grep -qE '^#?LocalFileSigLevel' "$f"; then sed -i -E 's|^#?LocalFileSigLevel.*|LocalFileSigLevel = Optional|' "$f"
+        else sed -i '/^\[options\]/a LocalFileSigLevel = Optional' "$f"; fi
+    else
+        sed -i -E 's/^(LocalFileSigLevel.*)/#\1/' "$f"
+    fi
+    if pm_adv_has "$o" ignorepkg; then
+        n=$(tui_input "IgnorePkg" "Space-separated packages pacman should ignore:" "") || n=""
+        n=$(printf '%s' "$n" | tr -cd 'A-Za-z0-9@._+ -' | tr -s ' ')
+    else
+        n=""
+    fi
+    if [ -n "$n" ]; then
+        if grep -qE '^#?IgnorePkg' "$f"; then sed -i -E "s|^#?IgnorePkg.*|IgnorePkg = $n|" "$f"
+        else sed -i "/^\[options\]/a IgnorePkg = $n" "$f"; fi
+    else
+        sed -i -E 's/^(IgnorePkg.*)/#\1/' "$f"
+    fi
+    if pm_adv_has "$o" ignoregroup; then
+        n=$(tui_input "IgnoreGroup" "Space-separated groups pacman should ignore:" "") || n=""
+        n=$(printf '%s' "$n" | tr -cd 'A-Za-z0-9@._+ -' | tr -s ' ')
+    else
+        n=""
+    fi
+    if [ -n "$n" ]; then
+        if grep -qE '^#?IgnoreGroup' "$f"; then sed -i -E "s|^#?IgnoreGroup.*|IgnoreGroup = $n|" "$f"
+        else sed -i "/^\[options\]/a IgnoreGroup = $n" "$f"; fi
+    else
+        sed -i -E 's/^(IgnoreGroup.*)/#\1/' "$f"
+    fi
     if pm_adv_has "$o" multilib; then
         grep -qE '^\[multilib\]' "$f" || printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> "$f"
     fi
     tui_msg "Applied" "/etc/pacman.conf updated.\nA timestamped backup was written alongside it."
 }
 
+pm_adv_yay() {
+    local f="${XDG_CONFIG_HOME:-$HOME/.config}/yay/config.json" o i last
+    local -a lines=()
+    o=$(tui_check "yay — configuration" "SPACE toggles, ENTER writes $f:" \
+        combinedupgrade "Combine AUR and repository upgrades (combinedupgrade)" "$(pm_adv_state grep -q '"combinedupgrade": *true' "$f")" \
+        batchinstall    "Batch-install several AUR packages (batchinstall)" "$(pm_adv_state grep -q '"batchinstall": *true' "$f")" \
+        bottomup        "Show new packages at the bottom (bottomup)" "$(pm_adv_state grep -q '"bottomup": *true' "$f")" \
+        sudoloop        "Keep sudo alive while building (sudoloop)" "$(pm_adv_state grep -q '"sudoloop": *true' "$f")" \
+        devel           "Check development packages (devel)" "$(pm_adv_state grep -q '"devel": *true' "$f")" \
+        cleanafter      "Clean the build directory after install (cleanAfter)" "$(pm_adv_state grep -q '"cleanAfter": *true' "$f")" \
+        keepsrc         "Keep package sources (keepSrc)" "$(pm_adv_state grep -q '"keepSrc": *true' "$f")" \
+        provides        "Search providers before installing (provides)" "$(pm_adv_state grep -q '"provides": *true' "$f")" \
+        pgpfetch        "Fetch PGP keys during build (pgpfetch)" "$(pm_adv_state grep -q '"pgpfetch": *true' "$f")" \
+        cleanmenu       "Show the clean-build menu (cleanmenu)" "$(pm_adv_state grep -q '"cleanmenu": *true' "$f")" \
+        diffmenu        "Show the diff menu (diffmenu)" "$(pm_adv_state grep -q '"diffmenu": *true' "$f")" \
+        editmenu        "Show the edit menu (editmenu)" "$(pm_adv_state grep -q '"editmenu": *true' "$f")" \
+        useask          "Use the default answer prompt (useask)" "$(pm_adv_state grep -q '"useask": *true' "$f")" \
+        doubleconfirm   "Ask twice before installing (doubleconfirm)" "$(pm_adv_state grep -q '"doubleconfirm": *true' "$f")" \
+        oneline         "Single-line search results (singlelineresults)" "$(pm_adv_state grep -q '"singlelineresults": *true' "$f")" \
+        separatesources "Build separate source packages (separatesources)" "$(pm_adv_state grep -q '"separatesources": *true' "$f")" \
+        redownload      "Always redownload packages (redownload=all)" "$(pm_adv_state grep -q '"redownload": *"all"' "$f")" \
+        rebuild         "Always rebuild packages (rebuild=yes)" "$(pm_adv_state grep -qE '"rebuild": *"(yes|tree)"' "$f")" \
+        removemake      "Remove build dependencies (removemake=yes)" "$(pm_adv_state grep -q '"removemake": *"yes"' "$f")" \
+        popularity      "Sort AUR results by popularity (sortby=popularity)" "$(pm_adv_state grep -q '"sortby": *"popularity"' "$f")") || return 0
+    pm_adv_has "$o" combinedupgrade && lines+=('  "combinedupgrade": true')
+    pm_adv_has "$o" batchinstall    && lines+=('  "batchinstall": true')
+    pm_adv_has "$o" bottomup        && lines+=('  "bottomup": true')
+    pm_adv_has "$o" sudoloop        && lines+=('  "sudoloop": true')
+    pm_adv_has "$o" devel           && lines+=('  "devel": true')
+    pm_adv_has "$o" cleanafter      && lines+=('  "cleanAfter": true')
+    pm_adv_has "$o" keepsrc         && lines+=('  "keepSrc": true')
+    pm_adv_has "$o" provides        && lines+=('  "provides": true')
+    pm_adv_has "$o" pgpfetch        && lines+=('  "pgpfetch": true')
+    pm_adv_has "$o" cleanmenu       && lines+=('  "cleanmenu": true')
+    pm_adv_has "$o" diffmenu        && lines+=('  "diffmenu": true')
+    pm_adv_has "$o" editmenu        && lines+=('  "editmenu": true')
+    pm_adv_has "$o" useask          && lines+=('  "useask": true')
+    pm_adv_has "$o" doubleconfirm   && lines+=('  "doubleconfirm": true')
+    pm_adv_has "$o" oneline         && lines+=('  "singlelineresults": true')
+    pm_adv_has "$o" separatesources && lines+=('  "separatesources": true')
+    pm_adv_has "$o" redownload      && lines+=('  "redownload": "all"')
+    pm_adv_has "$o" rebuild         && lines+=('  "rebuild": "yes"')
+    pm_adv_has "$o" removemake      && lines+=('  "removemake": "yes"')
+    pm_adv_has "$o" popularity      && lines+=('  "sortby": "popularity"')
+    mkdir -p "$(dirname "$f")"
+    {
+        printf '{\n'
+        last=$(( ${#lines[@]} - 1 ))
+        for i in "${!lines[@]}"; do
+            if [ "$i" -lt "$last" ]; then printf '%s,\n' "${lines[$i]}"
+            else printf '%s\n' "${lines[$i]}"; fi
+        done
+        printf '}\n'
+    } > "$f"
+    tui_msg "Applied" "$f written.\n${#lines[@]} yay settings active."
+}
+
+pm_adv_paru() {
+    local f="${XDG_CONFIG_HOME:-$HOME/.config}/paru/paru.conf" o
+    o=$(tui_check "paru — configuration" "SPACE toggles, ENTER writes $f:" \
+        upgrademenu     "Show the upgrade menu (UpgradeMenu)" "$(pm_adv_state grep -qx 'UpgradeMenu' "$f")" \
+        combinedupgrade "Combine repository and AUR upgrades (CombinedUpgrade)" "$(pm_adv_state grep -qx 'CombinedUpgrade' "$f")" \
+        batchinstall    "Batch-install several AUR packages (BatchInstall)" "$(pm_adv_state grep -qx 'BatchInstall' "$f")" \
+        cleanafter      "Clean after building (CleanAfter)" "$(pm_adv_state grep -qx 'CleanAfter' "$f")" \
+        keepsrc         "Keep package sources (KeepSrc)" "$(pm_adv_state grep -qx 'KeepSrc' "$f")" \
+        keeprepocache   "Keep the repository cache (KeepRepoCache)" "$(pm_adv_state grep -qx 'KeepRepoCache' "$f")" \
+        devel           "Check development packages (Devel)" "$(pm_adv_state grep -qx 'Devel' "$f")" \
+        pgpfetch        "Fetch PGP keys during build (PgpFetch)" "$(pm_adv_state grep -qx 'PgpFetch' "$f")" \
+        provides        "Search providers before installing (Provides)" "$(pm_adv_state grep -qx 'Provides' "$f")" \
+        newsonupgrade   "Show news on upgrade (NewsOnUpgrade)" "$(pm_adv_state grep -qx 'NewsOnUpgrade' "$f")" \
+        useask          "Use the default answer prompt (UseAsk)" "$(pm_adv_state grep -qx 'UseAsk' "$f")" \
+        savechanges     "Save local changes to PKGBUILDs (SaveChanges)" "$(pm_adv_state grep -qx 'SaveChanges' "$f")" \
+        sudoloop        "Keep sudo alive while building (SudoLoop)" "$(pm_adv_state grep -qx 'SudoLoop' "$f")" \
+        bottomup        "Show new packages at the bottom (BottomUp)" "$(pm_adv_state grep -qx 'BottomUp' "$f")" \
+        removemake      "Remove build dependencies (RemoveMake)" "$(pm_adv_state grep -qx 'RemoveMake' "$f")" \
+        failfast        "Stop at the first build failure (FailFast)" "$(pm_adv_state grep -qx 'FailFast' "$f")" \
+        auronly         "Only search the AUR (AurOnly)" "$(pm_adv_state grep -qx 'AurOnly' "$f")" \
+        nocheck         "Skip package checks (NoCheck)" "$(pm_adv_state grep -qx 'NoCheck' "$f")" \
+        sign            "Sign built packages (Sign)" "$(pm_adv_state grep -qx 'Sign' "$f")" \
+        installdebug    "Build debug packages (InstallDebug)" "$(pm_adv_state grep -qx 'InstallDebug' "$f")" \
+        popularity      "Sort AUR results by popularity (SortBy)" "$(pm_adv_state grep -q '^SortBy *= *popularity' "$f")") || return 0
+    mkdir -p "$(dirname "$f")"
+    {
+        echo '# Generated by systui. Edits are replaced on the next run.'
+        echo '[options]'
+        pm_adv_has "$o" upgrademenu     && echo 'UpgradeMenu'
+        pm_adv_has "$o" combinedupgrade && echo 'CombinedUpgrade'
+        pm_adv_has "$o" batchinstall    && echo 'BatchInstall'
+        pm_adv_has "$o" cleanafter      && echo 'CleanAfter'
+        pm_adv_has "$o" keepsrc         && echo 'KeepSrc'
+        pm_adv_has "$o" keeprepocache   && echo 'KeepRepoCache'
+        pm_adv_has "$o" devel           && echo 'Devel'
+        pm_adv_has "$o" pgpfetch        && echo 'PgpFetch'
+        pm_adv_has "$o" provides        && echo 'Provides'
+        pm_adv_has "$o" newsonupgrade   && echo 'NewsOnUpgrade'
+        pm_adv_has "$o" useask          && echo 'UseAsk'
+        pm_adv_has "$o" savechanges     && echo 'SaveChanges'
+        pm_adv_has "$o" sudoloop        && echo 'SudoLoop'
+        pm_adv_has "$o" bottomup        && echo 'BottomUp'
+        pm_adv_has "$o" removemake      && echo 'RemoveMake'
+        pm_adv_has "$o" failfast        && echo 'FailFast'
+        pm_adv_has "$o" auronly         && echo 'AurOnly'
+        pm_adv_has "$o" nocheck         && echo 'NoCheck'
+        pm_adv_has "$o" sign            && echo 'Sign'
+        pm_adv_has "$o" installdebug    && echo 'InstallDebug'
+        pm_adv_has "$o" popularity      && echo 'SortBy = popularity'
+    } > "$f"
+    tui_msg "Applied" "$f written."
+}
+
 pm_adv_dnf() { # also serves yum
-    local mgr="${1:-dnf}" f o n
+    local mgr="${1:-dnf}" f o n excl
     [ "$mgr" = yum ] && f=/etc/yum.conf || f=/etc/dnf/dnf.conf
-    o=$(tui_check "$mgr — advanced" "Current state pre-checked. SPACE toggles, ENTER applies to $f:" \
+    o=$(tui_check "$mgr — configuration" "SPACE toggles, ENTER applies to $f:" \
         fastest    "Use the fastest mirror" "$(pm_adv_state grep -q '^fastestmirror=True' "$f")" \
-        parallel   "Parallel downloads" "$(pm_adv_state grep -q '^max_parallel_downloads' "$f")" \
+        parallel   "Parallel downloads (max_parallel_downloads)" "$(pm_adv_state grep -q '^max_parallel_downloads' "$f")" \
         weak       "Skip weak dependencies (leaner installs)" "$(pm_adv_state grep -q '^install_weak_deps=False' "$f")" \
+        assumeyes  "Assume yes for every prompt" "$(pm_adv_state grep -q '^assumeyes=True' "$f")" \
         keepcache  "Keep downloaded packages" "$(pm_adv_state grep -q '^keepcache=True' "$f")" \
         deltarpm   "Use delta RPMs to save bandwidth" "$(pm_adv_state grep -q '^deltarpm=True' "$f")" \
-        gpgcheck   "Require GPG signatures" "$(pm_adv_state grep -q '^gpgcheck=1' "$f")" \
+        gpgcheck   "Require GPG signatures for packages" "$(pm_adv_state grep -q '^gpgcheck=1' "$f")" \
+        repogpg    "Require GPG signatures for repository metadata" "$(pm_adv_state grep -q '^repo_gpgcheck=1' "$f")" \
+        localgpg   "Require GPG signatures for local packages" "$(pm_adv_state grep -q '^localpkg_gpgcheck=1' "$f")" \
         clean      "Clean requirements on remove" "$(pm_adv_state grep -q '^clean_requirements_on_remove=True' "$f")" \
         best       "Always install the best available version" "$(pm_adv_state grep -q '^best=True' "$f")" \
         skipbroken "Skip broken packages instead of failing" "$(pm_adv_state grep -q '^skip_if_unavailable=True' "$f")" \
+        obsoletes  "Replace obsoleted packages automatically" "$(pm_adv_state grep -q '^obsoletes=True' "$f")" \
+        nodocs     "Skip documentation files (tsflags)" "$(pm_adv_state grep -q '^tsflags=nodocs' "$f")" \
         colour     "Colourise output" "$(pm_adv_state grep -q '^color=always' "$f")" \
         installonly "Keep only three kernels" "$(pm_adv_state grep -q '^installonly_limit=3' "$f")" \
         ipv4       "Force IPv4 for downloads" "$(pm_adv_state grep -q '^ip_resolve=4' "$f")" \
         timeout    "Shorter network timeout (30s)" "$(pm_adv_state grep -q '^timeout=30' "$f")" \
-        retries    "Retry failed downloads three times" "$(pm_adv_state grep -q '^retries=3' "$f")") || return 0
+        retries    "Retry failed downloads three times" "$(pm_adv_state grep -q '^retries=3' "$f")" \
+        exclude    "Exclude packages from installs (exclude)" "$(pm_adv_state grep -q '^exclude=' "$f")") || return 0
     mkdir -p "$(dirname "$f")"; [ -f "$f" ] || printf '[main]\n' > "$f"
     cp -a "$f" "$f.systui.bak.$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
-    sed -i '/^fastestmirror=/d;/^max_parallel_downloads=/d;/^install_weak_deps=/d;/^keepcache=/d;/^deltarpm=/d;/^gpgcheck=/d;/^clean_requirements_on_remove=/d;/^best=/d;/^skip_if_unavailable=/d;/^color=/d;/^installonly_limit=/d;/^ip_resolve=/d;/^timeout=/d;/^retries=/d' "$f"
+    sed -i '/^fastestmirror=/d;/^max_parallel_downloads=/d;/^install_weak_deps=/d;/^assumeyes=/d;/^keepcache=/d;/^deltarpm=/d;/^gpgcheck=/d;/^repo_gpgcheck=/d;/^localpkg_gpgcheck=/d;/^clean_requirements_on_remove=/d;/^best=/d;/^skip_if_unavailable=/d;/^obsoletes=/d;/^tsflags=/d;/^color=/d;/^installonly_limit=/d;/^ip_resolve=/d;/^timeout=/d;/^retries=/d;/^exclude=/d' "$f"
     grep -q '^\[main\]' "$f" || sed -i '1i [main]' "$f"
     {
         pm_adv_has "$o" fastest     && echo 'fastestmirror=True'
         pm_adv_has "$o" weak        && echo 'install_weak_deps=False'
+        pm_adv_has "$o" assumeyes   && echo 'assumeyes=True'
         pm_adv_has "$o" keepcache   && echo 'keepcache=True'
         pm_adv_has "$o" deltarpm    && echo 'deltarpm=True'
         pm_adv_has "$o" gpgcheck    && echo 'gpgcheck=1'
+        pm_adv_has "$o" repogpg     && echo 'repo_gpgcheck=1'
+        pm_adv_has "$o" localgpg    && echo 'localpkg_gpgcheck=1'
         pm_adv_has "$o" clean       && echo 'clean_requirements_on_remove=True'
         pm_adv_has "$o" best        && echo 'best=True'
         pm_adv_has "$o" skipbroken  && echo 'skip_if_unavailable=True'
+        pm_adv_has "$o" obsoletes   && echo 'obsoletes=True'
+        pm_adv_has "$o" nodocs      && echo 'tsflags=nodocs'
         pm_adv_has "$o" colour      && echo 'color=always'
         pm_adv_has "$o" installonly && echo 'installonly_limit=3'
         pm_adv_has "$o" ipv4        && echo 'ip_resolve=4'
@@ -4021,44 +4348,72 @@ pm_adv_dnf() { # also serves yum
         case "$n" in ''|*[!0-9]*) n=10 ;; esac
         echo "max_parallel_downloads=$n" >> "$f"
     fi
+    if pm_adv_has "$o" exclude; then
+        excl=$(tui_input "exclude" "Space-separated package name patterns to exclude:" "") || excl=""
+        excl=$(printf '%s' "$excl" | tr -cd 'A-Za-z0-9@._+*? -' | tr -s ' ')
+        [ -n "$excl" ] && echo "exclude=$excl" >> "$f"
+    fi
     tui_msg "Applied" "$f updated ($(grep -cE '^[a-z_]+=' "$f") settings).\nA timestamped backup was written alongside it."
 }
 
 pm_adv_zypper() {
     local f=/etc/zypp/zypp.conf g=/etc/zypp/zypper.conf o
-    o=$(tui_check "zypper — advanced" "Current state pre-checked. SPACE toggles, ENTER applies:" \
-        keeppackages "Keep downloaded packages" "$(pm_adv_state grep -q '^commit.downloadMode' "$f")" \
-        norecommends "Do not install recommended packages" "$(pm_adv_state grep -q '^installRecommends *= *no' "$f")" \
-        gpgcheck     "Require GPG signatures" "$(pm_adv_state grep -q '^gpgCheck *= *on' "$f")" \
-        multiversion "Keep multiple kernel versions" "$(pm_adv_state grep -q '^multiversion' "$f")" \
-        deltarpm     "Use delta RPMs" "$(pm_adv_state grep -q '^download.use_deltarpm *= *true' "$f")" \
-        colour       "Colourise output" "$(pm_adv_state grep -q '^color' "$g")" \
-        verify       "Verify the system after each transaction" "$(pm_adv_state grep -q '^solver.onlyRequires' "$f")" \
-        nodocs       "Skip documentation files" "$(pm_adv_state grep -q '^rpm.install.excludedocs *= *yes' "$f")") || return 0
+    o=$(tui_check "zypper — configuration" "SPACE toggles, ENTER applies to $f and $g:" \
+        keeppackages   "Keep downloaded packages" "$(pm_adv_state grep -q '^commit.downloadMode' "$f")" \
+        norecommends   "Do not install recommended packages" "$(pm_adv_state grep -q '^installRecommends *= *no' "$f")" \
+        gpgcheck       "Require GPG signatures" "$(pm_adv_state grep -q '^gpgCheck *= *on' "$f")" \
+        multiversion   "Keep multiple kernel versions" "$(pm_adv_state grep -q '^multiversion' "$f")" \
+        deltarpm       "Use delta RPMs" "$(pm_adv_state grep -q '^download.use_deltarpm *= *true' "$f")" \
+        vendorchange   "Allow changing package vendors" "$(pm_adv_state grep -q '^solver.allowVendorChange *= *true' "$f")" \
+        allowdowngrade "Allow package downgrades" "$(pm_adv_state grep -q '^solver.allowDowngrade *= *true' "$f")" \
+        colour         "Colourise output" "$(pm_adv_state grep -q '^useColors *= *always' "$g")" \
+        autorefresh    "Refresh repositories automatically" "$(pm_adv_state grep -q '^autoRefresh *= *true' "$g")" \
+        autoimportkeys "Import trusted GPG keys automatically" "$(pm_adv_state grep -q '^autoImportKeys *= *true' "$g")" \
+        verify         "Install only required packages (solver.onlyRequires)" "$(pm_adv_state grep -q '^solver.onlyRequires' "$f")" \
+        nodocs         "Skip documentation files" "$(pm_adv_state grep -q '^rpm.install.excludedocs *= *yes' "$f")") || return 0
     mkdir -p /etc/zypp; [ -f "$f" ] || : > "$f"
     cp -a "$f" "$f.systui.bak.$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
-    sed -i '/^commit.downloadMode/d;/^installRecommends/d;/^gpgCheck/d;/^multiversion/d;/^download.use_deltarpm/d;/^solver.onlyRequires/d;/^rpm.install.excludedocs/d' "$f"
+    sed -i '/^commit.downloadMode/d;/^installRecommends/d;/^gpgCheck/d;/^multiversion/d;/^download.use_deltarpm/d;/^solver.allowVendorChange/d;/^solver.allowDowngrade/d;/^solver.onlyRequires/d;/^rpm.install.excludedocs/d' "$f"
     {
-        pm_adv_has "$o" keeppackages && echo 'commit.downloadMode = DownloadInAdvance'
-        pm_adv_has "$o" norecommends && echo 'installRecommends = no'
-        pm_adv_has "$o" gpgcheck     && echo 'gpgCheck = on'
-        pm_adv_has "$o" multiversion && echo 'multiversion = provides:multiversion(kernel)'
-        pm_adv_has "$o" deltarpm     && echo 'download.use_deltarpm = true'
-        pm_adv_has "$o" verify       && echo 'solver.onlyRequires = true'
-        pm_adv_has "$o" nodocs       && echo 'rpm.install.excludedocs = yes'
+        pm_adv_has "$o" keeppackages   && echo 'commit.downloadMode = DownloadInAdvance'
+        pm_adv_has "$o" norecommends   && echo 'installRecommends = no'
+        pm_adv_has "$o" gpgcheck       && echo 'gpgCheck = on'
+        pm_adv_has "$o" multiversion   && echo 'multiversion = provides:multiversion(kernel)'
+        pm_adv_has "$o" deltarpm       && echo 'download.use_deltarpm = true'
+        pm_adv_has "$o" vendorchange   && echo 'solver.allowVendorChange = true'
+        pm_adv_has "$o" allowdowngrade && echo 'solver.allowDowngrade = true'
+        pm_adv_has "$o" verify         && echo 'solver.onlyRequires = true'
+        pm_adv_has "$o" nodocs         && echo 'rpm.install.excludedocs = yes'
     } >> "$f"
+    mkdir -p "$(dirname "$g")"; [ -f "$g" ] || : > "$g"
+    pm_adv_zypper_conf() { # <key> <value> <enabled>
+        if [ "$3" = 1 ]; then
+            grep -q '^\[main\]' "$g" || printf '[main]\n' >> "$g"
+            if grep -qE "^#?$1 *=" "$g"; then sed -i -E "s|^#?$1 *=.*|$1 = $2|" "$g"
+            else sed -i "/^\[main\]/a $1 = $2" "$g"; fi
+        else
+            sed -i -E "s|^$1 *=.*|#$1 = $2|" "$g"
+        fi
+    }
+    pm_adv_zypper_conf autoRefresh true "$(pm_adv_has "$o" autorefresh && echo 1 || echo 0)"
+    pm_adv_zypper_conf autoImportKeys true "$(pm_adv_has "$o" autoimportkeys && echo 1 || echo 0)"
+    unset -f pm_adv_zypper_conf
     if pm_adv_has "$o" colour; then
-        mkdir -p "$(dirname "$g")"; [ -f "$g" ] || : > "$g"
-        grep -q '^\[color\]' "$g" || printf '[color]\nuseColors = always\n' >> "$g"
+        grep -q '^\[color\]' "$g" || printf '[color]\n' >> "$g"
+        if grep -qE '^#?useColors' "$g"; then sed -i -E 's|^#?useColors.*|useColors = always|' "$g"
+        else sed -i '/^\[color\]/a useColors = always' "$g"; fi
+    else
+        sed -i -E 's|^useColors *=.*|#useColors = always|' "$g"
     fi
-    tui_msg "Applied" "$f updated.\nA timestamped backup was written alongside it."
+    tui_msg "Applied" "$f and $g updated.\nA timestamped backup was written alongside $f."
 }
 
 pm_adv_apk() {
     local f=/etc/apk/repositories c=/etc/apk/cache o
-    o=$(tui_check "apk — advanced" "Current state pre-checked. SPACE toggles, ENTER applies:" \
+    o=$(tui_check "apk — configuration" "SPACE toggles, ENTER applies to $f and /etc/apk:" \
         cache        "Enable the local package cache" "$(pm_adv_state test -L "$c")" \
         community    "Enable the community repository" "$(pm_adv_state grep -q '^[^#].*community' "$f")" \
+        edgemain     "Enable the edge/main repository" "$(pm_adv_state grep -q '^[^#].*edge/main' "$f")" \
         edgetesting  "Enable the edge/testing repository" "$(pm_adv_state grep -q '^[^#].*testing' "$f")" \
         progress     "Show download progress" "$(pm_adv_state test -f /etc/apk/progress)" \
         nointeractive "Never prompt during operations" "$(pm_adv_state test -f /etc/apk/no-interactive)" \
@@ -4070,24 +4425,29 @@ pm_adv_apk() {
     else
         [ -L "$c" ] && rm -f "$c"
     fi
-    cp -a "$f" "$f.systui.bak.$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
-    if pm_adv_has "$o" community; then sed -i 's|^#\(.*community.*\)$|\1|' "$f"; else sed -i 's|^\([^#].*community.*\)$|#\1|' "$f"; fi
-    if pm_adv_has "$o" edgetesting; then sed -i 's|^#\(.*testing.*\)$|\1|' "$f"; else sed -i 's|^\([^#].*testing.*\)$|#\1|' "$f"; fi
+    if [ -f "$f" ]; then
+        cp -a "$f" "$f.systui.bak.$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
+        if pm_adv_has "$o" community; then sed -i 's|^#\(.*community.*\)$|\1|' "$f"; else sed -i 's|^\([^#].*community.*\)$|#\1|' "$f"; fi
+        if pm_adv_has "$o" edgemain; then sed -i 's|^#\(.*edge/main.*\)$|\1|' "$f"; else sed -i 's|^\([^#].*edge/main.*\)$|#\1|' "$f"; fi
+        if pm_adv_has "$o" edgetesting; then sed -i 's|^#\(.*testing.*\)$|\1|' "$f"; else sed -i 's|^\([^#].*testing.*\)$|#\1|' "$f"; fi
+    fi
     pm_adv_has "$o" progress      && : > /etc/apk/progress      || rm -f /etc/apk/progress
     pm_adv_has "$o" nointeractive && : > /etc/apk/no-interactive || rm -f /etc/apk/no-interactive
     pm_adv_has "$o" purge         && : > /etc/apk/purge          || rm -f /etc/apk/purge
-    tui_msg "Applied" "apk configuration updated.\nRepositories:\n$(grep -c '^[^#]' "$f") enabled, $(grep -c '^#' "$f") commented out."
+    tui_msg "Applied" "apk configuration updated.\nRepositories:\n$(grep -c '^[^#]' "$f" 2>/dev/null || echo 0) enabled, $(grep -c '^#' "$f" 2>/dev/null || echo 0) commented out."
 }
 
 pm_adv_xbps() {
-    local d=/etc/xbps.d f=/etc/xbps.d/00-systui.conf o
-    o=$(tui_check "XBPS — advanced" "Current state pre-checked. SPACE toggles, ENTER writes $f:" \
+    local d=/etc/xbps.d f=/etc/xbps.d/00-systui.conf o v
+    o=$(tui_check "XBPS — configuration" "SPACE toggles, ENTER writes $f:" \
         cachedir    "Use a dedicated cache directory" "$(pm_adv_state grep -q '^cachedir' "$f")" \
         syslog      "Log operations to syslog" "$(pm_adv_state grep -q '^syslog=true' "$f")" \
         keepconf    "Preserve modified configuration files" "$(pm_adv_state grep -q '^preserve' "$f")" \
         ignoresig   "Do not require repository signatures (not recommended)" "$(pm_adv_state grep -q '^repository.*--ignore' "$f")" \
         bestmatch   "Prefer the best version across repositories" "$(pm_adv_state grep -q '^bestmatching=true' "$f")" \
-        nonfree     "Enable the nonfree repository" "$(pm_adv_state grep -q 'nonfree' "$f")") || return 0
+        nonfree     "Enable the nonfree repository" "$(pm_adv_state grep -q 'nonfree' "$f")" \
+        ignorepkg   "Ignore updates for packages (ignorepkg)" "$(pm_adv_state grep -q '^ignorepkg' "$f")" \
+        noextract   "Do not extract matching files (noextract)" "$(pm_adv_state grep -q '^noextract' "$f")") || return 0
     mkdir -p "$d"
     {
         echo '# Generated by systui. Edits are replaced on the next run.'
@@ -4096,21 +4456,34 @@ pm_adv_xbps() {
         pm_adv_has "$o" keepconf  && echo 'preserve=/etc/*'
         pm_adv_has "$o" bestmatch && echo 'bestmatching=true'
         pm_adv_has "$o" nonfree   && echo 'repository=https://repo-default.voidlinux.org/current/nonfree'
+        pm_adv_has "$o" ignoresig && echo 'repository=https://repo-default.voidlinux.org/current --ignore'
+        if pm_adv_has "$o" ignorepkg; then
+            v=$(tui_input "ignorepkg" "Space-separated packages to keep on their installed version:" "") || v=""
+            v=$(printf '%s' "$v" | tr -cd 'A-Za-z0-9@._+ -' | tr -s ' ')
+            [ -n "$v" ] && printf 'ignorepkg=%s\n' "$v"
+        fi
+        if pm_adv_has "$o" noextract; then
+            v=$(tui_input "noextract" "Space-separated file patterns not to extract:" "") || v=""
+            v=$(printf '%s' "$v" | tr -cd 'A-Za-z0-9@._+*?/ -' | tr -s ' ')
+            [ -n "$v" ] && printf 'noextract=%s\n' "$v"
+        fi
     } > "$f"
     tui_msg "Applied" "$f written ($(grep -c '^[a-z]' "$f") settings)."
 }
 
 pm_adv_emerge() {
     local f=/etc/portage/make.conf o n
-    o=$(tui_check "Portage — advanced" "Current state pre-checked. SPACE toggles, ENTER applies to $f:" \
+    o=$(tui_check "Portage — configuration" "SPACE toggles, ENTER applies to $f:" \
         jobs       "Build several packages in parallel" "$(pm_adv_state grep -q '^MAKEOPTS' "$f")" \
         loadavg    "Limit parallelism by load average" "$(pm_adv_state grep -q 'load-average' "$f")" \
         ccache     "Enable ccache" "$(pm_adv_state grep -q 'ccache' "$f")" \
         buildpkg   "Keep binary packages after building" "$(pm_adv_state grep -q 'buildpkg' "$f")" \
+        getbinpkg  "Download binary packages when available (getbinpkg)" "$(pm_adv_state grep -q 'getbinpkg' "$f")" \
         parallelfetch "Fetch sources in parallel with building" "$(pm_adv_state grep -q 'parallel-fetch' "$f")" \
         candy      "Colourful progress output" "$(pm_adv_state grep -q 'candy' "$f")" \
         quietbuild "Reduce build output" "$(pm_adv_state grep -q 'quiet-build' "$f")" \
         nodoc      "Skip documentation where possible" "$(pm_adv_state grep -q 'nodoc' "$f")" \
+        license    "Accept all licences without prompting (ACCEPT_LICENSE)" "$(pm_adv_state grep -q '^ACCEPT_LICENSE' "$f")" \
         march      "Optimise for the local CPU (-march=native)" "$(pm_adv_state grep -q 'march=native' "$f")") || return 0
     mkdir -p "$(dirname "$f")"; [ -f "$f" ] || : > "$f"
     cp -a "$f" "$f.systui.bak.$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
@@ -4120,60 +4493,68 @@ pm_adv_emerge() {
         pm_adv_has "$o" loadavg    && printf 'EMERGE_DEFAULT_OPTS="--load-average=%s --jobs=%s"\n' "$n" "$n"
         pm_adv_has "$o" ccache     && printf 'FEATURES="${FEATURES} ccache"\nCCACHE_SIZE="4G"\n'
         pm_adv_has "$o" buildpkg   && printf 'FEATURES="${FEATURES} buildpkg"\n'
+        pm_adv_has "$o" getbinpkg  && printf 'FEATURES="${FEATURES} getbinpkg"\n'
         pm_adv_has "$o" parallelfetch && printf 'FEATURES="${FEATURES} parallel-fetch"\n'
         pm_adv_has "$o" candy      && printf 'FEATURES="${FEATURES} candy"\n'
         pm_adv_has "$o" quietbuild && printf 'FEATURES="${FEATURES} quiet-build"\n'
         pm_adv_has "$o" nodoc      && printf 'INSTALL_MASK="/usr/share/doc"\n'
+        pm_adv_has "$o" license    && printf 'ACCEPT_LICENSE="*"\n'
         pm_adv_has "$o" march      && printf 'COMMON_FLAGS="-march=native -O2 -pipe"\nCFLAGS="${COMMON_FLAGS}"\nCXXFLAGS="${COMMON_FLAGS}"\n'
     } | pm_adv_write_block "$f" portage
     tui_msg "Applied" "$f updated inside a managed systui block.\nA timestamped backup was written alongside it."
 }
 
-# ---- Universal package managers ---------------------------------------------
-
 pm_adv_flatpak() {
-    local o cfg=/var/lib/flatpak/repo/config
-    o=$(tui_check "Flatpak — advanced" "Current state pre-checked. SPACE toggles, ENTER applies:" \
-        flathub      "Flathub remote enabled" "$(pm_adv_state flatpak remotes --columns=name)" \
-        userinstall  "Prefer per-user installations" "$(pm_adv_state test -d "$HOME/.local/share/flatpak")" \
-        nodeps       "Do not install related components automatically" off \
-        parallel     "Allow parallel downloads" "$(pm_adv_state grep -q 'max-parallel' "$cfg")" \
-        minfree      "Reserve free space before installing" "$(pm_adv_state grep -q 'min-free-space' "$cfg")" \
-        nodocs       "Skip locale and documentation extras" "$(pm_adv_state flatpak config --get languages)" \
-        autoprune    "Remove unused runtimes after each operation" off \
-        gpgverify    "Require GPG verification of remotes" on) || return 0
+    local o v
     command -v flatpak >/dev/null 2>&1 || { tui_msg "Flatpak" "Flatpak is not installed."; return 1; }
-    pm_adv_has "$o" flathub && run_cmd "Adding Flathub" flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-    pm_adv_has "$o" minfree && flatpak config --set min-free-space-size 500MB >/dev/null 2>&1
-    pm_adv_has "$o" nodocs  && flatpak config --set languages "en" >/dev/null 2>&1
-    if pm_adv_has "$o" gpgverify; then
-        flatpak remotes --columns=name,options 2>/dev/null | awk '$2 ~ /no-gpg-verify/ {print $1}' > "$SYSTUI_TMP/fp-nogpg"
-        [ -s "$SYSTUI_TMP/fp-nogpg" ] && tui_text "Remotes without GPG verification" "$SYSTUI_TMP/fp-nogpg"
+    o=$(tui_check "Flatpak — configuration" "SPACE toggles, ENTER applies:" \
+        flathub   "Add the Flathub remote" "$(pm_adv_state sh -c 'flatpak remotes --columns=name 2>/dev/null | grep -qx flathub')" \
+        langen    "Install language packs for English only (languages=en)" "$(pm_adv_state sh -c 'flatpak config --get languages 2>/dev/null | grep -qx en')" \
+        langall   "Install language packs for all locales (languages=*)" "$(pm_adv_state sh -c 'flatpak config --get languages 2>/dev/null | grep -qxF "*all*"')" \
+        extralang "Add extra languages (extra-languages)" "$(pm_adv_state sh -c 'flatpak config --get extra-languages 2>/dev/null | grep -q .')" \
+        reportos  "Report OS information to remotes (report-os-info)" "$(pm_adv_state sh -c 'flatpak config --get report-os-info 2>/dev/null | grep -qx true')" \
+        unused    "Remove unused runtimes now" off) || return 0
+    if pm_adv_has "$o" flathub; then
+        run_cmd "Adding Flathub" flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
     fi
-    pm_adv_has "$o" autoprune && run_cmd "Removing unused runtimes" flatpak uninstall --unused -y
+    if pm_adv_has "$o" langen; then
+        flatpak config --set languages "en" >/dev/null 2>&1 || true
+    elif pm_adv_has "$o" langall; then
+        flatpak config --set languages "*" >/dev/null 2>&1 || true
+    fi
+    if pm_adv_has "$o" extralang; then
+        v=$(tui_input "extra-languages" "Semicolon-separated extra locales (e.g. de;fr):" "") || v=""
+        v=$(printf '%s' "$v" | tr -cd 'A-Za-z0-9_;@.-')
+        [ -n "$v" ] && flatpak config --set extra-languages "$v" >/dev/null 2>&1 || true
+    fi
+    if pm_adv_has "$o" reportos; then
+        flatpak config --set report-os-info true >/dev/null 2>&1 || true
+    else
+        flatpak config --set report-os-info false >/dev/null 2>&1 || true
+    fi
+    pm_adv_has "$o" unused && run_cmd "Removing unused runtimes" flatpak uninstall --unused -y
     tui_msg "Applied" "Flatpak configuration updated.\nRemotes:\n$(flatpak remotes --columns=name 2>/dev/null | tr '\n' ' ')"
 }
 
 pm_adv_snap() {
     local o v
     command -v snap >/dev/null 2>&1 || { tui_msg "Snap" "snapd is not installed."; return 1; }
-    o=$(tui_check "Snap — advanced" "Current state pre-checked. SPACE toggles, ENTER applies:" \
-        holdrefresh "Hold automatic refreshes" "$(pm_adv_state sh -c 'snap get system refresh.hold 2>/dev/null | grep -q .')" \
-        metered     "Do not refresh on metered connections" "$(pm_adv_state sh -c 'snap get system refresh.metered 2>/dev/null | grep -q hold')" \
-        retain      "Keep only two revisions per snap" "$(pm_adv_state sh -c 'snap get system refresh.retain 2>/dev/null | grep -q 2')" \
-        timer       "Restrict refreshes to a nightly window" "$(pm_adv_state sh -c 'snap get system refresh.timer 2>/dev/null | grep -q .')" \
-        classic     "Allow classic confinement snaps" off \
-        experimental "Enable experimental features" off) || return 0
+    o=$(tui_check "Snap — configuration" "SPACE toggles, ENTER applies:" \
+        holdrefresh "Hold automatic refreshes (refresh.hold)" "$(pm_adv_state sh -c 'snap get system refresh.hold 2>/dev/null | grep -q .')" \
+        metered     "Do not refresh on metered connections (refresh.metered=hold)" "$(pm_adv_state sh -c 'snap get system refresh.metered 2>/dev/null | grep -q hold')" \
+        retain      "Keep only two revisions per snap (refresh.retain=2)" "$(pm_adv_state sh -c 'snap get system refresh.retain 2>/dev/null | grep -q 2')" \
+        timer       "Restrict refreshes to a nightly window (refresh.timer)" "$(pm_adv_state sh -c 'snap get system refresh.timer 2>/dev/null | grep -q .')" \
+        parallel    "Allow parallel instances of a snap (experimental.parallel-instances)" "$(pm_adv_state sh -c 'snap get system experimental.parallel-instances 2>/dev/null | grep -q true')") || return 0
     if pm_adv_has "$o" holdrefresh; then
         v=$(tui_input "Refresh hold" "Hold until (24h, 72h, or an RFC3339 timestamp):" "24h") || v=24h
         snap set system refresh.hold="$v" >/dev/null 2>&1
     else
         snap unset system refresh.hold >/dev/null 2>&1
     fi
-    pm_adv_has "$o" metered && snap set system refresh.metered=hold >/dev/null 2>&1 || snap unset system refresh.metered >/dev/null 2>&1
-    pm_adv_has "$o" retain  && snap set system refresh.retain=2 >/dev/null 2>&1 || snap unset system refresh.retain >/dev/null 2>&1
-    pm_adv_has "$o" timer   && snap set system refresh.timer="02:00-04:00" >/dev/null 2>&1 || snap unset system refresh.timer >/dev/null 2>&1
-    pm_adv_has "$o" experimental && snap set system experimental.parallel-instances=true >/dev/null 2>&1
+    pm_adv_has "$o" metered  && snap set system refresh.metered=hold >/dev/null 2>&1 || snap unset system refresh.metered >/dev/null 2>&1
+    pm_adv_has "$o" retain   && snap set system refresh.retain=2 >/dev/null 2>&1 || snap unset system refresh.retain >/dev/null 2>&1
+    pm_adv_has "$o" timer    && snap set system refresh.timer="02:00-04:00" >/dev/null 2>&1 || snap unset system refresh.timer >/dev/null 2>&1
+    pm_adv_has "$o" parallel && snap set system experimental.parallel-instances=true >/dev/null 2>&1
     tui_msg "Applied" "snapd configuration updated.\n\n$(snap get system 2>/dev/null | head -12)"
 }
 
@@ -4181,14 +4562,18 @@ pm_adv_nix() {
     local f o
     f="${HOME}/.config/nix/nix.conf"
     [ "$(id -u)" -eq 0 ] && f=/etc/nix/nix.conf
-    o=$(tui_check "Nix — advanced" "Current state pre-checked. SPACE toggles, ENTER writes $f:" \
+    o=$(tui_check "Nix — configuration" "SPACE toggles, ENTER writes $f:" \
         flakes      "Enable flakes and the new nix command" "$(pm_adv_state grep -q 'experimental-features.*flakes' "$f")" \
         autooptimise "Automatically optimise the store" "$(pm_adv_state grep -q '^auto-optimise-store = true' "$f")" \
         keepoutputs "Keep build outputs for development shells" "$(pm_adv_state grep -q '^keep-outputs = true' "$f")" \
         keepderivations "Keep derivations" "$(pm_adv_state grep -q '^keep-derivations = true' "$f")" \
+        keepenvderivations "Keep derivations of shell environments" "$(pm_adv_state grep -q '^keep-env-derivations = true' "$f")" \
         substituters "Use the official binary cache" "$(pm_adv_state grep -q 'cache.nixos.org' "$f")" \
         maxjobs     "Build several derivations in parallel" "$(pm_adv_state grep -q '^max-jobs' "$f")" \
         sandbox     "Build in a sandbox" "$(pm_adv_state grep -q '^sandbox = true' "$f")" \
+        requiresigs "Require signed binary cache entries" "$(pm_adv_state grep -q '^require-sigs = true' "$f")" \
+        acceptflakeconfig "Trust settings declared by flake.nix" "$(pm_adv_state grep -q '^accept-flake-config = true' "$f")" \
+        fallback    "Fall back to building when substituters fail" "$(pm_adv_state grep -q '^fallback = true' "$f")" \
         warndirty   "Warn about dirty Git trees" "$(pm_adv_state grep -q '^warn-dirty = true' "$f")") || return 0
     mkdir -p "$(dirname "$f")"
     {
@@ -4196,50 +4581,106 @@ pm_adv_nix() {
         pm_adv_has "$o" autooptimise    && echo 'auto-optimise-store = true'
         pm_adv_has "$o" keepoutputs     && echo 'keep-outputs = true'
         pm_adv_has "$o" keepderivations && echo 'keep-derivations = true'
+        pm_adv_has "$o" keepenvderivations && echo 'keep-env-derivations = true'
         pm_adv_has "$o" substituters    && echo 'substituters = https://cache.nixos.org'
         pm_adv_has "$o" maxjobs         && printf 'max-jobs = %s\n' "$(nproc 2>/dev/null || echo 2)"
         pm_adv_has "$o" sandbox         && echo 'sandbox = true' || echo 'sandbox = false'
+        pm_adv_has "$o" requiresigs     && echo 'require-sigs = true' || echo 'require-sigs = false'
+        pm_adv_has "$o" acceptflakeconfig && echo 'accept-flake-config = true'
+        pm_adv_has "$o" fallback        && echo 'fallback = true'
         pm_adv_has "$o" warndirty       && echo 'warn-dirty = true' || echo 'warn-dirty = false'
     } | pm_adv_write_block "$f" nix
     tui_msg "Applied" "$f updated inside a managed systui block."
 }
 
 pm_adv_brew() {
-    local f msg o
+    local f msg o v
     f=$(brew_root_compat_env_file)
-    msg="Current state pre-checked. SPACE toggles, ENTER writes $f:"
+    msg="SPACE toggles, ENTER writes $f."
     [ "$f" = /etc/systui/homebrew.env ] && msg="$msg\nApplies to the permanent root-compatibility wrapper."
-    o=$(tui_check "Homebrew — advanced" "$msg" \
+    o=$(tui_check "Homebrew — configuration" "$msg" \
         noanalytics  "Disable analytics" "$(pm_adv_state grep -q '^HOMEBREW_NO_ANALYTICS=1' "$f")" \
         noautoupdate "Do not auto-update on every command" "$(pm_adv_state grep -q '^HOMEBREW_NO_AUTO_UPDATE=1' "$f")" \
         noinsecure   "Refuse insecure redirects" "$(pm_adv_state grep -q '^HOMEBREW_NO_INSECURE_REDIRECT=1' "$f")" \
-        cask         "Require casks to be signed" "$(pm_adv_state grep -q '^HOMEBREW_CASK_OPTS' "$f")" \
-        cleanup      "Clean up automatically after installs" "$(pm_adv_state grep -q '^HOMEBREW_INSTALL_CLEANUP=1' "$f")" \
+        cask         "Require casks to be signed" "$(pm_adv_state grep -q '^HOMEBREW_CASK_OPTS=' "$f")" \
+        nocleanup    "Do not clean up automatically after installs" "$(pm_adv_state grep -q '^HOMEBREW_NO_INSTALL_CLEANUP=1' "$f")" \
         noenvhints   "Hide environment hints" "$(pm_adv_state grep -q '^HOMEBREW_NO_ENV_HINTS=1' "$f")" \
         bat          "Use bat for brew cat output" "$(pm_adv_state grep -q '^HOMEBREW_BAT=1' "$f")" \
-        parallel     "Download in parallel" "$(pm_adv_state grep -q '^HOMEBREW_DOWNLOAD_CONCURRENCY' "$f")") || return 0
+        parallel     "Download in parallel (HOMEBREW_DOWNLOAD_CONCURRENCY)" "$(pm_adv_state grep -q '^HOMEBREW_DOWNLOAD_CONCURRENCY=' "$f")" \
+        noupgrade    "Do not upgrade dependencies on install" "$(pm_adv_state grep -q '^HOMEBREW_NO_INSTALL_UPGRADE=1' "$f")" \
+        fromapi      "Install from the API instead of taps" "$(pm_adv_state grep -q '^HOMEBREW_INSTALL_FROM_API=1' "$f")" \
+        verbose      "Verbose output" "$(pm_adv_state grep -q '^HOMEBREW_VERBOSE=1' "$f")" \
+        debug        "Debug mode" "$(pm_adv_state grep -q '^HOMEBREW_DEBUG=1' "$f")" \
+        nodependents "Skip installed-dependents checks" "$(pm_adv_state grep -q '^HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1' "$f")" \
+        makejobs     "Limit parallel build jobs (HOMEBREW_MAKE_JOBS)" "$(pm_adv_state grep -q '^HOMEBREW_MAKE_JOBS=' "$f")" \
+        editor       "Preferred editor (HOMEBREW_EDITOR)" "$(pm_adv_state grep -q '^HOMEBREW_EDITOR=' "$f")" \
+        token        "GitHub API token (HOMEBREW_GITHUB_API_TOKEN)" "$(pm_adv_state grep -q '^HOMEBREW_GITHUB_API_TOKEN=' "$f")" \
+        bottle       "Bottle mirror (HOMEBREW_BOTTLE_DOMAIN)" "$(pm_adv_state grep -q '^HOMEBREW_BOTTLE_DOMAIN=' "$f")" \
+        prefix       "Install prefix (HOMEBREW_PREFIX)" "$(pm_adv_state grep -q '^HOMEBREW_PREFIX=' "$f")" \
+        cellar       "Cellar path (HOMEBREW_CELLAR)" "$(pm_adv_state grep -q '^HOMEBREW_CELLAR=' "$f")") || return 0
     mkdir -p "$(dirname "$f")"
-    {
-        pm_adv_has "$o" noanalytics  && echo 'HOMEBREW_NO_ANALYTICS=1'
-        pm_adv_has "$o" noautoupdate && echo 'HOMEBREW_NO_AUTO_UPDATE=1'
-        pm_adv_has "$o" noinsecure   && echo 'HOMEBREW_NO_INSECURE_REDIRECT=1'
-        pm_adv_has "$o" cask         && echo 'HOMEBREW_CASK_OPTS=--require-sha'
-        pm_adv_has "$o" cleanup      && echo 'HOMEBREW_INSTALL_CLEANUP=1'
-        pm_adv_has "$o" noenvhints   && echo 'HOMEBREW_NO_ENV_HINTS=1'
-        pm_adv_has "$o" bat          && echo 'HOMEBREW_BAT=1'
-        pm_adv_has "$o" parallel     && echo 'HOMEBREW_DOWNLOAD_CONCURRENCY=auto'
-    } | pm_adv_write_block "$f" brew
-    tui_msg "Applied" "$f updated inside a managed systui block."
-    tui_yesno "Root configuration" "Open Root configuration menu (bypass, shim, wrapper)?" && menu_brew_root_config || true
+    pm_adv_brew_flag() { # <key> <tag>
+        if pm_adv_has "$o" "$2"; then _brew_cfg_set "$f" "$1" 1
+        else _brew_cfg_set "$f" "$1" ""; fi
+    }
+    pm_adv_brew_flag HOMEBREW_NO_ANALYTICS noanalytics
+    pm_adv_brew_flag HOMEBREW_NO_AUTO_UPDATE noautoupdate
+    pm_adv_brew_flag HOMEBREW_NO_INSECURE_REDIRECT noinsecure
+    pm_adv_brew_flag HOMEBREW_NO_INSTALL_CLEANUP nocleanup
+    pm_adv_brew_flag HOMEBREW_NO_ENV_HINTS noenvhints
+    pm_adv_brew_flag HOMEBREW_BAT bat
+    pm_adv_brew_flag HOMEBREW_NO_INSTALL_UPGRADE noupgrade
+    pm_adv_brew_flag HOMEBREW_INSTALL_FROM_API fromapi
+    pm_adv_brew_flag HOMEBREW_VERBOSE verbose
+    pm_adv_brew_flag HOMEBREW_DEBUG debug
+    pm_adv_brew_flag HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK nodependents
+    unset -f pm_adv_brew_flag
+    if pm_adv_has "$o" cask; then _brew_cfg_set "$f" HOMEBREW_CASK_OPTS --require-sha
+    else _brew_cfg_set "$f" HOMEBREW_CASK_OPTS ""; fi
+    if pm_adv_has "$o" parallel; then _brew_cfg_set "$f" HOMEBREW_DOWNLOAD_CONCURRENCY auto
+    else _brew_cfg_set "$f" HOMEBREW_DOWNLOAD_CONCURRENCY ""; fi
+    if pm_adv_has "$o" makejobs; then
+        v=$(tui_input "Homebrew build jobs" "HOMEBREW_MAKE_JOBS:" "$(_brew_cfg_get "$f" HOMEBREW_MAKE_JOBS)") || v=""
+        _brew_cfg_set "$f" HOMEBREW_MAKE_JOBS "$v"
+    else
+        _brew_cfg_set "$f" HOMEBREW_MAKE_JOBS ""
+    fi
+    if pm_adv_has "$o" editor; then
+        v=$(tui_input "Homebrew editor" "HOMEBREW_EDITOR:" "$(_brew_cfg_get "$f" HOMEBREW_EDITOR)") || v=""
+        _brew_cfg_set "$f" HOMEBREW_EDITOR "$v"
+    else
+        _brew_cfg_set "$f" HOMEBREW_EDITOR ""
+    fi
+    if pm_adv_has "$o" token; then
+        v=$(tui_input "GitHub API token" "HOMEBREW_GITHUB_API_TOKEN:" "") || v=""
+        _brew_cfg_set "$f" HOMEBREW_GITHUB_API_TOKEN "$v"
+    else
+        _brew_cfg_set "$f" HOMEBREW_GITHUB_API_TOKEN ""
+    fi
+    if pm_adv_has "$o" bottle; then
+        v=$(tui_input "Bottle mirror" "HOMEBREW_BOTTLE_DOMAIN (e.g. https://ghcr.io/v2/homebrew/core):" "https://ghcr.io/v2/homebrew/core") || v=""
+        _brew_cfg_set "$f" HOMEBREW_BOTTLE_DOMAIN "$v"
+    else
+        _brew_cfg_set "$f" HOMEBREW_BOTTLE_DOMAIN ""
+    fi
+    if pm_adv_has "$o" prefix; then
+        v=$(tui_input "Install prefix" "HOMEBREW_PREFIX (e.g. /home/linuxbrew/.linuxbrew):" "") || v=""
+        _brew_cfg_set "$f" HOMEBREW_PREFIX "$v"
+    else
+        _brew_cfg_set "$f" HOMEBREW_PREFIX ""
+    fi
+    if pm_adv_has "$o" cellar; then
+        v=$(tui_input "Cellar path" "HOMEBREW_CELLAR:" "") || v=""
+        _brew_cfg_set "$f" HOMEBREW_CELLAR "$v"
+    else
+        _brew_cfg_set "$f" HOMEBREW_CELLAR ""
+    fi
+    tui_msg "Applied" "$f updated inside a managed systui block.\nRoot-specific options live under Homebrew → Root configuration."
 }
 
-# ---- Language / ecosystem package managers ----------------------------------
-#
-# These share a shape: a registry or index URL, a cache policy, and a small set
-# of global install flags. pm_adv_lang renders that shape for each of them.
-
 pm_adv_lang() { # <id>
-    local id="$1" f o reg marker
+    local id="$1" f o reg marker i last
+    local -a lines=()
     case "$id" in
         pip)      f="${HOME}/.config/pip/pip.conf";              marker=pip ;;
         pipx)     f="${HOME}/.config/pipx/config";               marker=pipx ;;
@@ -4255,71 +4696,205 @@ pm_adv_lang() { # <id>
 
     case "$id" in
         pip)
-            o=$(tui_check "pip — advanced" "Current state pre-checked. SPACE toggles, ENTER writes $f:" \
-                nocache      "Disable the download cache" "$(pm_adv_state grep -q 'no-cache-dir *= *true' "$f")" \
-                usermode     "Install to the user site by default" "$(pm_adv_state grep -q 'user *= *true' "$f")" \
-                breaksystem  "Allow installs outside a virtualenv" "$(pm_adv_state grep -q 'break-system-packages *= *true' "$f")" \
+            o=$(tui_check "pip — configuration" "SPACE toggles, ENTER writes $f:" \
+                nocache        "Disable the download cache" "$(pm_adv_state grep -q 'no-cache-dir *= *true' "$f")" \
+                usermode       "Install to the user site by default" "$(pm_adv_state grep -q 'user *= *true' "$f")" \
+                breaksystem    "Allow installs outside a virtualenv" "$(pm_adv_state grep -q 'break-system-packages *= *true' "$f")" \
+                requirevenv    "Refuse installs outside a virtualenv" "$(pm_adv_state grep -q 'require-virtualenv *= *true' "$f")" \
                 noversioncheck "Do not warn about pip updates" "$(pm_adv_state grep -q 'disable-pip-version-check *= *true' "$f")" \
-                timeout      "Longer network timeout (60s)" "$(pm_adv_state grep -q 'timeout *= *60' "$f")" \
-                retries      "Retry failed downloads five times" "$(pm_adv_state grep -q 'retries *= *5' "$f")" \
-                prefer       "Prefer binary wheels over source builds" "$(pm_adv_state grep -q 'prefer-binary *= *true' "$f")" \
-                mirror       "Use a custom index URL" "$(pm_adv_state grep -q 'index-url' "$f")" \
-                trustedhost  "Mark the index host as trusted" "$(pm_adv_state grep -q 'trusted-host' "$f")" \
-                quiet        "Reduce output verbosity" "$(pm_adv_state grep -q '^quiet' "$f")") || return 0
+                noinput        "Never prompt for input" "$(pm_adv_state grep -q 'no-input *= *true' "$f")" \
+                timeout        "Longer network timeout (60s)" "$(pm_adv_state grep -q 'timeout *= *60' "$f")" \
+                retries        "Retry failed downloads five times" "$(pm_adv_state grep -q 'retries *= *5' "$f")" \
+                prefer         "Prefer binary wheels over source builds" "$(pm_adv_state grep -q 'prefer-binary *= *true' "$f")" \
+                mirror         "Use a custom index URL" "$(pm_adv_state grep -q 'index-url' "$f")" \
+                trustedhost    "Mark the index host as trusted" "$(pm_adv_state grep -q 'trusted-host' "$f")" \
+                proxy          "Use an HTTP proxy" "$(pm_adv_state grep -q '^proxy *= ' "$f")" \
+                noprogress     "Disable the progress bar" "$(pm_adv_state grep -q 'progress-bar *= *off' "$f")" \
+                quiet          "Reduce output verbosity" "$(pm_adv_state grep -q '^quiet' "$f")") || return 0
             mkdir -p "$(dirname "$f")"
             {
                 echo '[global]'
                 pm_adv_has "$o" nocache        && echo 'no-cache-dir = true'
                 pm_adv_has "$o" usermode       && echo 'user = true'
                 pm_adv_has "$o" breaksystem    && echo 'break-system-packages = true'
+                pm_adv_has "$o" requirevenv    && echo 'require-virtualenv = true'
                 pm_adv_has "$o" noversioncheck && echo 'disable-pip-version-check = true'
+                pm_adv_has "$o" noinput        && echo 'no-input = true'
                 pm_adv_has "$o" timeout        && echo 'timeout = 60'
                 pm_adv_has "$o" retries        && echo 'retries = 5'
                 pm_adv_has "$o" prefer         && echo 'prefer-binary = true'
+                pm_adv_has "$o" noprogress     && echo 'progress-bar = off'
                 pm_adv_has "$o" quiet          && echo 'quiet = 1'
+                if pm_adv_has "$o" proxy; then
+                    reg=$(tui_input "Proxy" "Proxy URL (scheme://host:port):" "") || reg=""
+                    [ -n "$reg" ] && echo "proxy = $reg"
+                fi
                 if pm_adv_has "$o" mirror; then
                     reg=$(tui_input "Index URL" "PyPI-compatible index URL:" "https://pypi.org/simple") || reg="https://pypi.org/simple"
                     echo "index-url = $reg"
                     pm_adv_has "$o" trustedhost && printf 'trusted-host = %s\n' "$(printf '%s' "$reg" | sed -E 's|^https?://||; s|/.*$||')"
                 fi
             } | pm_adv_write_block "$f" "$marker" ;;
-        npm|pnpm|yarn)
-            o=$(tui_check "$id — advanced" "Current state pre-checked. SPACE toggles, ENTER writes $f:" \
-                registry     "Use a custom registry" "$(pm_adv_state grep -q 'registry' "$f")" \
-                saveexact    "Save exact dependency versions" "$(pm_adv_state grep -q 'save-exact' "$f")" \
-                audit        "Run a security audit on install" "$(pm_adv_state grep -q 'audit *= *true' "$f")" \
-                fund         "Show funding messages" "$(pm_adv_state grep -q 'fund *= *true' "$f")" \
-                progress     "Show a progress bar" "$(pm_adv_state grep -q 'progress *= *true' "$f")" \
-                enginestrict "Enforce declared engine versions" "$(pm_adv_state grep -q 'engine-strict *= *true' "$f")" \
-                prefixuser   "Install global packages under the home directory" "$(pm_adv_state grep -q 'prefix' "$f")" \
-                nooptional   "Skip optional dependencies" "$(pm_adv_state grep -q 'omit *= *optional' "$f")" \
-                loglevel     "Reduce log output" "$(pm_adv_state grep -q 'loglevel *= *warn' "$f")" \
-                cachemax     "Limit cache lifetime to seven days" "$(pm_adv_state grep -q 'cache-max' "$f")") || return 0
+        pipx)
+            o=$(tui_check "pipx — configuration" "SPACE toggles, ENTER writes $f:" \
+                nointeraction "Never prompt during operations (PIPX_DEFAULT_PYTHON_ARGS)" "$(pm_adv_state grep -q '^PIPX_DEFAULT_PYTHON_ARGS=' "$f")" \
+                python        "Default Python interpreter (PIPX_DEFAULT_PYTHON)" "$(pm_adv_state grep -q '^PIPX_DEFAULT_PYTHON=' "$f")" \
+                homedir       "pipx home directory (PIPX_HOME)" "$(pm_adv_state grep -q '^PIPX_HOME=' "$f")" \
+                bindir        "Binary directory (PIPX_BIN_DIR)" "$(pm_adv_state grep -q '^PIPX_BIN_DIR=' "$f")" \
+                mandir        "Man page directory (PIPX_MAN_DIR)" "$(pm_adv_state grep -q '^PIPX_MAN_DIR=' "$f")" \
+                globaldir     "Global pipx home (PIPX_GLOBAL_HOME)" "$(pm_adv_state grep -q '^PIPX_GLOBAL_HOME=' "$f")" \
+                globalbin     "Global binary directory (PIPX_GLOBAL_BIN_DIR)" "$(pm_adv_state grep -q '^PIPX_GLOBAL_BIN_DIR=' "$f")") || return 0
+            mkdir -p "$(dirname "$f")"
+            {
+                echo '# pipx reads these as environment variables; source this file or export them.'
+                pm_adv_has "$o" nointeraction && echo 'PIPX_DEFAULT_PYTHON_ARGS=--no-input'
+                if pm_adv_has "$o" python; then
+                    reg=$(tui_input "pipx Python" "Interpreter path or version (e.g. python3.12):" "python3") || reg=python3
+                    echo "PIPX_DEFAULT_PYTHON=$reg"
+                fi
+                if pm_adv_has "$o" homedir; then
+                    reg=$(tui_input "PIPX_HOME" "pipx home directory:" "$HOME/.local/pipx") || reg="$HOME/.local/pipx"
+                    echo "PIPX_HOME=$reg"
+                fi
+                if pm_adv_has "$o" bindir; then
+                    reg=$(tui_input "PIPX_BIN_DIR" "Binary directory:" "$HOME/.local/bin") || reg="$HOME/.local/bin"
+                    echo "PIPX_BIN_DIR=$reg"
+                fi
+                if pm_adv_has "$o" mandir; then
+                    reg=$(tui_input "PIPX_MAN_DIR" "Man page directory:" "$HOME/.local/share/man") || reg="$HOME/.local/share/man"
+                    echo "PIPX_MAN_DIR=$reg"
+                fi
+                if pm_adv_has "$o" globaldir; then
+                    reg=$(tui_input "PIPX_GLOBAL_HOME" "Global pipx home:" "/opt/pipx") || reg="/opt/pipx"
+                    echo "PIPX_GLOBAL_HOME=$reg"
+                fi
+                if pm_adv_has "$o" globalbin; then
+                    reg=$(tui_input "PIPX_GLOBAL_BIN_DIR" "Global binary directory:" "/usr/local/bin") || reg="/usr/local/bin"
+                    echo "PIPX_GLOBAL_BIN_DIR=$reg"
+                fi
+            } | pm_adv_write_block "$f" "$marker" ;;
+        npm)
+            o=$(tui_check "npm — configuration" "SPACE toggles, ENTER writes $f:" \
+                registry     "Use a custom registry" "$(pm_adv_state grep -q '^registry=' "$f")" \
+                saveexact    "Save exact dependency versions" "$(pm_adv_state grep -q '^save-exact=true' "$f")" \
+                audit        "Run a security audit on install" "$(pm_adv_state grep -q '^audit=true' "$f")" \
+                fund         "Show funding messages" "$(pm_adv_state grep -q '^fund=true' "$f")" \
+                progress     "Show a progress bar" "$(pm_adv_state grep -q '^progress=true' "$f")" \
+                enginestrict "Enforce declared engine versions" "$(pm_adv_state grep -q '^engine-strict=true' "$f")" \
+                prefixuser   "Install global packages under the home directory" "$(pm_adv_state grep -q '^prefix=' "$f")" \
+                nooptional   "Skip optional dependencies" "$(pm_adv_state grep -q '^omit=optional' "$f")" \
+                ignorescripts "Do not run install scripts" "$(pm_adv_state grep -q '^ignore-scripts=true' "$f")" \
+                preferoffline "Prefer the local cache" "$(pm_adv_state grep -q '^prefer-offline=true' "$f")" \
+                nolock       "Do not write package-lock.json" "$(pm_adv_state grep -q '^package-lock=false' "$f")" \
+                legacypeer   "Use legacy peer dependency resolution" "$(pm_adv_state grep -q '^legacy-peer-deps=true' "$f")" \
+                nounotifier  "Disable the update notifier" "$(pm_adv_state grep -q '^update-notifier=false' "$f")" \
+                fetchretry   "Retry failed fetches three times" "$(pm_adv_state grep -q '^fetch-retries=3' "$f")" \
+                fetchtimeout "Longer fetch timeout (60s)" "$(pm_adv_state grep -q '^fetch-timeout=60000' "$f")" \
+                loglevel     "Reduce log output" "$(pm_adv_state grep -q '^loglevel=warn' "$f")" \
+                cachemax     "Limit cache lifetime to seven days" "$(pm_adv_state grep -q '^cache-max=' "$f")") || return 0
             mkdir -p "$(dirname "$f")"
             {
                 if pm_adv_has "$o" registry; then
-                    reg=$(tui_input "Registry" "$id registry URL:" "https://registry.npmjs.org/") || reg="https://registry.npmjs.org/"
+                    reg=$(tui_input "Registry" "npm registry URL:" "https://registry.npmjs.org/") || reg="https://registry.npmjs.org/"
                     echo "registry=$reg"
                 fi
-                pm_adv_has "$o" saveexact    && echo 'save-exact=true'
-                pm_adv_has "$o" audit        && echo 'audit=true' || echo 'audit=false'
-                pm_adv_has "$o" fund         && echo 'fund=true'  || echo 'fund=false'
-                pm_adv_has "$o" progress     && echo 'progress=true' || echo 'progress=false'
-                pm_adv_has "$o" enginestrict && echo 'engine-strict=true'
-                pm_adv_has "$o" prefixuser   && printf 'prefix=%s/.local\n' "$HOME"
-                pm_adv_has "$o" nooptional   && echo 'omit=optional'
-                pm_adv_has "$o" loglevel     && echo 'loglevel=warn'
-                pm_adv_has "$o" cachemax     && echo 'cache-max=604800'
+                pm_adv_has "$o" saveexact     && echo 'save-exact=true'
+                pm_adv_has "$o" audit         && echo 'audit=true' || echo 'audit=false'
+                pm_adv_has "$o" fund          && echo 'fund=true'  || echo 'fund=false'
+                pm_adv_has "$o" progress      && echo 'progress=true' || echo 'progress=false'
+                pm_adv_has "$o" enginestrict  && echo 'engine-strict=true'
+                pm_adv_has "$o" prefixuser    && printf 'prefix=%s/.local\n' "$HOME"
+                pm_adv_has "$o" nooptional    && echo 'omit=optional'
+                pm_adv_has "$o" ignorescripts && echo 'ignore-scripts=true'
+                pm_adv_has "$o" preferoffline && echo 'prefer-offline=true'
+                pm_adv_has "$o" nolock        && echo 'package-lock=false'
+                pm_adv_has "$o" legacypeer    && echo 'legacy-peer-deps=true'
+                pm_adv_has "$o" nounotifier   && echo 'update-notifier=false'
+                pm_adv_has "$o" fetchretry    && echo 'fetch-retries=3'
+                pm_adv_has "$o" fetchtimeout  && echo 'fetch-timeout=60000'
+                pm_adv_has "$o" loglevel      && echo 'loglevel=warn'
+                pm_adv_has "$o" cachemax      && echo 'cache-max=604800'
+            } | pm_adv_write_block "$f" "$marker" ;;
+        pnpm)
+            o=$(tui_check "pnpm — configuration" "SPACE toggles, ENTER writes $f:" \
+                registry         "Use a custom registry" "$(pm_adv_state grep -q '^registry=' "$f")" \
+                saveexact        "Save exact dependency versions" "$(pm_adv_state grep -q '^save-exact=true' "$f")" \
+                audit            "Run a security audit on install" "$(pm_adv_state grep -q '^audit=true' "$f")" \
+                fund             "Show funding messages" "$(pm_adv_state grep -q '^fund=true' "$f")" \
+                progress         "Show a progress bar" "$(pm_adv_state grep -q '^progress=true' "$f")" \
+                enginestrict     "Enforce declared engine versions" "$(pm_adv_state grep -q '^engine-strict=true' "$f")" \
+                autoinstallpeers "Install peer dependencies automatically" "$(pm_adv_state grep -q '^auto-install-peers=true' "$f")" \
+                strictpeers      "Fail on bad peer dependencies" "$(pm_adv_state grep -q '^strict-peer-dependencies=true' "$f")" \
+                shamefullyhoist  "Hoist everything into node_modules" "$(pm_adv_state grep -q '^shamefully-hoist=true' "$f")" \
+                nooptional       "Skip optional dependencies" "$(pm_adv_state grep -q '^omit=optional' "$f")" \
+                storedir         "Use a custom package store (store-dir)" "$(pm_adv_state grep -q '^store-dir=' "$f")" \
+                loglevel         "Reduce log output" "$(pm_adv_state grep -q '^loglevel=warn' "$f")") || return 0
+            mkdir -p "$(dirname "$f")"
+            {
+                if pm_adv_has "$o" registry; then
+                    reg=$(tui_input "Registry" "pnpm registry URL:" "https://registry.npmjs.org/") || reg="https://registry.npmjs.org/"
+                    echo "registry=$reg"
+                fi
+                pm_adv_has "$o" saveexact        && echo 'save-exact=true'
+                pm_adv_has "$o" audit            && echo 'audit=true' || echo 'audit=false'
+                pm_adv_has "$o" fund             && echo 'fund=true'  || echo 'fund=false'
+                pm_adv_has "$o" progress         && echo 'progress=true' || echo 'progress=false'
+                pm_adv_has "$o" enginestrict     && echo 'engine-strict=true'
+                pm_adv_has "$o" autoinstallpeers && echo 'auto-install-peers=true'
+                pm_adv_has "$o" strictpeers      && echo 'strict-peer-dependencies=true'
+                pm_adv_has "$o" shamefullyhoist  && echo 'shamefully-hoist=true'
+                pm_adv_has "$o" nooptional       && echo 'omit=optional'
+                pm_adv_has "$o" loglevel         && echo 'loglevel=warn'
+                if pm_adv_has "$o" storedir; then
+                    reg=$(tui_input "store-dir" "pnpm store directory:" "$HOME/.local/share/pnpm/store") || reg="$HOME/.local/share/pnpm/store"
+                    echo "store-dir=$reg"
+                fi
+            } | pm_adv_write_block "$f" "$marker" ;;
+        yarn)
+            o=$(tui_check "Yarn — configuration" "SPACE toggles, ENTER writes $f:" \
+                registry      "Use a custom registry" "$(pm_adv_state grep -q '^registry ' "$f")" \
+                saveexact     "Save exact dependency versions" "$(pm_adv_state grep -q '^--save-exact ' "$f")" \
+                timeout       "Longer network timeout (60s)" "$(pm_adv_state grep -q '^network-timeout ' "$f")" \
+                ignoreengines "Ignore declared engine versions" "$(pm_adv_state grep -q '^ignore-engines ' "$f")" \
+                cachefolder   "Use a custom cache folder" "$(pm_adv_state grep -q '^cache-folder ' "$f")" \
+                preferoffline "Prefer the offline cache" "$(pm_adv_state grep -q '^prefer-offline ' "$f")" \
+                offlinemirror "Keep an offline mirror (yarn-offline-mirror)" "$(pm_adv_state grep -q '^yarn-offline-mirror ' "$f")" \
+                selfupdate    "Do not check for Yarn updates" "$(pm_adv_state grep -q '^disable-self-update-check ' "$f")" \
+                noprogress    "Hide the progress bar" "$(pm_adv_state grep -q '^--no-progress ' "$f")") || return 0
+            mkdir -p "$(dirname "$f")"
+            {
+                if pm_adv_has "$o" registry; then
+                    reg=$(tui_input "Registry" "Yarn registry URL:" "https://registry.yarnpkg.com") || reg="https://registry.yarnpkg.com"
+                    printf 'registry "%s"\n' "$reg"
+                fi
+                pm_adv_has "$o" saveexact     && echo '--save-exact true'
+                pm_adv_has "$o" timeout       && echo 'network-timeout 60000'
+                pm_adv_has "$o" ignoreengines && echo 'ignore-engines true'
+                pm_adv_has "$o" preferoffline && echo 'prefer-offline true'
+                pm_adv_has "$o" selfupdate    && echo 'disable-self-update-check true'
+                pm_adv_has "$o" noprogress    && echo '--no-progress true'
+                if pm_adv_has "$o" cachefolder; then
+                    reg=$(tui_input "Cache folder" "Yarn cache folder:" "$HOME/.cache/yarn") || reg="$HOME/.cache/yarn"
+                    printf 'cache-folder "%s"\n' "$reg"
+                fi
+                if pm_adv_has "$o" offlinemirror; then
+                    reg=$(tui_input "Offline mirror" "Yarn offline mirror folder:" "$HOME/.yarn-offline-mirror") || reg="$HOME/.yarn-offline-mirror"
+                    printf 'yarn-offline-mirror "%s"\n' "$reg"
+                fi
             } | pm_adv_write_block "$f" "$marker" ;;
         cargo)
-            o=$(tui_check "Cargo — advanced" "Current state pre-checked. SPACE toggles, ENTER writes $f:" \
+            o=$(tui_check "Cargo — configuration" "SPACE toggles, ENTER writes $f:" \
                 sparse       "Use the sparse registry protocol (faster)" "$(pm_adv_state grep -q 'protocol *= *.sparse.' "$f")" \
                 jobs         "Build with all available cores" "$(pm_adv_state grep -q '^jobs' "$f")" \
                 incremental  "Enable incremental compilation" "$(pm_adv_state grep -q 'incremental *= *true' "$f")" \
                 targetdir    "Use a shared target directory" "$(pm_adv_state grep -q 'target-dir' "$f")" \
                 offline      "Prefer offline operation" "$(pm_adv_state grep -q 'offline *= *true' "$f")" \
                 gitcli       "Use the system git binary for fetches" "$(pm_adv_state grep -q 'git-fetch-with-cli *= *true' "$f")" \
-                strip        "Strip debug symbols from release builds" "$(pm_adv_state grep -q 'strip' "$f")" \
+                netretry     "Retry failed downloads (net.retry=3)" "$(pm_adv_state grep -q '^retry *= *3' "$f")" \
+                httptimeout  "Longer HTTP timeout (60s)" "$(pm_adv_state grep -q '^timeout *= *60' "$f")" \
+                strip        "Strip debug symbols from release builds" "$(pm_adv_state grep -q '^strip *= *true' "$f")" \
+                lto          "Link-time optimisation in release builds" "$(pm_adv_state grep -q '^lto *= *true' "$f")" \
+                codegenunits "Single codegen unit in release builds" "$(pm_adv_state grep -q '^codegen-units *= *1' "$f")" \
                 colour       "Always colourise output" "$(pm_adv_state grep -q 'color *= *.always.' "$f")") || return 0
             mkdir -p "$(dirname "$f")"
             {
@@ -4327,46 +4902,61 @@ pm_adv_lang() { # <id>
                 # Both keys belong to [net]; the header has to be emitted when
                 # either is selected, or a lone `offline` would be parsed as a
                 # key of whichever table happened to precede it.
-                if pm_adv_has "$o" gitcli || pm_adv_has "$o" offline; then
+                if pm_adv_has "$o" gitcli || pm_adv_has "$o" offline || pm_adv_has "$o" netretry; then
                     printf '[net]\n'
-                    pm_adv_has "$o" gitcli  && printf 'git-fetch-with-cli = true\n'
-                    pm_adv_has "$o" offline && printf 'offline = true\n'
+                    pm_adv_has "$o" gitcli   && printf 'git-fetch-with-cli = true\n'
+                    pm_adv_has "$o" offline  && printf 'offline = true\n'
+                    pm_adv_has "$o" netretry && printf 'retry = 3\n'
                 fi
                 printf '[build]\n'
                 pm_adv_has "$o" jobs        && printf 'jobs = %s\n' "$(nproc 2>/dev/null || echo 2)"
                 pm_adv_has "$o" incremental && printf 'incremental = true\n'
                 pm_adv_has "$o" targetdir   && printf 'target-dir = "%s/.cache/cargo-target"\n' "$HOME"
-                pm_adv_has "$o" strip       && printf '[profile.release]\nstrip = true\n'
+                if pm_adv_has "$o" httptimeout; then
+                    printf '[http]\ntimeout = 60\n'
+                fi
+                if pm_adv_has "$o" strip || pm_adv_has "$o" lto || pm_adv_has "$o" codegenunits; then
+                    printf '[profile.release]\n'
+                    pm_adv_has "$o" strip        && printf 'strip = true\n'
+                    pm_adv_has "$o" lto          && printf 'lto = true\n'
+                    pm_adv_has "$o" codegenunits && printf 'codegen-units = 1\n'
+                fi
                 pm_adv_has "$o" colour      && printf '[term]\ncolor = "always"\n'
             } | pm_adv_write_block "$f" "$marker" ;;
         gem)
-            o=$(tui_check "RubyGems — advanced" "Current state pre-checked. SPACE toggles, ENTER writes $f:" \
-                nodocs     "Do not install documentation" "$(pm_adv_state grep -q 'no-document' "$f")" \
-                usermode   "Install gems to the user directory" "$(pm_adv_state grep -q 'user-install' "$f")" \
-                source     "Use a custom gem source" "$(pm_adv_state grep -q ':sources:' "$f")" \
-                concurrent "Download gems concurrently" "$(pm_adv_state grep -q 'concurrent_downloads' "$f")" \
-                verbose    "Verbose output" "$(pm_adv_state grep -q ':verbose:' "$f")" \
-                backtrace  "Show a backtrace on error" "$(pm_adv_state grep -q ':backtrace: true' "$f")") || return 0
+            o=$(tui_check "RubyGems — configuration" "SPACE toggles, ENTER writes $f:" \
+                nodocs         "Do not install documentation" "$(pm_adv_state grep -q 'no-document' "$f")" \
+                usermode       "Install gems to the user directory" "$(pm_adv_state grep -q 'user-install' "$f")" \
+                source         "Use a custom gem source" "$(pm_adv_state grep -q ':sources:' "$f")" \
+                concurrent     "Download gems concurrently" "$(pm_adv_state grep -q 'concurrent_downloads' "$f")" \
+                updatesources  "Update the source index automatically" "$(pm_adv_state grep -q ':update-sources: true' "$f")" \
+                bulkthreshold  "Use parallel bulk downloads (bulk_threshold)" "$(pm_adv_state grep -q ':bulk_threshold:' "$f")" \
+                verbose        "Verbose output" "$(pm_adv_state grep -q ':verbose: true' "$f")" \
+                backtrace      "Show a backtrace on error" "$(pm_adv_state grep -q ':backtrace: true' "$f")") || return 0
             mkdir -p "$(dirname "$f")"
             {
-                pm_adv_has "$o" nodocs     && echo 'gem: --no-document'
-                pm_adv_has "$o" usermode   && echo 'gem: --user-install'
-                pm_adv_has "$o" concurrent && echo ':concurrent_downloads: 8'
-                pm_adv_has "$o" verbose    && echo ':verbose: true' || echo ':verbose: false'
-                pm_adv_has "$o" backtrace  && echo ':backtrace: true'
+                pm_adv_has "$o" nodocs         && echo 'gem: --no-document'
+                pm_adv_has "$o" usermode       && echo 'gem: --user-install'
+                pm_adv_has "$o" concurrent     && echo ':concurrent_downloads: 8'
+                pm_adv_has "$o" updatesources  && echo ':update-sources: true'
+                pm_adv_has "$o" bulkthreshold  && echo ':bulk_threshold: 100'
+                pm_adv_has "$o" verbose        && echo ':verbose: true' || echo ':verbose: false'
+                pm_adv_has "$o" backtrace      && echo ':backtrace: true'
                 if pm_adv_has "$o" source; then
                     reg=$(tui_input "Gem source" "RubyGems source URL:" "https://rubygems.org") || reg="https://rubygems.org"
                     printf ':sources:\n- %s\n' "$reg"
                 fi
             } | pm_adv_write_block "$f" "$marker" ;;
         go)
-            o=$(tui_check "Go — advanced" "Current state pre-checked. SPACE toggles, ENTER writes $f:" \
-                proxy      "Use the public module proxy" "$(pm_adv_state grep -q '^GOPROXY' "$f")" \
-                sumdb      "Verify modules against the checksum database" "$(pm_adv_state grep -q '^GOSUMDB' "$f")" \
+            o=$(tui_check "Go — configuration" "SPACE toggles, ENTER writes $f:" \
+                proxy      "Use the public module proxy" "$(pm_adv_state grep -q '^GOPROXY=https' "$f")" \
+                sumdb      "Verify modules against the checksum database" "$(pm_adv_state grep -q '^GOSUMDB=sum' "$f")" \
                 private    "Mark internal module paths as private" "$(pm_adv_state grep -q '^GOPRIVATE' "$f")" \
                 nocgo      "Disable cgo (fully static builds)" "$(pm_adv_state grep -q '^CGO_ENABLED=0' "$f")" \
                 gobin      "Install binaries under ~/.local/bin" "$(pm_adv_state grep -q '^GOBIN' "$f")" \
                 telemetry  "Disable telemetry" "$(pm_adv_state grep -q '^GOTELEMETRY=off' "$f")" \
+                toolchain  "Never download toolchains (GOTOOLCHAIN=local)" "$(pm_adv_state grep -q '^GOTOOLCHAIN=local' "$f")" \
+                gowork     "Ignore go.work files (GOWORK=off)" "$(pm_adv_state grep -q '^GOWORK=off' "$f")" \
                 flags      "Trim file paths from binaries" "$(pm_adv_state grep -q '^GOFLAGS.*trimpath' "$f")") || return 0
             mkdir -p "$(dirname "$f")"
             {
@@ -4375,49 +4965,70 @@ pm_adv_lang() { # <id>
                 pm_adv_has "$o" nocgo     && echo 'CGO_ENABLED=0'
                 pm_adv_has "$o" gobin     && printf 'GOBIN=%s/.local/bin\n' "$HOME"
                 pm_adv_has "$o" telemetry && echo 'GOTELEMETRY=off'
+                pm_adv_has "$o" toolchain && echo 'GOTOOLCHAIN=local'
+                pm_adv_has "$o" gowork    && echo 'GOWORK=off'
                 pm_adv_has "$o" flags     && echo 'GOFLAGS=-trimpath'
                 if pm_adv_has "$o" private; then
                     reg=$(tui_input "GOPRIVATE" "Comma-separated module prefixes:" "") || reg=""
                     [ -n "$reg" ] && echo "GOPRIVATE=$reg"
                 fi
             } | pm_adv_write_block "$f" "$marker" ;;
-        composer|pipx)
-            o=$(tui_check "$id — advanced" "Current state pre-checked. SPACE toggles, ENTER writes $f:" \
-                nointeraction "Never prompt during operations" "$(pm_adv_state grep -q 'no-interaction' "$f")" \
-                prefersource  "Prefer installing from source" "$(pm_adv_state grep -q 'prefer-source' "$f")" \
-                nodev         "Skip development dependencies" "$(pm_adv_state grep -q 'no-dev' "$f")" \
-                cachettl      "Limit cache lifetime" "$(pm_adv_state grep -q 'cache-files-ttl' "$f")" \
-                optimise      "Optimise the autoloader/shims" "$(pm_adv_state grep -q 'optimize' "$f")" \
-                globalbin     "Install binaries under ~/.local/bin" "$(pm_adv_state grep -q 'bin-dir' "$f")") || return 0
+        composer)
+            o=$(tui_check "Composer — configuration" "SPACE toggles, ENTER writes $f:" \
+                nointeraction "Never prompt during operations" "$(pm_adv_state grep -q '"no-interaction"' "$f")" \
+                prefersource  "Prefer installing from source" "$(pm_adv_state grep -q '"preferred-install": "source"' "$f")" \
+                nodev         "Skip development dependencies" "$(pm_adv_state grep -q '"no-dev"' "$f")" \
+                cachettl      "Limit the cache lifetime to seven days" "$(pm_adv_state grep -q '"cache-files-ttl"' "$f")" \
+                cachefilesmax "Limit the cache size to 4 GiB" "$(pm_adv_state grep -q '"cache-files-maxsize"' "$f")" \
+                optimise      "Optimise the autoloader" "$(pm_adv_state grep -q '"optimize-autoloader": true' "$f")" \
+                globalbin     "Install binaries under ~/.local/bin" "$(pm_adv_state grep -q '"bin-dir"' "$f")" \
+                securehttp    "Refuse insecure HTTP downloads" "$(pm_adv_state grep -q '"secure-http": true' "$f")" \
+                timeout       "Longer process timeout (600s)" "$(pm_adv_state grep -q '"process-timeout": 600' "$f")" \
+                discard       "Discard local changes on update" "$(pm_adv_state grep -q '"discard-changes": true' "$f")") || return 0
             mkdir -p "$(dirname "$f")"
-            if [ "$id" = composer ]; then
-                {
-                    echo '{'
-                    echo '  "config": {'
-                    pm_adv_has "$o" prefersource && echo '    "preferred-install": "source",'
-                    pm_adv_has "$o" cachettl     && echo '    "cache-files-ttl": 604800,'
-                    pm_adv_has "$o" optimise     && echo '    "optimize-autoloader": true,'
-                    pm_adv_has "$o" globalbin    && printf '    "bin-dir": "%s/.local/bin",\n' "$HOME"
-                    echo '    "sort-packages": true'
-                    echo '  }'
-                    echo '}'
-                } > "$f"
-            else
-                {
-                    pm_adv_has "$o" nointeraction && echo 'PIPX_DEFAULT_PYTHON_ARGS=--no-input'
-                    pm_adv_has "$o" globalbin     && printf 'PIPX_BIN_DIR=%s/.local/bin\n' "$HOME"
-                    pm_adv_has "$o" optimise      && echo 'PIPX_HOME='"$HOME"'/.local/pipx'
-                } | pm_adv_write_block "$f" "$marker"
-            fi ;;
+            lines=()
+            pm_adv_has "$o" nointeraction && lines+=('    "no-interaction": true')
+            pm_adv_has "$o" prefersource  && lines+=('    "preferred-install": "source"')
+            pm_adv_has "$o" nodev         && lines+=('    "no-dev": true')
+            pm_adv_has "$o" cachettl      && lines+=('    "cache-files-ttl": 604800')
+            pm_adv_has "$o" cachefilesmax && lines+=('    "cache-files-maxsize": "4GiB"')
+            pm_adv_has "$o" optimise      && lines+=('    "optimize-autoloader": true')
+            pm_adv_has "$o" globalbin     && lines+=("    \"bin-dir\": \"$HOME/.local/bin\"")
+            pm_adv_has "$o" securehttp    && lines+=('    "secure-http": true')
+            pm_adv_has "$o" timeout       && lines+=('    "process-timeout": 600')
+            pm_adv_has "$o" discard       && lines+=('    "discard-changes": true')
+            lines+=('    "sort-packages": true')
+            {
+                echo '{'
+                echo '  "config": {'
+                last=$(( ${#lines[@]} - 1 ))
+                for i in "${!lines[@]}"; do
+                    if [ "$i" -lt "$last" ]; then printf '%s,\n' "${lines[$i]}"
+                    else printf '%s\n' "${lines[$i]}"; fi
+                done
+                echo '  }'
+                echo '}'
+            } > "$f" ;;
     esac
-    tui_msg "Applied" "$f updated.\n$([ -s "$f" ] && grep -c . "$f" || echo 0) lines written."
+    if [ "$id" = composer ]; then
+        tui_msg "Applied" "$f updated.\n$(( ${#lines[@]} - 2 )) composer config keys active."
+    else
+        tui_msg "Applied" "$f updated.\n$([ -s "$f" ] && grep -c . "$f" || echo 0) lines written."
+    fi
 }
 
-# Dispatcher: every manager in the list resolves to one of the menus above.
+# Dispatcher: every manager in the Package Managers list resolves to one of the
+# configuration checklists above. Each one is manager-specific: the checklist
+# holds that manager's own options, pre-checked from its configuration file.
 pm_advanced_menu() { # <manager-id>
     case "$1" in
-        apt|aptitude|aptfast|nala) pm_adv_apt ;;
-        pacman|yay|paru)           pm_adv_pacman ;;
+        apt)                       pm_adv_apt ;;
+        aptitude)                  pm_adv_aptitude ;;
+        aptfast)                   pm_adv_aptfast ;;
+        nala)                      pm_adv_nala ;;
+        pacman)                    pm_adv_pacman ;;
+        yay)                       pm_adv_yay ;;
+        paru)                      pm_adv_paru ;;
         dnf)                       pm_adv_dnf dnf ;;
         yum)                       pm_adv_dnf yum ;;
         zypper)                    pm_adv_zypper ;;
@@ -4430,7 +5041,7 @@ pm_advanced_menu() { # <manager-id>
         brew)                      pm_adv_brew ;;
         pip|pipx|npm|pnpm|yarn|cargo|gem|composer|go) pm_adv_lang "$1" ;;
         native)                    pm_advanced_menu "$PM" ;;
-        *) tui_msg "Advanced" "No advanced configuration is defined for $1." ; return 1 ;;
+        *) tui_msg "Configuration" "No configuration checklist is defined for $1." ; return 1 ;;
     esac
 }
 
@@ -5384,50 +5995,66 @@ menu_snap_install() {
     esac
 }
 
-menu_package_managers() {
-    while true; do
-        local c
-        c=$(tui_menu "Package Managers" "Configure native, universal and language package managers:" \
-            advanced "Advanced settings for the active manager ($PM) — SPACE to select" \
-            native "Native manager ($PM): full configuration and maintenance" \
-            apt "APT $(pm_status apt-get)" aptfast "apt-fast $(pm_status apt-fast)" nala "Nala $(pm_status nala)" aptitude "aptitude $(pm_status aptitude)" \
-            pacman "pacman $(pm_status pacman)" yay "yay $(pm_status yay)" paru "paru $(pm_status paru)" \
-            dnf "DNF $(pm_status dnf)" yum "YUM $(pm_status yum)" zypper "zypper $(pm_status zypper)" apk "apk $(pm_status apk)" xbps "XBPS $(pm_status xbps-install)" emerge "Portage/emerge $(pm_status emerge)" \
-            flatpak "Flatpak $(pm_status flatpak)" snap "Snap $(pm_status snap)" nix "Nix $(pm_status nix)" brew "Homebrew/Linuxbrew $(pm_status brew)" \
-            pip "pip $(pm_status pip3)" pipx "pipx $(pm_status pipx)" npm "npm $(pm_status npm)" pnpm "pnpm $(pm_status pnpm)" yarn "Yarn $(pm_status yarn)" \
-            cargo "Cargo $(pm_status cargo)" gem "RubyGems $(pm_status gem)" composer "Composer $(pm_status composer)" go "Go modules/tools $(pm_status go)" back "Back") || return 0
-        case "$c" in
-            advanced) pm_advanced_menu "$PM" ;;
-            native) menu_cfg_native_full ;;
-            apt) command -v apt-get >/dev/null && menu_cfg_apt || tui_msg "APT" "APT is not installed." ;;
-            aptfast) command -v apt-get >/dev/null && menu_cfg_aptfast || tui_msg "apt-fast" "apt-fast requires APT." ;;
-            nala) command -v apt-get >/dev/null && menu_cfg_nala || tui_msg "Nala" "Nala requires APT." ;;
-            aptitude) menu_cfg_cli_manager aptitude aptitude /etc/apt/apt.conf aptitude ;;
-            pacman) command -v pacman >/dev/null && { PM_SAVE="$PM"; PM=pacman; menu_cfg_native_full; PM="$PM_SAVE"; } || tui_msg "pacman" "pacman is not installed." ;;
-            dnf) command -v dnf >/dev/null && { PM_SAVE="$PM"; PM=dnf; menu_cfg_native_full; PM="$PM_SAVE"; } || tui_msg "DNF" "DNF is not installed." ;;
-            yum) command -v yum >/dev/null && { PM_SAVE="$PM"; PM=yum; menu_cfg_native_full; PM="$PM_SAVE"; } || tui_msg "YUM" "YUM is not installed." ;;
-            zypper) command -v zypper >/dev/null && { PM_SAVE="$PM"; PM=zypper; menu_cfg_native_full; PM="$PM_SAVE"; } || tui_msg "zypper" "zypper is not installed." ;;
-            apk) command -v apk >/dev/null && { PM_SAVE="$PM"; PM=apk; menu_cfg_native_full; PM="$PM_SAVE"; } || tui_msg "apk" "apk is not installed." ;;
-            xbps) command -v xbps-install >/dev/null && { PM_SAVE="$PM"; PM=xbps; menu_cfg_native_full; PM="$PM_SAVE"; } || tui_msg "XBPS" "XBPS is not installed." ;;
-            emerge) command -v emerge >/dev/null && { PM_SAVE="$PM"; PM=emerge; menu_cfg_native_full; PM="$PM_SAVE"; } || tui_msg "Portage" "emerge is not installed." ;;
-            yay)     menu_cfg_cli_manager yay  yay  "$HOME/.config/yay/config.json"   yay   menu_yay_install ;;
-            paru)    menu_cfg_cli_manager paru paru "$HOME/.config/paru/paru.conf"    paru  menu_paru_install ;;
-            flatpak) menu_cfg_flatpak ;;
-            snap) menu_cfg_snap ;;
-            nix) menu_cfg_cli_manager nix nix "$HOME/.config/nix/nix.conf" nix menu_nix_install ;;
-            brew) menu_cfg_cli_manager brew brew "$HOME/.config/homebrew/brew.env" brew menu_brew_install ;;
-            pip) menu_cfg_cli_manager pip pip3 "$HOME/.config/pip/pip.conf" python3-pip menu_pip_install ;;
-            pipx) menu_cfg_cli_manager pipx pipx "$HOME/.config/pipx/config" pipx menu_pipx_install ;;
-            npm) menu_cfg_cli_manager npm npm "$HOME/.npmrc" npm menu_npm_install ;;
-            pnpm) menu_cfg_cli_manager pnpm pnpm "$HOME/.config/pnpm/rc" pnpm menu_pnpm_install ;;
-            yarn) menu_cfg_cli_manager yarn yarn "$HOME/.yarnrc" yarn menu_yarn_install ;;
-            cargo) menu_cfg_cli_manager cargo cargo "$HOME/.cargo/config.toml" cargo menu_cargo_install ;;
-            gem) menu_cfg_cli_manager gem gem "$HOME/.gemrc" ruby menu_gem_install ;;
-            composer) menu_cfg_cli_manager composer composer "$HOME/.config/composer/config.json" composer menu_composer_install ;;
-            go) menu_cfg_cli_manager go go "$HOME/.config/go/env" golang menu_go_install ;;
-            back|"") return 0 ;;
-        esac
-    done
+# Package-manager catalogue: one row per manager the
+# Configuration > Packages > Package managers menu offers.
+# Format: tag|label|command-probe
+systui_pm_catalogue() {
+    printf '%s\n' \
+        'apt|APT|apt-get' 'aptfast|apt-fast|apt-fast' 'nala|Nala|nala' 'aptitude|aptitude|aptitude' \
+        'pacman|pacman|pacman' 'yay|yay|yay' 'paru|paru|paru' \
+        'dnf|DNF|dnf' 'yum|YUM|yum' 'zypper|zypper|zypper' 'apk|apk|apk' 'xbps|XBPS|xbps-install' 'emerge|Portage/emerge|emerge' \
+        'flatpak|Flatpak|flatpak' 'snap|Snap|snap' 'nix|Nix|nix' 'brew|Homebrew/Linuxbrew|brew' \
+        'pip|pip|pip3' 'pipx|pipx|pipx' 'npm|npm|npm' 'pnpm|pnpm|pnpm' 'yarn|Yarn|yarn' \
+        'cargo|Cargo|cargo' 'gem|RubyGems|gem' 'composer|Composer|composer' 'go|Go modules/tools|go'
+}
+
+# Open one package manager's own menu. Every manager resolves to a
+# manager-specific menu whose "config" entry is that manager's space-to-select
+# configuration checklist (pm_advanced_menu).
+systui_pm_open() { # <tag>
+    local tag="$1" save
+    case "$tag" in
+        apt)
+            command -v apt-get >/dev/null 2>&1 || { tui_msg "APT" "APT is not installed."; return 1; }
+            menu_cfg_apt ;;
+        aptfast)
+            command -v apt-get >/dev/null 2>&1 || { tui_msg "apt-fast" "apt-fast requires APT."; return 1; }
+            menu_cfg_aptfast ;;
+        nala)
+            command -v apt-get >/dev/null 2>&1 || { tui_msg "Nala" "Nala requires APT."; return 1; }
+            menu_cfg_nala ;;
+        aptitude)
+            command -v apt-get >/dev/null 2>&1 || { tui_msg "aptitude" "aptitude requires APT."; return 1; }
+            menu_cfg_cli_manager aptitude aptitude /etc/apt/apt.conf aptitude ;;
+        pacman|dnf|yum|apk|xbps|emerge)
+            local probe="$tag"
+            [ "$tag" = xbps ] && probe=xbps-install
+            command -v "$probe" >/dev/null 2>&1 || { tui_msg "$tag" "$tag is not installed."; return 1; }
+            save="$PM"; PM="$tag"; menu_cfg_native_full; PM="$save" ;;
+        zypper)
+            if declare -F menu_zypper_manager >/dev/null 2>&1; then
+                menu_zypper_manager
+            else
+                command -v zypper >/dev/null 2>&1 || { tui_msg "zypper" "zypper is not installed."; return 1; }
+                save="$PM"; PM=zypper; menu_cfg_native_full; PM="$save"
+            fi ;;
+        yay)     menu_cfg_cli_manager yay  yay  "$HOME/.config/yay/config.json"   yay   menu_yay_install ;;
+        paru)    menu_cfg_cli_manager paru paru "$HOME/.config/paru/paru.conf"    paru  menu_paru_install ;;
+        flatpak) menu_cfg_flatpak ;;
+        snap)    menu_cfg_snap ;;
+        nix)     menu_cfg_cli_manager nix nix "$HOME/.config/nix/nix.conf" nix menu_nix_install ;;
+        brew)    menu_cfg_cli_manager brew brew "$HOME/.config/homebrew/brew.env" brew menu_brew_install ;;
+        pip)     menu_cfg_cli_manager pip pip3 "$HOME/.config/pip/pip.conf" python3-pip menu_pip_install ;;
+        pipx)    menu_cfg_cli_manager pipx pipx "$HOME/.config/pipx/config" pipx menu_pipx_install ;;
+        npm)     menu_cfg_cli_manager npm npm "$HOME/.npmrc" npm menu_npm_install ;;
+        pnpm)    menu_cfg_cli_manager pnpm pnpm "$HOME/.config/pnpm/rc" pnpm menu_pnpm_install ;;
+        yarn)    menu_cfg_cli_manager yarn yarn "$HOME/.yarnrc" yarn menu_yarn_install ;;
+        cargo)   menu_cfg_cli_manager cargo cargo "$HOME/.cargo/config.toml" cargo menu_cargo_install ;;
+        gem)     menu_cfg_cli_manager gem gem "$HOME/.gemrc" ruby menu_gem_install ;;
+        composer) menu_cfg_cli_manager composer composer "$HOME/.config/composer/config.json" composer menu_composer_install ;;
+        go)      menu_cfg_cli_manager go go "$HOME/.config/go/env" golang menu_go_install ;;
+        *) return 1 ;;
+    esac
 }
 
 # ---- 2.1 Packages ----------------------------------------------------------
@@ -5593,32 +6220,16 @@ menu_cfg_aptfast() {
         c=$(tui_menu "apt-fast configuration" \
 "Current: connections=$(aptfast_get _MAXNUM), per-file splits=$(aptfast_get _SPLITCON),
 confirm-before-download=$(aptfast_get DOWNLOADBEFORE)" \
-            conns   "Max parallel connections (_MAXNUM)" \
-            splits  "Connections per file (_SPLITCON)" \
-            confirm "Ask before downloading (DOWNLOADBEFORE)" \
+            config  "Configuration options (SPACE to select)" \
             analyze "Analyze official mirror list and select fastest" \
-            mirrors "Set mirror list manually (MIRRORS)" \
             show    "Show /etc/apt-fast.conf" \
             back    "Back") || return 0
         case "$c" in
-            conns)
-                local v; v=$(tui_input "_MAXNUM" "Max parallel connections (current: $(aptfast_get _MAXNUM)):" "${_af:-16}") || continue
-                [ -n "$v" ] && aptfast_set _MAXNUM "$v" ;;
-            splits)
-                local v; v=$(tui_input "_SPLITCON" "Connections per file (current: $(aptfast_get _SPLITCON)):" "8") || continue
-                [ -n "$v" ] && aptfast_set _SPLITCON "$v" ;;
-            confirm)
-                local v cur; cur=$(aptfast_get DOWNLOADBEFORE)
-                v=$(tui_radio "DOWNLOADBEFORE" "Ask before downloading? (current: ${cur:-unset})" \
-                    true  "Yes — show size and confirm" "$( [ "$cur" = true ] && echo on || echo off)" \
-                    false "No — just download" "$( [ "$cur" = true ] && echo off || echo on)") || continue
-                [ -n "$v" ] && aptfast_set DOWNLOADBEFORE "$v" ;;
+            config) pm_advanced_menu aptfast ;;
             analyze) aptfast_optimize_official_mirrors ;;
-            mirrors)
-                local v; v=$(tui_input "MIRRORS" "Comma-separated mirror URLs (blank keeps current):" "") || continue
-                [ -n "$v" ] && aptfast_set MIRRORS "( '$v' )" ;;
             show) tui_text "/etc/apt-fast.conf" /etc/apt-fast.conf ;;
             back) return 0 ;;
+            "") return 0 ;;
         esac
     done
 }
@@ -5631,11 +6242,13 @@ menu_cfg_nala() {
     while true; do
         local c
         c=$(tui_menu "nala configuration" "Modern apt frontend:" \
+            config  "Configuration options (SPACE to select)" \
             fetch   "Rank & select the fastest mirrors" \
             history "Show transaction history" \
             show    "Show nala config" \
             back    "Back") || return 0
         case "$c" in
+            config) pm_advanced_menu nala ;;
             fetch)
                 local n; n=$(tui_input "nala fetch" "How many top mirrors to keep:" "3") || continue
                 run_cmd "nala fetch (fastest $n mirrors)" nala fetch --auto --fetches "${n:-3}" -y ;;
@@ -5646,81 +6259,12 @@ menu_cfg_nala() {
                 { cat /etc/nala/nala.conf 2>/dev/null || echo "(no config file — defaults in use)"; } > ${SYSTUI_TMP}/pkg
                 tui_text "nala config" ${SYSTUI_TMP}/pkg ;;
             back) return 0 ;;
+            "") return 0 ;;
         esac
     done
 }
 
-menu_cfg_native() {
-    case "$PM" in
-        pacman)
-            local cur_par cur_col cur_candy cur_verb
-            cur_par=$(grep -E '^ParallelDownloads' /etc/pacman.conf | grep -oE '[0-9]+' || echo "")
-            grep -q '^Color$' /etc/pacman.conf && cur_col=on || cur_col=off
-            grep -q '^ILoveCandy' /etc/pacman.conf && cur_candy=on || cur_candy=off
-            grep -q '^VerbosePkgLists' /etc/pacman.conf && cur_verb=on || cur_verb=off
-            local o
-            o=$(tui_check "pacman.conf" "Current state pre-checked; SPACE toggles, ENTER applies:" \
-                parallel "ParallelDownloads (currently: ${cur_par:-off})" "$( [ -n "$cur_par" ] && echo on || echo off)" \
-                color    "Color output" "$cur_col" \
-                candy    "ILoveCandy progress bar" "$cur_candy" \
-                verbose  "VerbosePkgLists" "$cur_verb") || return 0
-            o=" ${o//\"/} "
-            # parallel
-            case "$o" in
-                *" parallel "*)
-                    local n; n=$(tui_input "ParallelDownloads" "Simultaneous downloads:" "${cur_par:-5}") || return 0
-                    if grep -qE '^#?ParallelDownloads' /etc/pacman.conf; then
-                        sed -i -E "s/^#?ParallelDownloads.*/ParallelDownloads = ${n:-5}/" /etc/pacman.conf
-                    else
-                        sed -i "/^\[options\]/a ParallelDownloads = ${n:-5}" /etc/pacman.conf
-                    fi ;;
-                *)  sed -i -E 's/^ParallelDownloads/#ParallelDownloads/' /etc/pacman.conf ;;
-            esac
-            # simple toggles
-            case "$o" in *" color "*)   sed -i 's/^#Color$/Color/' /etc/pacman.conf ;;
-                          *)            sed -i 's/^Color$/#Color/' /etc/pacman.conf ;; esac
-            case "$o" in *" candy "*)   grep -q '^ILoveCandy' /etc/pacman.conf || sed -i '/^\[options\]/a ILoveCandy' /etc/pacman.conf ;;
-                          *)            sed -i '/^ILoveCandy/d' /etc/pacman.conf ;; esac
-            case "$o" in *" verbose "*) sed -i 's/^#VerbosePkgLists$/VerbosePkgLists/' /etc/pacman.conf ;;
-                          *)            sed -i 's/^VerbosePkgLists$/#VerbosePkgLists/' /etc/pacman.conf ;; esac
-            tui_msg "Done" "/etc/pacman.conf updated to match your selection." ;;
-        dnf)
-            local cur_par cur_fast
-            cur_par=$(grep -E '^max_parallel_downloads' /etc/dnf/dnf.conf 2>/dev/null | grep -oE '[0-9]+')
-            grep -q '^fastestmirror=True' /etc/dnf/dnf.conf 2>/dev/null && cur_fast=on || cur_fast=off
-            local o
-            o=$(tui_check "dnf.conf" "Current state pre-checked:" \
-                parallel "max_parallel_downloads (currently: ${cur_par:-unset})" "$( [ -n "$cur_par" ] && echo on || echo off)" \
-                fastest  "fastestmirror" "$cur_fast" \
-                weak     "Skip weak dependencies (leaner installs)" "$(grep -q '^install_weak_deps=False' /etc/dnf/dnf.conf 2>/dev/null && echo on || echo off)") || return 0
-            o=" ${o//\"/} "
-            sed -i '/^max_parallel_downloads/d;/^fastestmirror/d;/^install_weak_deps/d' /etc/dnf/dnf.conf
-            case "$o" in *" parallel "*)
-                local n; n=$(tui_input "Parallel" "Simultaneous downloads:" "${cur_par:-10}") || return 0
-                echo "max_parallel_downloads=${n:-10}" >> /etc/dnf/dnf.conf ;;
-            esac
-            case "$o" in *" fastest "*) echo "fastestmirror=True" >> /etc/dnf/dnf.conf ;; esac
-            case "$o" in *" weak "*)    echo "install_weak_deps=False" >> /etc/dnf/dnf.conf ;; esac
-            tui_msg "Done" "/etc/dnf/dnf.conf updated." ;;
-        apt)
-            local f=/etc/apt/apt.conf.d/90systui-tune
-            local o
-            o=$(tui_check "apt tuning" "Current state pre-checked:" \
-                langs   "Skip translation downloads" "$(grep -q 'Languages \"none\"' "$f" 2>/dev/null && echo on || echo off)" \
-                retries "3 download retries" "$(grep -q 'Retries \"3\"' "$f" 2>/dev/null && echo on || echo off)" \
-                phased  "Opt out of phased updates (get updates immediately)" "$(grep -q 'Always-Include-Phased' "$f" 2>/dev/null && echo on || echo off)") || return 0
-            o=" ${o//\"/} "
-            {
-                case "$o" in *" langs "*)   echo 'Acquire::Languages "none";' ;; esac
-                case "$o" in *" retries "*) echo 'Acquire::Retries "3";' ;; esac
-                case "$o" in *" phased "*)  echo 'APT::Get::Always-Include-Phased-Updates "true";' ;; esac
-            } > "$f"
-            [ -s "$f" ] || rm -f "$f"
-            tui_msg "Done" "apt tuning updated ($f)." ;;
-        apk)
-            tui_msg "apk" "apk has few knobs; the useful ones:\n  * Mirror choice — Repositories menu\n  * Package cache — run: setup-apkcache /var/cache/apk" ;;
-    esac
-}
+
 
 # menu_pm_config() used to live here. It was unreachable — nothing in the menu
 # tree called it — and every entry it offered duplicated Package Managers:
