@@ -644,8 +644,10 @@ check "common tasks are reachable"            contains "$SYSCFG" 'common)      m
 check "hostname helper is shared"             contains "$SYSCFG" 'sysconfig_set_hostname() {'
 check "timezone helper is shared"             contains "$SYSCFG" 'sysconfig_set_timezone() {'
 # The section menu must call the same helper, not a second copy of the logic.
-check "network menu reuses the hostname helper" contains "$SYSCFG" 'hostname) sysconfig_set_hostname ;;'
-check "network menu reuses the timezone helper" contains "$SYSCFG" 'tz) sysconfig_set_timezone ;;'
+# The Network menu lives in 055-sysconfig-audit-polish.sh now.
+NETWORK="$PROJECT_DIR/src/features/055-sysconfig-audit-polish.sh"
+check "network menu reuses the hostname helper" contains "$NETWORK" 'hostname) sysconfig_set_hostname ;;'
+check "network menu reuses the timezone helper" contains "$NETWORK" 'tz) sysconfig_set_timezone ;;'
 check "package menu leads with common actions"  contains "$SYSCFG" 'packages "Install, remove, search and update packages"'
 
 printf '1..%d\n' "$checks"

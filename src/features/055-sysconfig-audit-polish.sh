@@ -257,12 +257,22 @@ sysconfig_proxy_url_valid() {
 menu_network() {
     while true; do
         local c iface addr gw px npx f p n a d ns1 ns2
+        # Reuse the startup init-state until something changes it (no D-Bus probe
+        # on every redraw).
+        if declare -F systui_init_refresh >/dev/null 2>&1; then
+            systui_init_refresh
+        elif [ "${SYSTUI_SERVICE_RUNTIME+x}" != x ]; then
+            detect_init 2>/dev/null || true
+        fi
         c=$(tui_menu "Network" "Network services & settings:" \
-            ssh "OpenSSH server" firewall "Firewall (ufw)" dns "Configure DNS resolvers" staticip "Static IP configuration" \
+            ssh "OpenSSH server" fail2ban "fail2ban brute-force protection" vnc "VNC server (TigerVNC / x11vnc)" \
+            firewall "Firewall (ufw)" dns "Configure DNS resolvers" staticip "Static IP configuration" \
             proxy "System-wide HTTP(S) proxy" time "Timezone & NTP" hostname "Change hostname" hosts "View /etc/hosts" \
             ports "Show listening ports" info "Show network interfaces" advanced "Advanced network settings" back "Back") || return 0
         case "$c" in
             ssh) sysconfig_call_menu menu_ssh_server "OpenSSH server" ;;
+            fail2ban) sysconfig_call_menu sysconfig_fail2ban_menu "fail2ban" ;;
+            vnc) sysconfig_call_menu sysconfig_vnc_menu "VNC server" ;;
             firewall)
                 command -v ufw >/dev/null 2>&1 || pm_install ufw || continue
                 f=$(tui_menu "ufw" "Action:" enable Enable disable Disable allow "Allow port" deny "Deny port" delete "Delete numbered rule" status Status back Back) || continue

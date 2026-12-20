@@ -12,9 +12,6 @@ if ! declare -F systui_alias_function >/dev/null 2>&1; then
     [ -r "$_systui_alias_mod" ] && . "$_systui_alias_mod"
     unset _systui_alias_mod
 fi
-if declare -F menu_network >/dev/null 2>&1 && ! declare -F _systui_audited_menu_network_core >/dev/null 2>&1; then
-    systui_alias_function menu_network _systui_audited_menu_network_core
-fi
 
 sysconfig_fail2ban_menu() {
     local a ip
@@ -64,22 +61,8 @@ sysconfig_vnc_menu() {
     esac
 }
 
-menu_network() {
-    local c
-    while true; do
-        c=$(tui_menu "Network" "Network configuration and services:" \
-            settings "Addresses, DNS, proxy, firewall, SSH, time, hostname and diagnostics" \
-            fail2ban "fail2ban brute-force protection" \
-            vnc "VNC server installation" \
-            back "Back") || return 0
-        case "$c" in
-            settings) _systui_audited_menu_network_core ;;
-            fail2ban) sysconfig_fail2ban_menu ;;
-            vnc) sysconfig_vnc_menu ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
+# menu_network is defined once in 055-sysconfig-audit-polish.sh, which also
+# offers the fail2ban and VNC submenus below.
 
 if declare -F menu_services >/dev/null 2>&1 && ! declare -F _systui_audited_menu_services_core >/dev/null 2>&1; then
     systui_alias_function menu_services _systui_audited_menu_services_core

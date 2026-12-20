@@ -5,6 +5,27 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.20.0 — 2026-12-20
+
+### Network menu fixes
+
+- **One Network menu.** 056-sysconfig-audit-feature-restore.sh wrapped the
+  055 Network menu behind a `settings` entry (plus fail2ban and VNC). The
+  fail2ban and VNC entries are now on the Network menu itself and the wrapper
+  (and its `_systui_audited_menu_network_core` capture) is gone, as are
+  054's superseded `menu_network` wrapper, its `_systui_base_menu_network_audit`
+  capture and the original `menu_network` in 006. The menu keeps reusing the
+  cached init state instead of probing on every redraw, and `menu_network` is
+  dropped from 054's `export -f` list (055 exports it).
+- **Advanced network inputs are validated.** MTU requires a valid interface
+  name and a value between 68 and 65535, Wake-on-LAN validates its interface
+  before building the `systui-wol@<iface>` unit, and an `/etc/hosts` entry
+  requires a real IPv4/IPv6 address (with 0-255 octets) plus simple
+  hostnames — `not-an-ip` no longer passes as an address and `bad host$` no
+  longer reaches the file.
+- Tests: new `tests/test-network-menu.sh` (15 checks); test-regressions looks
+  for the hostname/timezone helper reuse in 055.
+
 ## 1.19.0 — 2026-12-20
 
 ### Storage menu fixes

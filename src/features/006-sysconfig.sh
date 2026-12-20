@@ -9213,203 +9213,8 @@ sysconfig_set_timezone() {
     tui_msg "Done" "Timezone set to $tz."
 }
 
-menu_network() {
-    while true; do
-        local c
-        systui_refresh_cmd_status sshd fail2ban-server ufw
-        c=$(tui_menu "Network" "Network services & settings:" \
-            ssh      "OpenSSH server ${SYSTUI_CMD_STATUS[sshd]}" \
-            fail2ban "fail2ban brute-force protection ${SYSTUI_CMD_STATUS[fail2ban-server]}" \
-            vnc      "VNC server (TigerVNC / x11vnc)" \
-            firewall "Firewall (ufw) ${SYSTUI_CMD_STATUS[ufw]}" \
-            dns      "Configure DNS resolvers" \
-            staticip "Static IP configuration" \
-            proxy    "System-wide HTTP(S) proxy" \
-            time     "Timezone & NTP time sync" \
-            hostname "Change system hostname" \
-            hosts    "View /etc/hosts" \
-            ports    "Show listening ports" \
-            info     "Show network interfaces" \
-            advanced "Advanced (IPv6, MTU, Wake-on-LAN, forwarding)" \
-            back     "Back") || return 0
-        case "$c" in
-            ssh) menu_ssh_server ;;
-            fail2ban)
-                local a
-                a=$(tui_menu "fail2ban" "Action:" \
-                    install "Install & enable with sshd jail" \
-                    status  "Show jail status" \
-                    unban   "Unban an IP") || continue
-                case "$a" in
-                    install)
-                        pm_install fail2ban
-                        cat > /etc/fail2ban/jail.local <<'EOF'
-[DEFAULT]
-bantime  = 1h
-findtime = 10m
-maxretry = 5
-
-[sshd]
-enabled = true
-EOF
-                        svc enable fail2ban; svc restart fail2ban
-                        tui_msg "Done" "fail2ban enabled with an sshd jail\n(5 failures in 10 min = 1 h ban)." ;;
-                    status)
-                        { fail2ban-client status; echo; fail2ban-client status sshd; } > ${SYSTUI_TMP}/net 2>&1
-                        tui_text "fail2ban status" ${SYSTUI_TMP}/net ;;
-                    unban)
-                        local ip; ip=$(tui_input "Unban" "IP address to unban:" "") || continue
-                        [ -n "$ip" ] && run_cmd "Unbanning $ip" fail2ban-client set sshd unbanip "$ip" ;;
-                esac ;;
-            vnc)
-                local v
-                v=$(tui_radio "VNC" "Which server? (SPACE to select)" \
-                    tigervnc "TigerVNC (own X session) $(st vncserver)" on \
-                    x11vnc   "x11vnc (mirror existing display) $(st x11vnc)" off) || continue
-                case "$v" in
-                    tigervnc)
-                        case "$PM" in
-                            apt) pm_install tigervnc-standalone-server ;;
-                            *)   pm_install tigervnc ;;
-                        esac
-                        tui_msg "TigerVNC" "Set a password with 'vncpasswd' as the target user,\nthen start with 'vncserver :1'." ;;
-                    x11vnc)
-                        pm_install x11vnc
-                        tui_msg "x11vnc" "Run as the desktop user:\n  x11vnc -display :0 -usepw" ;;
-                esac ;;
-            firewall)
-                command -v ufw >/dev/null || pm_install ufw
-                local f
-                f=$(tui_menu "ufw" "Action:" \
-                    enable "Enable (allow SSH first!)" \
-                    disable "Disable" \
-                    allow "Allow a port" \
-                    deny  "Deny a port" \
-                    delete "Delete a rule (by number)" \
-                    status "Show status (numbered)") || continue
-                case "$f" in
-                    enable)  run_cmd "ufw enable" bash -c "ufw allow OpenSSH 2>/dev/null; ufw --force enable" ;;
-                    disable) run_cmd "ufw disable" ufw disable ;;
-                    allow)   local p; p=$(tui_input "Allow port" "Port (e.g. 8080/tcp):" "") && [ -n "$p" ] && run_cmd "ufw allow $p" ufw allow "$p" ;;
-                    deny)    local p; p=$(tui_input "Deny port" "Port (e.g. 23/tcp):" "") && [ -n "$p" ] && run_cmd "ufw deny $p" ufw deny "$p" ;;
-                    delete)  local n; n=$(tui_input "Delete rule" "Rule number (see status):" "") && [ -n "$n" ] && run_cmd "ufw delete $n" bash -c "yes | ufw delete $n" ;;
-                    status)  ufw status numbered > ${SYSTUI_TMP}/net 2>&1; tui_text "ufw status" ${SYSTUI_TMP}/net ;;
-                esac ;;
-            dns)
-                local d
-                d=$(tui_radio "DNS" "Resolver set (SPACE to select):" \
-                    cloudflare "1.1.1.1 / 1.0.0.1" on \
-                    google     "8.8.8.8 / 8.8.4.4" off \
-                    quad9      "9.9.9.9 / 149.112.112.112" off \
-                    custom     "Enter manually" off) || continue
-                local ns1 ns2
-                case "$d" in
-                    cloudflare) ns1=1.1.1.1; ns2=1.0.0.1 ;;
-                    google)     ns1=8.8.8.8; ns2=8.8.4.4 ;;
-                    quad9)      ns1=9.9.9.9; ns2=149.112.112.112 ;;
-                    custom)
-                        ns1=$(tui_input "DNS" "Primary resolver:" "") || continue
-                        ns2=$(tui_input "DNS" "Secondary resolver (optional):" "") || continue ;;
-                    *) continue ;;
-                esac
-                if [ "$INIT" = systemd ] && systemctl is-active -q systemd-resolved 2>/dev/null; then
-                    mkdir -p /etc/systemd/resolved.conf.d
-                    printf '[Resolve]\nDNS=%s %s\n' "$ns1" "$ns2" > /etc/systemd/resolved.conf.d/90-systui.conf
-                    systemctl restart systemd-resolved
-                    tui_msg "DNS" "systemd-resolved configured: $ns1 $ns2"
-                else
-                    if [ -L /etc/resolv.conf ]; then
-                        warn "/etc/resolv.conf is a symlink (managed by another tool); changes may be overwritten."
-                    fi
-                    cp /etc/resolv.conf "/etc/resolv.conf.bak.$(date +%s)" 2>/dev/null
-                    { echo "nameserver $ns1"; [ -n "$ns2" ] && echo "nameserver $ns2"; } > /etc/resolv.conf
-                    show_warnings
-                    tui_msg "DNS" "/etc/resolv.conf updated: $ns1 $ns2\n(Backup saved. NetworkManager/dhcpcd may rewrite this file.)"
-                fi ;;
-            staticip)
-                local iface addr gw
-                iface=$(tui_input "Static IP 1/3" "Interface (see 'Show network interfaces'):" "eth0") || continue
-                addr=$(tui_input "Static IP 2/3" "Address with CIDR (e.g. 192.168.1.50/24):" "") || continue
-                gw=$(tui_input "Static IP 3/3" "Gateway:" "") || continue
-                [ -z "$iface" ] || [ -z "$addr" ] && continue
-                if [ "$INIT" = systemd ] && command -v networkctl >/dev/null; then
-                    cat > "/etc/systemd/network/90-systui-$iface.network" <<EOF
-[Match]
-Name=$iface
-
-[Network]
-Address=$addr
-Gateway=$gw
-EOF
-                    tui_msg "Static IP" "Written to /etc/systemd/network/90-systui-$iface.network\nApply with:\n  systemctl enable --now systemd-networkd && networkctl reload\n\nWARNING: don't enable systemd-networkd if NetworkManager\nmanages this interface — pick one."
-                elif [ -d /etc/network ]; then
-                    mkdir -p /etc/network/interfaces.d
-                    cat > "/etc/network/interfaces.d/systui-$iface" <<EOF
-auto $iface
-iface $iface inet static
-    address $addr
-    gateway $gw
-EOF
-                    tui_msg "Static IP" "Written to /etc/network/interfaces.d/systui-$iface\nApply with: ifdown $iface; ifup $iface (or reboot)."
-                else
-                    tui_msg "N/A" "No supported network config system found\n(systemd-networkd or ifupdown)."
-                fi ;;
-            proxy)
-                local a
-                a=$(tui_radio "Proxy" "Action (SPACE to select):" \
-                    set "Set system-wide proxy" on \
-                    unset "Remove proxy configuration" off) || continue
-                case "$a" in
-                    set)
-                        local px npx
-                        px=$(tui_input "Proxy" "Proxy URL (e.g. http://proxy.lan:3128):" "") || continue
-                        [ -z "$px" ] && continue
-                        npx=$(tui_input "Proxy" "No-proxy list:" "localhost,127.0.0.1,.local") || continue
-                        cat > /etc/profile.d/92-systui-proxy.sh <<EOF
-# systui proxy settings
-export http_proxy="$px" https_proxy="$px" ftp_proxy="$px"
-export HTTP_PROXY="$px" HTTPS_PROXY="$px" FTP_PROXY="$px"
-export no_proxy="$npx" NO_PROXY="$npx"
-EOF
-                        [ "$PM" = apt ] && printf 'Acquire::http::Proxy "%s";\nAcquire::https::Proxy "%s";\n' "$px" "$px" \
-                            > /etc/apt/apt.conf.d/95systui-proxy
-                        tui_msg "Done" "Proxy set (env for login shells; apt config too if applicable).\nTakes effect on next login." ;;
-                    unset)
-                        rm -f /etc/profile.d/92-systui-proxy.sh /etc/apt/apt.conf.d/95systui-proxy
-                        tui_msg "Done" "Proxy configuration removed." ;;
-                esac ;;
-            time)
-                local a
-                a=$(tui_menu "Time" "Timezone & NTP:" \
-                    tz  "Set timezone (current: $(cat /etc/timezone 2>/dev/null || readlink /etc/localtime 2>/dev/null | sed 's|.*/zoneinfo/||'))" \
-                    ntp "Enable NTP time sync" \
-                    show "Show current time status") || continue
-                case "$a" in
-                    tz) sysconfig_set_timezone ;;
-                    ntp)
-                        if command -v timedatectl >/dev/null; then
-                            run_cmd "Enabling systemd NTP" timedatectl set-ntp true
-                        else
-                            pm_install chrony && { svc enable chronyd 2>/dev/null || svc enable chrony; svc start chronyd 2>/dev/null || svc start chrony; }
-                        fi ;;
-                    show)
-                        { timedatectl 2>/dev/null || date; } > ${SYSTUI_TMP}/net
-                        tui_text "Time status" ${SYSTUI_TMP}/net ;;
-                esac ;;
-            hostname) sysconfig_set_hostname ;;
-            hosts)
-                tui_text "/etc/hosts" /etc/hosts ;;
-            ports)
-                { ss -tulnp 2>/dev/null || netstat -tulnp; } > ${SYSTUI_TMP}/net 2>&1
-                tui_text "Listening ports" ${SYSTUI_TMP}/net ;;
-            info)
-                ip addr > ${SYSTUI_TMP}/net 2>&1 || ifconfig -a > ${SYSTUI_TMP}/net 2>&1
-                tui_text "Interfaces" ${SYSTUI_TMP}/net ;;
-            advanced) menu_net_advanced ;;
-            back) return 0 ;;
-        esac
-    done
-}
+# Network menu: see 055-sysconfig-audit-polish.sh (validated handlers) and
+# the sysconfig_fail2ban_menu/sysconfig_vnc_menu submenus in 056.
 
 # ---- 2.5 Services ----------------------------------------------------------
 menu_services() {
@@ -9981,14 +9786,21 @@ menu_net_advanced() {
                 local iface m
                 iface=$(tui_input "MTU" "Interface:" "eth0") || continue
                 m=$(tui_input "MTU" "MTU (1500 standard, 9000 jumbo, 1400 for some VPNs):" "1500") || continue
-                [ -z "$iface" ] || [ -z "$m" ] && continue
+                if declare -F sysconfig_valid_iface >/dev/null 2>&1; then
+                    sysconfig_valid_iface "$iface" || { tui_msg "Invalid interface" "Unsafe interface name: $iface"; continue; }
+                fi
+                case "$iface" in ''|*[[:space:]]*|*/*) tui_msg "Invalid interface" "Unsafe interface name: $iface"; continue ;; esac
+                [[ "$m" =~ ^[0-9]{2,5}$ ]] && [ "$m" -ge 68 ] && [ "$m" -le 65535 ] || { tui_msg "Invalid MTU" "MTU must be a number between 68 and 65535."; continue; }
                 run_cmd "ip link set $iface mtu $m" ip link set dev "$iface" mtu "$m"
                 tui_msg "Note" "MTU set at runtime only. Persist it in your network\nconfig (systemd-networkd: MTUBytes=, ifupdown: mtu $m)." ;;
             wol)
                 command -v ethtool >/dev/null || pm_install ethtool
                 local iface
                 iface=$(tui_input "Wake-on-LAN" "Interface:" "eth0") || continue
-                [ -z "$iface" ] && continue
+                if declare -F sysconfig_valid_iface >/dev/null 2>&1; then
+                    sysconfig_valid_iface "$iface" || { tui_msg "Invalid interface" "Unsafe interface name: $iface"; continue; }
+                fi
+                case "$iface" in ''|*[[:space:]]*|*/*) tui_msg "Invalid interface" "Unsafe interface name: $iface"; continue ;; esac
                 run_cmd "Enabling WoL (magic packet) on $iface" ethtool -s "$iface" wol g
                 if [ "$INIT" = systemd ]; then
                     cat > /etc/systemd/system/systui-wol@.service <<'EOF'
@@ -10010,10 +9822,24 @@ EOF
                     tui_msg "Done" "WoL enabled at runtime. Add 'ethtool -s $iface wol g'\nto a boot script to persist."
                 fi ;;
             hostadd)
-                local ip name
+                local ip name hh
                 ip=$(tui_input "hosts entry" "IP address:" "") || continue
                 name=$(tui_input "hosts entry" "Hostname(s), space-separated:" "") || continue
-                [ -z "$ip" ] || [ -z "$name" ] && continue
+                [ -n "$ip" ] && [ -n "$name" ] || continue
+                # A real address only: the host-or-IP validator would accept a
+                # plain hostname (e.g. "not-an-ip") in the IP field.
+                if [[ "$ip" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+                    [ "${BASH_REMATCH[1]}" -le 255 ] && [ "${BASH_REMATCH[2]}" -le 255 ] && \
+                    [ "${BASH_REMATCH[3]}" -le 255 ] && [ "${BASH_REMATCH[4]}" -le 255 ] \
+                        || { tui_msg "Invalid address" "IPv4 octets must be 0-255."; continue; }
+                elif [[ "$ip" == *:* && "$ip" =~ ^[A-Fa-f0-9:.%]+$ ]]; then
+                    :
+                else
+                    tui_msg "Invalid address" "Enter a single IPv4 or IPv6 address."; continue
+                fi
+                for hh in $name; do
+                    [[ "$hh" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$ ]] || { tui_msg "Invalid hostname" "Use simple hostnames separated by spaces."; continue 2; }
+                done
                 cp /etc/hosts "/etc/hosts.bak.$(date +%s)"
                 printf '%s\t%s\n' "$ip" "$name" >> /etc/hosts
                 tui_msg "Done" "Added: $ip  $name\n(Backup: /etc/hosts.bak.*)" ;;

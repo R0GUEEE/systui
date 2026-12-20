@@ -406,22 +406,6 @@ menu_storage() {
     done
 }
 
-# Network-sensitive overrides: avoid command-existence checks for systemd and
-# provide validated direct helpers used by the existing menu.
-if declare -F menu_network >/dev/null 2>&1 && ! declare -F _systui_base_menu_network_audit >/dev/null 2>&1; then
-    systui_alias_function menu_network _systui_base_menu_network_audit
-fi
-menu_network() {
-    # Startup detection is authoritative for ordinary menu navigation. Reuse it
-    # here instead of making Network opening pay for another systemd/D-Bus probe.
-    if declare -F systui_init_refresh >/dev/null 2>&1; then
-        systui_init_refresh
-    elif [ "${SYSTUI_SERVICE_RUNTIME+x}" != x ]; then
-        detect_init 2>/dev/null || true
-    fi
-    _systui_base_menu_network_audit "$@"
-}
-
 # Final top-level menu: refresh runtime detection on every pass and guard every
 # submenu call so stale/failed late modules cannot turn a selection into a hang.
 menu_sysconfig() {
@@ -455,4 +439,4 @@ export -f sysconfig_is_ish sysconfig_systemd_usable sysconfig_valid_token syscon
     sysconfig_valid_url sysconfig_require_existing_user sysconfig_call_menu local_pkg_map safe_edit pm_install \
     scan_pkg_count sysconfig_set_hostname sysconfig_set_timezone initswap_current sysconfig_repo_view \
     sysconfig_repo_refresh sysconfig_repo_add_custom menu_repos svc menu_users sysconfig_create_swapfile \
-    menu_storage menu_network menu_sysconfig
+    menu_storage menu_sysconfig
