@@ -102,7 +102,7 @@ systui_final_apt_init_switch() { # <provider>
 }
 
 sysconfig_install_init_provider() { # <provider>
-    local provider="$1" pm
+    local provider="$1"
 
     # Do not trust a stale global PM across chroot/Bedrock transitions.
     if command -v apt-get >/dev/null 2>&1 && systui_final_debian_family; then

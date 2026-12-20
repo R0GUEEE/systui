@@ -26,7 +26,7 @@ check() {
 defs=$(grep -l '^menu_package_managers() {' "$FEATURES"/*.sh | wc -l | tr -d ' ')
 check "exactly one menu_package_managers definition" test "$defs" = 1
 check "menu_package_managers lives in the menu-consolidation module" \
-    grep -q '^menu_package_managers() {' "$FEATURES/102-menu-consolidation.sh"
+    grep -q '^menu_package_managers() {' "$FEATURES/101-menu-consolidation.sh"
 check "no nested package-manager wrapper aliases remain" \
     bash -c '! grep -REq "_systui_single_menu_package_managers|_systui_package_managers_before_" "$1"' _ "$FEATURES"
 check "the catalogue helper defines the manager rows" \
@@ -48,7 +48,7 @@ set -e
 . "$ROOT/src/core/common.sh" >/dev/null 2>&1
 . "$ROOT/src/features/006-sysconfig.sh"
 . "$ROOT/src/features/020-package-manager-multiselect.sh"
-. "$ROOT/src/features/102-menu-consolidation.sh"
+. "$ROOT/src/features/101-menu-consolidation.sh"
 bedrock_systui_is_installed() { return 1; }
 tui_hint_line() { printf '[hint]'; }
 menu_args="$tmp/menu.args"
@@ -134,7 +134,7 @@ check "manager menus have no duplicate advanced/tune config entries" bash -c '
 cat > "$tmp/wiring.sh" <<'EOF'
 set -e
 f="$ROOT/src/features/006-sysconfig.sh"
-z="$ROOT/src/features/116-zypper-full-package-functionality.sh"
+z="$ROOT/src/features/115-zypper-full-package-functionality.sh"
 grep -Fq 'config) pm_advanced_menu "$id"' "$f"
 grep -Fq 'config) pm_advanced_menu "$PM"' "$f"
 grep -Fq 'config) pm_advanced_menu flatpak' "$f"

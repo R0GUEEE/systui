@@ -173,7 +173,7 @@ Older builds do not gain placeholder entries for tools they lack.
 ### Rootfs → Containers & virtualization
 
 Container runtimes and machine virtualization live under **Rootfs → Containers
-& virtualization** (`src/features/134-rootfs-container-virt.sh`): Docker,
+& virtualization** (`src/features/133-rootfs-container-virt.sh`): Docker,
 Podman, containerd/nerdctl, LXC, LXD, Incus, libvirt + QEMU/KVM, Waydroid,
 Apptainer, bubblewrap and systemd-nspawn. Each entry installs the tool for the
 host's package manager (or from its upstream channel), controls its service,
@@ -190,7 +190,7 @@ Docker is restarted. Rootless Podman gets `/etc/subuid`, `/etc/subgid`, linger
 and fuse-overlayfs through **Configuration → Rootless**.
 
 The same settings back **Rootfs → Distro managers**
-(`src/features/135-rootfs-distro-managers-extended.sh`). Besides proot-distro,
+(`src/features/134-rootfs-distro-managers-extended.sh`). Besides proot-distro,
 chroot-distro, Distrobox, Toolbx, schroot, udocker, machinectl and arch-chroot,
 the catalogue now includes podman, docker, LXC and Incus; Distrobox and Toolbx
 call `cn_ensure_engine`, which detects a working engine, starts an installed
@@ -202,7 +202,7 @@ every saved setting.
 ### Package search across every installed manager
 
 `Packages -> Packages -> install`, `... -> search` and the catalogue's search
-all run through one search box (`src/features/131-unified-package-search.sh`).
+all run through one search box (`src/features/130-unified-package-search.sh`).
 Instead of asking only the distro's own package manager, every manager
 installed on the host is consulted: the native manager (apt/apk/pacman/dnf/
 zypper/xbps/portage), apt-fast/nala, Flatpak, pip/pipx, npm/pnpm/yarn, Cargo,
@@ -392,7 +392,7 @@ install_docs=true
 
 1. Create the file in `src/features/` named `NNN-slug.sh`, where `NNN` is the
    load-order number (the next free ordinal, three digits) and `slug` says what
-   the module does — e.g. `137-battery-status.sh`.
+   the module does — e.g. `136-battery-status.sh`.
 2. Define its functions. Do not `export -f` them: features share one Bash
    process and exported function bodies consume iSH-AOK's small ARG_MAX.
 3. Add the filename to `src/features/.load-order` at the position it must load

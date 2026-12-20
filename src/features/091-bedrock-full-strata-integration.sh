@@ -325,7 +325,7 @@ bedrock_systui_package_managers_menu() {
 }
 
 # The Package Configuration front door is owned by
-# 102-menu-consolidation.sh; this module no longer wraps menu_packages. The
+# 101-menu-consolidation.sh; this module no longer wraps menu_packages. The
 # phase-85 host+Bedrock front door it used to call was removed with that
 # override, so the obsolete private entry point is gone from the tree.
 

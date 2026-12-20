@@ -9,7 +9,7 @@
 set -euo pipefail
 
 PROJECT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-MODULE="$PROJECT_DIR/src/features/125-shellconfig-all-shells.sh"
+MODULE="$PROJECT_DIR/src/features/124-shellconfig-all-shells.sh"
 
 tui_msg() { :; }
 tui_yesno() { return 0; }

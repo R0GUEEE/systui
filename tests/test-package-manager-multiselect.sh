@@ -14,7 +14,7 @@ check() {
 
 check "feature is present exactly once" bash -c '[ "$(grep -Fxc "$2" "$1")" = 1 ]' _ "$LOAD" "$NAME"
 check "package manager menu exposes multi install" grep -Fq 'Install package managers (SPACE to select)' \
-    "$ROOT/src/features/102-menu-consolidation.sh"
+    "$ROOT/src/features/101-menu-consolidation.sh"
 check "install checklist catalogue includes the native managers" bash -c '
     for row in "apt|apt-get|APT" "pacman|pacman|pacman" "dnf|dnf|DNF" "yum|yum|YUM" \
                "zypper|zypper|zypper" "apk|apk|apk" "xbps|xbps-install|XBPS" "emerge|emerge|Portage/emerge"; do
@@ -22,13 +22,13 @@ check "install checklist catalogue includes the native managers" bash -c '
     done' _ "$FILE"
 check "native managers are skipped by the uninstall checklist" grep -Fq 'sysconfig_pm_multi_native "$tag" && continue' "$FILE"
 check "package manager menu exposes multi uninstall" grep -Fq 'Uninstall package managers (SPACE to select)' \
-    "$ROOT/src/features/102-menu-consolidation.sh"
+    "$ROOT/src/features/101-menu-consolidation.sh"
 check "multi install uses checklist" grep -Fq 'tui_check "Install package managers"' "$FILE"
 check "selected native packages install in one batch" grep -Fq 'pm_install "${dedup[@]}"' "$FILE"
 check "pnpm and yarn share one npm command" grep -Fq 'npm install -g "${npm_globals[@]}"' "$FILE"
 check "already installed managers are skipped" grep -Fq 'command -v "$cmd" >/dev/null 2>&1 && continue 2' "$FILE"
-check "single package-manager menu wires the multi install"     grep -Fq 'install) sysconfig_pm_multi_install' "$ROOT/src/features/102-menu-consolidation.sh"
-check "single package-manager menu wires the multi uninstall"     grep -Fq 'uninstall) sysconfig_pm_multi_uninstall' "$ROOT/src/features/102-menu-consolidation.sh"
+check "single package-manager menu wires the multi install"     grep -Fq 'install) sysconfig_pm_multi_install' "$ROOT/src/features/101-menu-consolidation.sh"
+check "single package-manager menu wires the multi uninstall"     grep -Fq 'uninstall) sysconfig_pm_multi_uninstall' "$ROOT/src/features/101-menu-consolidation.sh"
 ! grep -Fq '_systui_single_menu_package_managers' "$FILE"
 check "package recovery layer remains before manager multiselect" bash -c '
     a=$(grep -n -- "-package-install-recovery.sh$" "$1" | head -n1 | cut -d: -f1)

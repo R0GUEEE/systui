@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 set -eu
 cd "$(dirname "$0")/.."
-. src/features/133-ios-linuxkit-aot-utility.sh
+. src/features/132-ios-linuxkit-aot-utility.sh
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 IOSKIT_SRC_DIR=$T/source; IOSKIT_AOT_DIR=$T/work
 mkdir -p "$IOSKIT_SRC_DIR" "$IOSKIT_AOT_DIR"
@@ -137,8 +137,8 @@ echo 'AOT guided workflow regression passed'
 # this check runs in a child that loads the utility fresh.
 cat > "$T/paths-probe.sh" <<'PROBE'
 set -eu
-. "$REPO/src/features/133-ios-linuxkit-aot-utility.sh"
-. "$REPO/src/features/128-ios-linuxkit-autoconfig-aot.sh"
+. "$REPO/src/features/132-ios-linuxkit-aot-utility.sh"
+. "$REPO/src/features/127-ios-linuxkit-autoconfig-aot.sh"
 ios_aot_host() { return 0; }
 T=$1
 printf '%s\n' "$T/ws" "$T/ws/root" "$T/ws/rec" "$T/ws/out" "$T/ws/gad" "$T/ws/recb" "$T/ws/ev" > "$T/questions"
@@ -185,7 +185,7 @@ echo 'AOT artifact adoption tests passed'
 # Loaded fresh in a child so the stubs above cannot interfere.
 cat > "$T/harden-probe.sh" <<'PROBE'
 set -eu
-. "$REPO/src/features/133-ios-linuxkit-aot-utility.sh"
+. "$REPO/src/features/132-ios-linuxkit-aot-utility.sh"
 T=$1
 export SYSTUI_TMP="$T/tmp" IOSKIT_SRC_DIR="$T/src"
 mkdir -p "$SYSTUI_TMP" "$IOSKIT_SRC_DIR"
@@ -297,9 +297,9 @@ echo 'AOT hardening regressions passed'
 # --- one workspace and one setup profile for both AOT screens ----------------
 cat > "$T/unity-probe.sh" <<'UNITY'
 set -eu
-. "$REPO/src/features/127-ios-linuxkit-manager.sh"
-. "$REPO/src/features/128-ios-linuxkit-autoconfig-aot.sh"
-. "$REPO/src/features/133-ios-linuxkit-aot-utility.sh"
+. "$REPO/src/features/126-ios-linuxkit-manager.sh"
+. "$REPO/src/features/127-ios-linuxkit-autoconfig-aot.sh"
+. "$REPO/src/features/132-ios-linuxkit-aot-utility.sh"
 T=$1
 export HOME="$T/home"
 export SYSTUI_IOSKIT_AUTO_CONF="$T/home/auto.conf"

@@ -412,7 +412,7 @@ grep -q 'config) pm_advanced_menu "\$id"' "$f" || exit 1
 grep -q 'config) pm_advanced_menu "\$PM"' "$f" || exit 1
 grep -q 'config) pm_advanced_menu flatpak' "$f" || exit 1
 grep -q 'config) pm_advanced_menu snap' "$f" || exit 1
-z="$PROJECT_DIR/src/features/116-zypper-full-package-functionality.sh"
+z="$PROJECT_DIR/src/features/115-zypper-full-package-functionality.sh"
 grep -q 'config) pm_advanced_menu zypper' "$z" || exit 1
 EOF
 check "config entries open the manager configuration checklists" bash "$tmpdir/advwired.sh"

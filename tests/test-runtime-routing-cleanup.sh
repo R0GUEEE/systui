@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-F="$ROOT/src/features/098-runtime-routing-cleanup.sh"
+F="$ROOT/src/features/097-runtime-routing-cleanup.sh"
 ORDER="$ROOT/src/features/.load-order"
 
 [ -f "$F" ]
@@ -18,7 +18,7 @@ if grep -Fq 'current "Manage current provider' "$F"; then
 fi
 
 p96=$(grep -n '^096-rootfs-exec.sh$' "$ORDER" | cut -d: -f1)
-p93=$(grep -n '^098-runtime-routing-cleanup.sh$' "$ORDER" | cut -d: -f1)
+p93=$(grep -n '^097-runtime-routing-cleanup.sh$' "$ORDER" | cut -d: -f1)
 [ -n "$p96" ] && [ -n "$p93" ] && [ "$p96" -lt "$p93" ]
 
 bash -c '

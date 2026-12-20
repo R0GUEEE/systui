@@ -5,6 +5,37 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.13.0 — 2026-12-20
+
+### Feature ordinals are contiguous again
+
+- **The gap left when `097-runtime-menu-cleanup.sh` was retired is closed.**
+  The 39 modules that held ordinals 098–136 shifted down by one
+  (`098-runtime-routing-cleanup.sh` → `097-…`, …, `136-rootfs-ish-argmax-cleanup.sh`
+  → `135-…`), so the 136 feature files are numbered 000–135 with no holes and
+  `.load-order` keeps the same relative order. The manifest stays
+  authoritative; the loader's stale-manifest resolver still maps an old
+  numbered name to its file by slug.
+- All references — tests, `ci.yml`'s graduated-module lists, `README.md`,
+  `docs/ARCHITECTURE.md` — were updated with the names; the next free ordinal
+  in the README's authoring example is 136.
+
+### Unused local variables (shellcheck SC2034) removed
+
+Nine module changes clear the remaining SC2034 warnings from the feature
+modules that are not in the graduated (warning-clean) list:
+
+- `021-multi-install-optimizer.sh` — unused `bin` in the managers read loop.
+- `026-mmdebstrap-no-unshare.sh` — unused `skip_next` in the mmdebstrap wrapper.
+- `031-rootfs-oci-sources.sh` — unused `layer` (skopeo branch) and the unused
+  `source` parameter of `rootfs_download_oci_image`.
+- `043-rootfs-ish-readiness-repair.sh` — unused `line`.
+- `116-final-init-provider-switch.sh` — unused `pm`.
+- `117-rootfs-source-adapters.sh` — unused `init` (Gentoo stage3 menu).
+- `120-package-install-options.sh` — unused `line`.
+- `124-shellconfig-all-shells.sh` — unused `general` assignment.
+- `003-rootfs.sh` and `006-sysconfig.sh` have no SC2034 warnings.
+
 ## 1.12.1 — 2026-12-20
 
 ### Dead configuration guard removed

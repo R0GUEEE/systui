@@ -28,8 +28,8 @@
 # Standalone safety: pull in the alias helper when this feature is sourced
 # without core/common.sh (tests, reduced builds).
 
-# shellcheck source=126-build-env.sh
-. "${BASH_SOURCE[0]%/*}/126-build-env.sh"
+# shellcheck source=125-build-env.sh
+. "${BASH_SOURCE[0]%/*}/125-build-env.sh"
 if ! declare -F systui_alias_function >/dev/null 2>&1; then
     _systui_ioskit_alias_mod="${SYSTUI_LIBDIR:-$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)}/src/core/alias.sh"
     # shellcheck disable=SC1090
@@ -660,7 +660,7 @@ systui_ioskit_build_target_triple() {
 # translation units are not small. On a memory-constrained host that is an
 # OOM, not a slow build: measure what is available and cap the jobs. The array
 # form of the build environment (CC=..., NINJA=...) lives in
-# 126-build-env.sh (systui_ioskit_build_vars).
+# 125-build-env.sh (systui_ioskit_build_vars).
 systui_ioskit_build_jobs() {
     local kb cores
     case "${IOSKIT_BUILD_JOBS:-}" in

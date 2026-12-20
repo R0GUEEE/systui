@@ -38,8 +38,8 @@ set -eE
 . "$SYSTUI_LIBDIR/src/core/common.sh"
 . "$SYSTUI_LIBDIR/src/features/003-rootfs.sh"
 . "$SYSTUI_LIBDIR/src/features/022-rootfs-build-autoconfig.sh"
-. "$SYSTUI_LIBDIR/src/features/123-rootfs-bootstrap-config.sh"
-. "$SYSTUI_LIBDIR/src/features/130-ish-aok-sysconfig-integration.sh"
+. "$SYSTUI_LIBDIR/src/features/122-rootfs-bootstrap-config.sh"
+. "$SYSTUI_LIBDIR/src/features/129-ish-aok-sysconfig-integration.sh"
 # Exercise the same builder/menu functions in-process so only the selected
 # fixture modules are loaded; run_strict's production child loads every feature
 # and probes the host before reaching the wizard.

@@ -14,7 +14,7 @@
 #     empty log.
 set -eu
 cd "$(dirname "$0")/.."
-M=src/features/128-ios-linuxkit-autoconfig-aot.sh
+M=src/features/127-ios-linuxkit-autoconfig-aot.sh
 bash -n "$M"
 
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT

@@ -44,10 +44,10 @@ systui_multi_native_install() { # <packages...>
 # Rootfs -> Distro Managers
 # ---------------------------------------------------------------------------
 rootfs_dm_install_multiple_managers() {
-    local tag bin label selected pkg
+    local tag label selected pkg
     local -a opts=() packages=() fallback=()
 
-    while IFS='|' read -r tag bin label; do
+    while IFS='|' read -r tag _ label; do
         [ -n "$tag" ] || continue
         if rootfs_dm_available "$tag"; then
             opts+=("$tag" "$label — installed" off)

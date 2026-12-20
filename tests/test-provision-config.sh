@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-FEATURE="$ROOT/src/features/124-provision-config.sh"
+FEATURE="$ROOT/src/features/123-provision-config.sh"
 SCRIPT="$ROOT/src/provision/provision-ultimate.sh"
 MENU="$ROOT/src/features/007-ultimate-provision.sh"
 LOAD="$ROOT/src/features/.load-order"
@@ -19,7 +19,7 @@ contains() { grep -Fq -- "$2" "$1"; }
 
 check "provision configuration layer is registered once" bash -c '[ "$(grep -Fxc "$2" "$1")" = 1 ]' _ "$LOAD" "$(basename "$FEATURE")"
 check "layer loads after the rootfs bootstrap configuration layer" bash -c '
-    a=$(grep -nFx "123-rootfs-bootstrap-config.sh" "$1" | cut -d: -f1)
+    a=$(grep -nFx "122-rootfs-bootstrap-config.sh" "$1" | cut -d: -f1)
     b=$(grep -nFx "$2" "$1" | cut -d: -f1)
     [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$LOAD" "$(basename "$FEATURE")"
 check "layer passes bash syntax" bash -n "$FEATURE"

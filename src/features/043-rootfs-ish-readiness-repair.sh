@@ -189,7 +189,7 @@ rootfs_wb_ish_apply_repair() { # <target> <tag>
 }
 
 rootfs_wb_ish_repair_menu() { # <target>
-    local t="$1" selected tag line desc state rc=0 fixed=0 failed=0
+    local t="$1" selected tag desc state rc=0 fixed=0 failed=0
     local -a args=()
 
     while IFS='|' read -r tag desc state; do

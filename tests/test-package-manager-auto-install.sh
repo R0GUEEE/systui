@@ -6,7 +6,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 MULTI="$ROOT/src/features/020-package-manager-multiselect.sh"
-AUTO="$ROOT/src/features/122-package-manager-auto-install.sh"
+AUTO="$ROOT/src/features/121-package-manager-auto-install.sh"
 LOAD="$ROOT/src/features/.load-order"
 
 pass=0
@@ -24,7 +24,7 @@ check "auto-install layer loads after the package manager multiselect" bash -c '
     b=$(grep -nFx "$2" "$1" | cut -d: -f1)
     [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$LOAD" "$(basename "$AUTO")"
 check "auto-install layer loads after the universal install options layer" bash -c '
-    a=$(grep -nFx "121-package-install-options.sh" "$1" | cut -d: -f1)
+    a=$(grep -nFx "120-package-install-options.sh" "$1" | cut -d: -f1)
     b=$(grep -nFx "$2" "$1" | cut -d: -f1)
     [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$LOAD" "$(basename "$AUTO")"
 check "final ARG_MAX cleanup still loads last" bash -c '

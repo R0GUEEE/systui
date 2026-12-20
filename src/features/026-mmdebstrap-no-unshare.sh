@@ -13,7 +13,7 @@ _systui_mmdebstrap_bin=$(type -P mmdebstrap 2>/dev/null || true)
 if [ -n "$_systui_mmdebstrap_bin" ]; then
     mmdebstrap() {
         local -a args=("$@") out=()
-        local i arg next skip_next=0 have_mode=0 have_canmount_skip=0
+        local i arg next have_mode=0 have_canmount_skip=0
 
         if [ "${SYSTUI_UNSHARE_SUPPORTED:-1}" = 1 ] && [ "${SYSTUI_RECOVERY_NO_UNSHARE:-0}" != 1 ]; then
             "$_systui_mmdebstrap_bin" "${args[@]}"

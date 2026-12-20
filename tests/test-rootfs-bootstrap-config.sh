@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-FEATURE="$ROOT/src/features/123-rootfs-bootstrap-config.sh"
+FEATURE="$ROOT/src/features/122-rootfs-bootstrap-config.sh"
 LOAD="$ROOT/src/features/.load-order"
 MULTI="$ROOT/src/features/021-multi-install-optimizer.sh"
 

@@ -142,7 +142,7 @@ systui_install_with_manager() { # <manager> <packages...>
 }
 
 systui_choose_install_manager() { # <context> <packages...>
-    local context="$1" line tag label choice list_count=0
+    local context="$1" tag label choice list_count=0
     shift
     local -a menu=()
     local _mgr_tmp="${SYSTUI_TMP:-/tmp}/systui-install-managers.$$"

@@ -358,7 +358,7 @@ Void publishes a limited architecture set on the current live images."
 
 # Gentoo: official stage3 autobuilds.
 rootfs_source_gentoo() {
-    local base="https://distfiles.gentoo.org/releases" arch garch release init dir files file
+    local base="https://distfiles.gentoo.org/releases" arch garch release dir files file
     arch=$(rootfs_source_pick_arch gentoo) || return 1
     garch=$(rootfs_source_native_arch "$arch" gentoo) || {
         tui_msg "Unsupported architecture" "Gentoo does not publish a stage3 autobuild for $arch."

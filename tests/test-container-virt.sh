@@ -50,14 +50,14 @@ log() { :; }
 . "$ROOT/src/features/008-rootfs-distro-managers.sh"
 # shellcheck source=../src/features/068-rootfs-docker-image-normalization.sh
 . "$ROOT/src/features/068-rootfs-docker-image-normalization.sh"
-# shellcheck source=../src/features/105-distro-manager-distrobox.sh
-. "$ROOT/src/features/105-distro-manager-distrobox.sh"
+# shellcheck source=../src/features/104-distro-manager-distrobox.sh
+. "$ROOT/src/features/104-distro-manager-distrobox.sh"
 # shellcheck source=../src/features/034-rootfs-workbench-manage.sh
 . "$ROOT/src/features/034-rootfs-workbench-manage.sh"
-# shellcheck source=../src/features/134-rootfs-container-virt.sh
-. "$ROOT/src/features/134-rootfs-container-virt.sh"
-# shellcheck source=../src/features/135-rootfs-distro-managers-extended.sh
-. "$ROOT/src/features/135-rootfs-distro-managers-extended.sh"
+# shellcheck source=../src/features/133-rootfs-container-virt.sh
+. "$ROOT/src/features/133-rootfs-container-virt.sh"
+# shellcheck source=../src/features/134-rootfs-distro-managers-extended.sh
+. "$ROOT/src/features/134-rootfs-distro-managers-extended.sh"
 
 checks=0
 failures=0
@@ -278,12 +278,12 @@ check "waydroid menu is defined" fn_defined cn_waydroid_menu
 check "sandbox menu is defined" fn_defined cn_sandbox_menu
 
 manifest="$ROOT/src/features/.load-order"
-check "container module is in the load manifest" grep -Fxq '134-rootfs-container-virt.sh' "$manifest"
-check "distro-manager extension is in the load manifest" grep -Fxq '135-rootfs-distro-managers-extended.sh' "$manifest"
+check "container module is in the load manifest" grep -Fxq '133-rootfs-container-virt.sh' "$manifest"
+check "distro-manager extension is in the load manifest" grep -Fxq '134-rootfs-distro-managers-extended.sh' "$manifest"
 loads_after_distrobox() {
     local a b
-    a=$(awk '$0 == "135-rootfs-distro-managers-extended.sh" { print NR; exit }' "$manifest")
-    b=$(awk '$0 == "105-distro-manager-distrobox.sh" { print NR; exit }' "$manifest")
+    a=$(awk '$0 == "134-rootfs-distro-managers-extended.sh" { print NR; exit }' "$manifest")
+    b=$(awk '$0 == "104-distro-manager-distrobox.sh" { print NR; exit }' "$manifest")
     [ -n "$a" ] && [ -n "$b" ] && [ "$a" -gt "$b" ]
 }
 check "extension loads after the distrobox final layer" loads_after_distrobox

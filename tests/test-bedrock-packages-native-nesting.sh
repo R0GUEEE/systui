@@ -3,8 +3,8 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 ORDER="$ROOT/src/features/.load-order"
-CONSOLIDATED="$ROOT/src/features/102-menu-consolidation.sh"
-ZYPFINAL="$ROOT/src/features/116-zypper-full-package-functionality.sh"
+CONSOLIDATED="$ROOT/src/features/101-menu-consolidation.sh"
+ZYPFINAL="$ROOT/src/features/115-zypper-full-package-functionality.sh"
 FULL="$ROOT/src/features/091-bedrock-full-strata-integration.sh"
 
 bash -n "$CONSOLIDATED"
@@ -42,7 +42,7 @@ if grep -Fq 'bedrock_systui_package_managers_menu' <<<"$packages_body"; then
 fi
 
 line91=$(grep -n '^091-bedrock-full-strata-integration.sh$' "$ORDER" | cut -d: -f1)
-line96=$(grep -n '^102-menu-consolidation.sh$' "$ORDER" | cut -d: -f1)
+line96=$(grep -n '^101-menu-consolidation.sh$' "$ORDER" | cut -d: -f1)
 [ -n "$line91" ] && [ -n "$line96" ] && [ "$line91" -lt "$line96" ]
 
 echo "ok: Bedrock managers are nested under final Package Configuration"

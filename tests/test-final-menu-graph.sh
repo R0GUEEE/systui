@@ -45,7 +45,7 @@ declare -f menu_init_manager | grep -Fq 'tui_capture_menu'
 
 # Stateful init detection must not be hidden in command substitution. Refresh
 # mutations such as clearing SYSTUI_INIT_STATE_DIRTY need to survive in parent.
-services_file="$ROOT/src/features/114-services-init-full-configuration.sh"
+services_file="$ROOT/src/features/113-services-init-full-configuration.sh"
 ! grep -Fq 'current=$(systui_init_current)' "$services_file"
 
 # Real dialog errors are not Cancel. An unexpected exit must be reported and

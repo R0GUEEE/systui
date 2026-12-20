@@ -37,7 +37,7 @@ grep -q 'skipped: \$p (unavailable or timed out)' \
 # Provision is nested under the iSH-AOK Tools entry.
 grep -q 'ish_aok "iSH-AOK Tools"' "$PROJECT_DIR/install.sh"
 grep -q 'ish_aok) tui_call_menu menu_ish_aok_tools' "$PROJECT_DIR/install.sh"
-grep -q 'menu_ultimate_provision' "$PROJECT_DIR/src/features/132-ish-aok-tools.sh"
+grep -q 'menu_ultimate_provision' "$PROJECT_DIR/src/features/131-ish-aok-tools.sh"
 ! grep -q 'performance "Performance tuning"' "$PROJECT_DIR/install.sh"
 ! grep -q 'performance) tui_call_menu menu_performance' "$PROJECT_DIR/install.sh"
 ! grep -q 'performance "Advanced performance tuning"' "$PROJECT_DIR/src/features/006-sysconfig.sh"

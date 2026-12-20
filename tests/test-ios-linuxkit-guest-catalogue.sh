@@ -8,7 +8,7 @@
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-MODULE="$ROOT/src/features/127-ios-linuxkit-manager.sh"
+MODULE="$ROOT/src/features/126-ios-linuxkit-manager.sh"
 T=$(mktemp -d)
 trap 'rm -rf -- "$T"' EXIT
 

@@ -2172,8 +2172,7 @@ shell_plugin_sync() {
 # cache it falls back to the built-in short catalogue so the menu still works
 # offline.
 shell_plugin_catalog() { # <shell>
-    local shell="$1" key row line found=0 general
-    general=$(shell_plugin_tsv_file general)
+    local shell="$1" key row line found=0
     for key in "$shell" general; do
         [ -n "$key" ] || continue
         _shell_plugin_source_row "$key" >/dev/null 2>&1 || continue

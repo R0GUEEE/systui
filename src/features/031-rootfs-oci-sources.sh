@@ -38,7 +38,7 @@ rootfs_oci_export_with_engine() { # <engine> <image> <target-dir>
         skopeo)
             # Skopeo alone copies image manifests/layers; use dir: transport and
             # apply layers in manifest order, including OCI whiteouts.
-            local tmp manifest layer digest layerfile wh
+            local tmp manifest digest layerfile wh
             tmp=$(mktemp -d "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-oci.XXXXXX") || return 1
             run_cmd "Copy OCI image" skopeo copy "docker://$image" "dir:$tmp/image" || { rm -rf "$tmp"; return 1; }
             manifest="$tmp/image/manifest.json"
@@ -69,7 +69,7 @@ rootfs_oci_export_with_engine() { # <engine> <image> <target-dir>
 }
 
 rootfs_download_oci_image() { # <image-ref> [source-tag]
-    local image="$1" source="${2:-oci}" engine tmp name output target
+    local image="$1" engine tmp name output target
     [ -n "$image" ] || return 1
     engine=$(rootfs_oci_engine) || {
         tui_msg "OCI importer" "Install podman, docker, or skopeo to import OCI/container images."

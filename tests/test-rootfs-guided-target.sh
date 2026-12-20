@@ -7,7 +7,7 @@ tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
 # intentionally initializes unrelated package catalogues and may perform host probes.
 sed -n '/^rootfs_new_target_available()/,/^}/p; /^rootfs_builder()/,/^}/p; /^rootfs_builder_impl()/,/^}/p' "$repo/src/features/003-rootfs.sh" > "$tmp/builder-functions.sh"
 source "$tmp/builder-functions.sh"
-source "$repo/src/features/130-ish-aok-sysconfig-integration.sh"
+source "$repo/src/features/129-ish-aok-sysconfig-integration.sh"
 ROOTFS_BASE="$tmp/base"; mkdir "$ROOTFS_BASE"
 SYSTUI_TMP=$tmp; target_fixture="$ROOTFS_BASE/Devuan image"; confirm=no
 run_strict() { shift; "$@"; }

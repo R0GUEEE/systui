@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-FEATURE="$ROOT/src/features/116-zypper-full-package-functionality.sh"
+FEATURE="$ROOT/src/features/115-zypper-full-package-functionality.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
@@ -60,6 +60,6 @@ do
     }
 done
 
-grep -Fxq '116-zypper-full-package-functionality.sh' "$ROOT/src/features/.load-order"
+grep -Fxq '115-zypper-full-package-functionality.sh' "$ROOT/src/features/.load-order"
 
 printf 'ok - full Zypper package functionality\n'

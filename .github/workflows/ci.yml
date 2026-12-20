@@ -97,32 +97,32 @@ jobs:
             src/features/094-bedrock-pm-install-routing.sh
             src/features/095-install-guard.sh
             src/features/096-rootfs-exec.sh
-            src/features/098-runtime-routing-cleanup.sh
-            src/features/099-universal-software-catalogue.sh
-            src/features/100-sysconfig-init-package-safety.sh
-            src/features/101-software-catalogue-registry.sh
-            src/features/102-menu-consolidation.sh
-            src/features/103-software-catalogue-collections.sh
-            src/features/104-storage-local-files.sh
-            src/features/105-distro-manager-distrobox.sh
-            src/features/106-archlinuxarm-download.sh
-            src/features/107-unified-package-installation.sh
-            src/features/108-tmux-management.sh
-            src/features/109-tmux-shells-menu-integration.sh
-            src/features/110-tmux-awesome-catalogue.sh
-            src/features/111-tmux-unified-awesome-catalogue.sh
-            src/features/112-tmux-catalogue-multiselect.sh
-            src/features/113-tmux-menu-consolidation.sh
-            src/features/114-services-init-full-configuration.sh
-            src/features/115-init-comprehensive-configuration.sh
-            src/features/116-zypper-full-package-functionality.sh
-            src/features/128-ios-linuxkit-autoconfig-aot.sh
-            src/features/129-ish-aok-optimization.sh
-            src/features/130-ish-aok-sysconfig-integration.sh
-            src/features/131-unified-package-search.sh
-            src/features/132-ish-aok-tools.sh
-            src/features/133-ios-linuxkit-aot-utility.sh
-            src/features/136-rootfs-ish-argmax-cleanup.sh
+            src/features/097-runtime-routing-cleanup.sh
+            src/features/098-universal-software-catalogue.sh
+            src/features/099-sysconfig-init-package-safety.sh
+            src/features/100-software-catalogue-registry.sh
+            src/features/101-menu-consolidation.sh
+            src/features/102-software-catalogue-collections.sh
+            src/features/103-storage-local-files.sh
+            src/features/104-distro-manager-distrobox.sh
+            src/features/105-archlinuxarm-download.sh
+            src/features/106-unified-package-installation.sh
+            src/features/107-tmux-management.sh
+            src/features/108-tmux-shells-menu-integration.sh
+            src/features/109-tmux-awesome-catalogue.sh
+            src/features/110-tmux-unified-awesome-catalogue.sh
+            src/features/111-tmux-catalogue-multiselect.sh
+            src/features/112-tmux-menu-consolidation.sh
+            src/features/113-services-init-full-configuration.sh
+            src/features/114-init-comprehensive-configuration.sh
+            src/features/115-zypper-full-package-functionality.sh
+            src/features/127-ios-linuxkit-autoconfig-aot.sh
+            src/features/128-ish-aok-optimization.sh
+            src/features/129-ish-aok-sysconfig-integration.sh
+            src/features/130-unified-package-search.sh
+            src/features/131-ish-aok-tools.sh
+            src/features/132-ios-linuxkit-aot-utility.sh
+            src/features/135-rootfs-ish-argmax-cleanup.sh
           )
           shellcheck -S warning -x \
             install.sh update.sh \
@@ -186,32 +186,32 @@ jobs:
             src/features/094-bedrock-pm-install-routing.sh
             src/features/095-install-guard.sh
             src/features/096-rootfs-exec.sh
-            src/features/098-runtime-routing-cleanup.sh
-            src/features/099-universal-software-catalogue.sh
-            src/features/100-sysconfig-init-package-safety.sh
-            src/features/101-software-catalogue-registry.sh
-            src/features/102-menu-consolidation.sh
-            src/features/103-software-catalogue-collections.sh
-            src/features/104-storage-local-files.sh
-            src/features/105-distro-manager-distrobox.sh
-            src/features/106-archlinuxarm-download.sh
-            src/features/107-unified-package-installation.sh
-            src/features/108-tmux-management.sh
-            src/features/109-tmux-shells-menu-integration.sh
-            src/features/110-tmux-awesome-catalogue.sh
-            src/features/111-tmux-unified-awesome-catalogue.sh
-            src/features/112-tmux-catalogue-multiselect.sh
-            src/features/113-tmux-menu-consolidation.sh
-            src/features/114-services-init-full-configuration.sh
-            src/features/115-init-comprehensive-configuration.sh
-            src/features/116-zypper-full-package-functionality.sh
-            src/features/128-ios-linuxkit-autoconfig-aot.sh
-            src/features/129-ish-aok-optimization.sh
-            src/features/130-ish-aok-sysconfig-integration.sh
-            src/features/131-unified-package-search.sh
-            src/features/132-ish-aok-tools.sh
-            src/features/133-ios-linuxkit-aot-utility.sh
-            src/features/136-rootfs-ish-argmax-cleanup.sh
+            src/features/097-runtime-routing-cleanup.sh
+            src/features/098-universal-software-catalogue.sh
+            src/features/099-sysconfig-init-package-safety.sh
+            src/features/100-software-catalogue-registry.sh
+            src/features/101-menu-consolidation.sh
+            src/features/102-software-catalogue-collections.sh
+            src/features/103-storage-local-files.sh
+            src/features/104-distro-manager-distrobox.sh
+            src/features/105-archlinuxarm-download.sh
+            src/features/106-unified-package-installation.sh
+            src/features/107-tmux-management.sh
+            src/features/108-tmux-shells-menu-integration.sh
+            src/features/109-tmux-awesome-catalogue.sh
+            src/features/110-tmux-unified-awesome-catalogue.sh
+            src/features/111-tmux-catalogue-multiselect.sh
+            src/features/112-tmux-menu-consolidation.sh
+            src/features/113-services-init-full-configuration.sh
+            src/features/114-init-comprehensive-configuration.sh
+            src/features/115-zypper-full-package-functionality.sh
+            src/features/127-ios-linuxkit-autoconfig-aot.sh
+            src/features/128-ish-aok-optimization.sh
+            src/features/129-ish-aok-sysconfig-integration.sh
+            src/features/130-unified-package-search.sh
+            src/features/131-ish-aok-tools.sh
+            src/features/132-ios-linuxkit-aot-utility.sh
+            src/features/135-rootfs-ish-argmax-cleanup.sh
           )
           modern=(
             src/core/tui-widgets.sh

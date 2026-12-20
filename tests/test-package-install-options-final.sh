@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-NAME="121-package-install-options.sh"
+NAME="120-package-install-options.sh"
 FILE="$ROOT/src/features/$NAME"
 LOAD="$ROOT/src/features/.load-order"
 
@@ -147,7 +147,7 @@ check "bootstrap fallback prompts when the native route fails" bash -c '
 check "documented default is the distribution manager" bash -c '
     grep -q "distribution.s own package manager" "$1"' _ "$FILE"
 
-UNIFIED="$ROOT/src/features/107-unified-package-installation.sh"
+UNIFIED="$ROOT/src/features/106-unified-package-installation.sh"
 check "the unified picker resolves the native manager through the shared helper" bash -c '
     body=$(awk "/^systui_package_manager_command\(\)/,/^}/" "$1")
     grep -q "systui_native_manager" <<<"$body"' _ "$UNIFIED"
