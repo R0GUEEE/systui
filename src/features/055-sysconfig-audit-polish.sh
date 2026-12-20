@@ -224,8 +224,36 @@ menu_scan_queries() {
     while true; do
         local c f p n d
         c=$(tui_menu "Package & file queries" "Inspect installed files & packages:" \
+            largest "Largest installed packages" recent "Recently installed/upgraded packages" \
             owns "Which package owns a file?" files "List files installed by a package" findfile "Find a file by name" orphans "Orphaned / auto-removable packages" back "Back") || return 0
         case "$c" in
+            largest)
+                case "${PM:-}" in
+                    apt)    dpkg-query -W -f='${Installed-Size}\t${Package}\n' 2>/dev/null \
+                            | sort -rn | head -30 \
+                            | awk -F'\t' '{printf "%8.1f MiB  %s\n",$1/1024,$2}' ;;
+                    pacman) LC_ALL=C pacman -Qi 2>/dev/null \
+                            | awk -F': *' '/^Name/{n=$2} /^Installed Size/{print $2"\t"n}' \
+                            | sort -hr | head -30 | awk -F'\t' '{printf "%12s  %s\n",$1,$2}' ;;
+                    dnf|yum) rpm -qa --queryformat '%{SIZE}\t%{NAME}\n' 2>/dev/null \
+                            | sort -rn | head -30 \
+                            | awk -F'\t' '{printf "%8.1f MiB  %s\n",$1/1048576,$2}' ;;
+                    apk)    echo "apk does not track per-package sizes conveniently."
+                            echo "Approximate: largest directories under /usr:"
+                            du -sh /usr/* 2>/dev/null | sort -hr | head -20 ;;
+                    *)      echo "Unsupported package manager: ${PM:-unknown}" ;;
+                esac > "$SYSTUI_TMP/scan" 2>&1
+                tui_text "Largest packages" "$SYSTUI_TMP/scan" ;;
+            recent)
+                case "${PM:-}" in
+                    apt)    { zgrep -h " install \| upgrade " /var/log/dpkg.log* 2>/dev/null \
+                              || grep -h " install \| upgrade " /var/log/dpkg.log 2>/dev/null; } | tail -40 ;;
+                    pacman) grep -E 'installed|upgraded' /var/log/pacman.log 2>/dev/null | tail -40 ;;
+                    dnf|yum) dnf history 2>/dev/null | head -30 ;;
+                    apk)    echo "apk does not keep an install-history log by default." ;;
+                    *)      echo "Unsupported package manager: ${PM:-unknown}" ;;
+                esac > "$SYSTUI_TMP/scan" 2>&1
+                tui_text "Recent package activity" "$SYSTUI_TMP/scan" ;;
             owns) f=$(tui_input "File owner" "Absolute file path:" "") || continue; sysconfig_valid_abs_path "$f" || { tui_msg "Invalid path" "Enter an absolute single-line path."; continue; }; sysconfig_scan_owner "$f" > "$SYSTUI_TMP/scan" 2>&1; tui_text "Owner of $f" "$SYSTUI_TMP/scan" ;;
             files) p=$(tui_input "Package files" "Package name:" "") || continue; valid_pkg_name "$p" || { tui_msg "Invalid package" "Unsafe package name."; continue; }; sysconfig_scan_files "$p" > "$SYSTUI_TMP/scan" 2>&1; tui_text "Files in $p" "$SYSTUI_TMP/scan" ;;
             findfile) n=$(tui_input "Find file" "Filename or glob:" "") || continue; [ -n "$n" ] || continue; d=$(tui_input "Find file" "Search under absolute directory:" "/etc") || continue; sysconfig_valid_abs_path "$d" && [ -d "$d" ] || { tui_msg "Invalid directory" "Directory must be an existing absolute path."; continue; }; find "$d" -xdev -name "$n" -print 2>/dev/null | head -200 > "$SYSTUI_TMP/scan"; [ -s "$SYSTUI_TMP/scan" ] || echo '(no matches)' > "$SYSTUI_TMP/scan"; tui_text "Find results" "$SYSTUI_TMP/scan" ;;

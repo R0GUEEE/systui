@@ -417,6 +417,7 @@ menu_scan_system() {
             hardware "Hardware scan (CPU, memory, storage)" \
             software "Software inventory (installed tools)" \
             netsvc   "Running services & listening ports" \
+            queries  "Package & file queries (owners, sizes, orphans...)" \
             back     "Back") || return 0
         case "$c" in
             full)
@@ -425,6 +426,8 @@ menu_scan_system() {
             save)
                 local rpt out; rpt=$(scan_full_report)
                 out=$(tui_input "Save report" "Save scan report to:" "/root/systui-scan-$(date +%Y%m%d-%H%M).txt") || continue
+                sysconfig_valid_abs_path "$out" || { tui_msg "Invalid path" "Enter an absolute single-line path."; continue; }
+                mkdir -p "${out%/*}" 2>/dev/null || true
                 cp "$rpt" "$out" && tui_msg "Saved" "Report written to:\n$out" ;;
             hardware)
                 {
@@ -443,7 +446,7 @@ menu_scan_system() {
             software)
                 {
                     echo "Software inventory ($(scan_pkg_count) packages via $PM):"
-                    local line cmd name cat lastcat=""
+                    local cmd name cat lastcat=""
                     while IFS='|' read -r cmd name cat; do
                         [ -z "$cmd" ] && continue
                         [ "$cat" != "$lastcat" ] && { echo; echo "[$cat]"; lastcat="$cat"; }
@@ -468,104 +471,16 @@ menu_scan_system() {
                     ss -tulnH 2>/dev/null | awk '{printf "  %-6s %s\n",$1,$5}' | sort -u
                 } > ${SYSTUI_TMP}/scan 2>&1
                 tui_text "Services & ports" ${SYSTUI_TMP}/scan ;;
-            back) return 0 ;;
-        esac
-    done
-}
-
-menu_scan_queries() {
-    while true; do
-        local c
-        c=$(tui_menu "Package & file queries" "Inspect installed files & packages:" \
-            largest  "Largest installed packages" \
-            recent   "Recently installed/upgraded packages" \
-            owns     "Which package owns a file?" \
-            files    "List files installed by a package" \
-            findfile "Find a file by name (filesystem search)" \
-            orphans  "Orphaned / auto-removable packages" \
-            back     "Back") || return 0
-        case "$c" in
-            largest)
-                case "$PM" in
-                    apt)    dpkg-query -W -f='${Installed-Size}\t${Package}\n' 2>/dev/null \
-                            | sort -rn | head -30 \
-                            | awk -F'\t' '{printf "%8.1f MiB  %s\n",$1/1024,$2}' ;;
-                    pacman) LC_ALL=C pacman -Qi 2>/dev/null \
-                            | awk -F': *' '/^Name/{n=$2} /^Installed Size/{print $2"\t"n}' \
-                            | sort -hr | head -30 | awk -F'\t' '{printf "%12s  %s\n",$1,$2}' ;;
-                    dnf)    rpm -qa --queryformat '%{SIZE}\t%{NAME}\n' 2>/dev/null \
-                            | sort -rn | head -30 \
-                            | awk -F'\t' '{printf "%8.1f MiB  %s\n",$1/1048576,$2}' ;;
-                    apk)    echo "apk does not track per-package sizes conveniently."
-                            echo "Approximate: largest directories under /usr:"
-                            du -sh /usr/* 2>/dev/null | sort -hr | head -20 ;;
-                esac > ${SYSTUI_TMP}/scan 2>&1
-                tui_text "Largest packages" ${SYSTUI_TMP}/scan ;;
-            recent)
-                case "$PM" in
-                    apt)    { zgrep -h " install \| upgrade " /var/log/dpkg.log* 2>/dev/null \
-                              || grep -h " install \| upgrade " /var/log/dpkg.log 2>/dev/null; } | tail -40 ;;
-                    pacman) grep -E 'installed|upgraded' /var/log/pacman.log 2>/dev/null | tail -40 ;;
-                    dnf)    dnf history 2>/dev/null | head -30 ;;
-                    apk)    echo "apk does not keep an install-history log by default." ;;
-                esac > ${SYSTUI_TMP}/scan 2>&1
-                tui_text "Recent package activity" ${SYSTUI_TMP}/scan ;;
-            owns)
-                local f; f=$(tui_input "File owner" "File path (e.g. /usr/bin/vim):" "") || continue
-                [ -z "$f" ] && continue
-                case "$PM" in
-                    apt)    dpkg -S "$f" ;;
-                    apk)    apk info --who-owns "$f" ;;
-                    pacman) pacman -Qo "$f" ;;
-                    dnf)    rpm -qf "$f" ;;
-                esac > ${SYSTUI_TMP}/scan 2>&1
-                tui_text "Owner of $f" ${SYSTUI_TMP}/scan ;;
-            files)
-                local p; p=$(tui_input "Package files" "Package name:" "") || continue
-                [ -z "$p" ] && continue
-                case "$PM" in
-                    apt)    dpkg -L "$p" ;;
-                    apk)    apk info -L "$p" ;;
-                    pacman) pacman -Ql "$p" ;;
-                    dnf)    rpm -ql "$p" ;;
-                esac > ${SYSTUI_TMP}/scan 2>&1
-                tui_text "Files in $p" ${SYSTUI_TMP}/scan ;;
-            findfile)
-                local n d
-                n=$(tui_input "Find file" "Filename or glob (e.g. sshd_config, *.conf):" "") || continue
-                [ -z "$n" ] && continue
-                d=$(tui_input "Find file" "Search under directory:" "/etc") || continue
-                find "$d" -xdev -name "$n" 2>/dev/null | head -200 > ${SYSTUI_TMP}/scan
-                [ -s ${SYSTUI_TMP}/scan ] || echo "(no matches)" > ${SYSTUI_TMP}/scan
-                tui_text "find $d -name $n" ${SYSTUI_TMP}/scan ;;
-            orphans)
-                case "$PM" in
-                    apt)    apt-get autoremove --dry-run 2>/dev/null | grep -E '^Remv|^  ' ;;
-                    pacman) pacman -Qtdq 2>/dev/null || echo "(none)" ;;
-                    dnf)    dnf repoquery --unneeded 2>/dev/null ;;
-                    apk)    echo "apk removes orphans automatically with 'apk del'." ;;
-                esac > ${SYSTUI_TMP}/scan 2>&1
-                [ -s ${SYSTUI_TMP}/scan ] || echo "(none)" > ${SYSTUI_TMP}/scan
-                tui_text "Orphaned packages" ${SYSTUI_TMP}/scan ;;
-            back) return 0 ;;
-        esac
-    done
-}
-
-menu_scanner() {
-    while true; do
-        local c
-        c=$(tui_menu "Scanner" "Inspect this machine:" \
-            scan    "Scan System (full, hardware, software, services)" \
-            queries "Package & file queries (owners, sizes, orphans...)" \
-            back    "Back") || return 0
-        case "$c" in
-            scan)    menu_scan_system ;;
             queries) menu_scan_queries ;;
-            back)    return ;;
+            back) return 0 ;;
         esac
     done
 }
+
+# menu_scan_queries lives in 055-sysconfig-audit-polish.sh (validated).
+
+# The Scanner wrapper (menu_scanner) was removed with the menu consolidation;
+# scans are under System basics -> System scan.
 
 # ---- Repository management (v2: space-select everywhere) --------------------
 
@@ -9197,8 +9112,13 @@ sysconfig_set_hostname() {
     h=$(tui_input "Hostname" "New hostname:" "$(hostname)") || return 0
     [ -n "$h" ] || return 0
     valid_safe_name "$h" || { tui_msg "Invalid hostname" "Use letters, digits, dots, dashes and underscores only."; return 0; }
-    if command -v hostnamectl >/dev/null; then hostnamectl set-hostname "$h"
-    else echo "$h" > /etc/hostname && hostname "$h"; fi
+    # hostnamectl can exist while no systemd manager is running (iSH-AOK
+    # offline, container); fall back to the plain files in that case.
+    if command -v hostnamectl >/dev/null 2>&1 && hostnamectl set-hostname "$h" 2>/dev/null; then
+        :
+    else
+        echo "$h" > /etc/hostname && hostname "$h" 2>/dev/null || true
+    fi
     tui_msg "Hostname" "Hostname set to $h.\nCheck /etc/hosts for a matching 127.0.1.1 entry."
 }
 
@@ -9207,9 +9127,18 @@ sysconfig_set_timezone() {
     tz=$(tui_input "Timezone" "IANA timezone (e.g. Europe/London, America/New_York,\nsee /usr/share/zoneinfo):" \
         "$(cat /etc/timezone 2>/dev/null || readlink /etc/localtime 2>/dev/null | sed 's|.*/zoneinfo/||' || echo UTC)") || return 0
     [ -n "$tz" ] || return 0
+    # The name becomes a path under /usr/share/zoneinfo and the target of an
+    # /etc/localtime symlink: it must be a plain Area/Location name.
+    case "$tz" in
+        /*|*..*|*[[:space:]]*|*[!A-Za-z0-9._+-/]*) tui_msg "Invalid timezone" "Use an IANA name such as Europe/London."; return 0 ;;
+    esac
+    [[ "$tz" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] || { tui_msg "Invalid timezone" "Use an IANA name such as Europe/London."; return 0; }
     [ -f "/usr/share/zoneinfo/$tz" ] || { tui_msg "Error" "Unknown timezone: $tz"; return 0; }
-    if command -v timedatectl >/dev/null; then timedatectl set-timezone "$tz"
-    else ln -sf "/usr/share/zoneinfo/$tz" /etc/localtime; echo "$tz" > /etc/timezone 2>/dev/null; fi
+    if command -v timedatectl >/dev/null 2>&1 && timedatectl set-timezone "$tz" 2>/dev/null; then
+        :
+    else
+        ln -sf "/usr/share/zoneinfo/$tz" /etc/localtime; echo "$tz" > /etc/timezone 2>/dev/null
+    fi
     tui_msg "Done" "Timezone set to $tz."
 }
 

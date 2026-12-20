@@ -5,6 +5,30 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.21.0 — 2026-12-20
+
+### System basics and scan menu fixes
+
+- **Package/file queries are reachable again.** The consolidation removed the
+  Scanner entry but the `menu_scan_system` screen never got its queries entry,
+  so the package query menu (owners, files, find a file, orphans, largest
+  packages, recent package activity) could not be opened at all. The System
+  scan menu now offers "Package & file queries", backed by the validated 055
+  implementation, which also regains the *largest installed packages* and
+  *recently installed/upgraded* queries (dropped when 055 replaced 006's menu).
+  The unreachable `menu_scanner` wrapper and the superseded 006
+  `menu_scan_queries` are removed.
+- **Timezone names are validated before they become paths.**
+  `sysconfig_set_timezone` accepted `../../etc/hostname` (it exists, so the
+  check passed) and would have pointed `/etc/localtime` at it. Names must now
+  be plain `Area/Location` tokens, and `timedatectl` failures fall back to the
+  file-based path like `hostnamectl` does for hostname.
+- **`sysconfig_set_hostname` falls back when `hostnamectl` is present but not
+  usable** (no running systemd manager) instead of failing silently.
+- **Saving a scan report validates the target** as an absolute single-line
+  path and creates its directory.
+- Tests: new `tests/test-system-basics-menu.sh` (14 checks).
+
 ## 1.20.0 — 2026-12-20
 
 ### Network menu fixes

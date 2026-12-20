@@ -733,7 +733,7 @@ The package catalogue now includes:
   automatically, like the other foreign architectures.
 - `tar.gz` is the default build and management compression format.
 - System Configuration → Packages begins with Package Managers, followed by Repositories and Catalogue.
-- System Configuration → Scanner provides full system reports and package/file queries.
+- System Configuration → System basics → System scan provides full system reports, hardware/software inventories and the package/file query menu.
 - Package-manager configuration covers APT, apt-fast, Nala, pip, pipx, Flatpak, Snap, Cargo, npm, pnpm, and Yarn.
 - Additional iSH-AOK, memory, writeback, tmpfs, and DNS-cache performance controls.
   Each persisted `sysctl` key is written by exactly one file under
