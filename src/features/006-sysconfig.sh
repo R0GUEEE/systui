@@ -4669,11 +4669,15 @@ pm_adv_nix() {
 }
 
 pm_adv_brew() {
-    local f msg o v
-    f=$(brew_root_compat_env_file)
+    local root="${PM_ADV_ROOT:-}" f msg o v
+    if [ -n "$root" ]; then
+        f="$root/root/.config/homebrew/brew.env"
+    else
+        f=$(brew_root_compat_env_file)
+    fi
     msg="SPACE toggles, ENTER writes $f."
     [ "$f" = /etc/systui/homebrew.env ] && msg="$msg\nApplies to the permanent root-compatibility wrapper."
-    o=$(tui_check "Homebrew — configuration" "$msg" \
+    o=$(tui_check "${PM_ADV_PREFIX:-}Homebrew — configuration" "$msg" \
         noanalytics  "Disable analytics" "$(pm_adv_state grep -q '^HOMEBREW_NO_ANALYTICS=1' "$f")" \
         noautoupdate "Do not auto-update on every command" "$(pm_adv_state grep -q '^HOMEBREW_NO_AUTO_UPDATE=1' "$f")" \
         noinsecure   "Refuse insecure redirects" "$(pm_adv_state grep -q '^HOMEBREW_NO_INSECURE_REDIRECT=1' "$f")" \
@@ -4763,10 +4767,12 @@ pm_adv_lang() { # <id>
         rhome=/root
         case "$id" in
             pip)      f="$root/etc/pip.conf";                         marker=pip ;;
+            pipx)     f="$root/root/.config/pipx/config";             marker=pipx ;;
             npm)      f="$root/etc/npmrc";                            marker=npm ;;
             pnpm)     f="$root/etc/pnpmrc";                           marker=pnpm ;;
             yarn)     f="$root/etc/yarnrc";                           marker=yarn ;;
             cargo)    f="$root/root/.cargo/config.toml";              marker=cargo ;;
+            go)       f="$root/root/.config/go/env";                  marker=go ;;
             gem)      f="$root/etc/gemrc";                            marker=gem ;;
             composer) f="$root/root/.config/composer/config.json";    marker=composer ;;
             *) return 1 ;;
@@ -5142,7 +5148,7 @@ pm_advanced_menu() { # <manager-id>
 # own configuration files (PM_ADV_ROOT) or its own flatpak/nala binary
 # (PM_ADV_STRATUM, through brl). Covers the native managers and the secondary
 # ecosystems the Bedrock capability scan reports.
-PM_STRATUM_TAGS='apt pacman dnf yum zypper apk xbps emerge opkg aptfast aptitude nala yay paru snap nix flatpak pip pip3 npm pnpm yarn cargo gem composer'
+PM_STRATUM_TAGS='apt pacman dnf yum zypper apk xbps emerge opkg aptfast aptitude nala yay paru snap nix flatpak pip pip3 pipx npm pnpm yarn cargo go gem composer brew'
 
 # Run a native-manager configuration checklist against a Bedrock stratum instead
 # of the host. The checklist functions read their root from PM_ADV_ROOT and the

@@ -23,7 +23,7 @@ check() {
 # --- static wiring -----------------------------------------------------------
 check "stratum checklist runner exists" grep -q '^pm_stratum_advanced_menu()' "$SYS"
 check "stratum manager tags include native, secondary and wrapper managers" \
-    grep -q "PM_STRATUM_TAGS='apt pacman dnf yum zypper apk xbps emerge opkg aptfast aptitude nala yay paru snap nix flatpak pip pip3 npm pnpm yarn cargo gem composer'" "$SYS"
+    grep -q "PM_STRATUM_TAGS='apt pacman dnf yum zypper apk xbps emerge opkg aptfast aptitude nala yay paru snap nix flatpak pip pip3 pipx npm pnpm yarn cargo go gem composer brew'" "$SYS"
 check "the stratum runner maps the Debian pip3 probe name to pip" \
     grep -q 'pip3) pm=pip ;;' "$SYS"
 check "the stratum runner passes the stratum name for command-driven checklists" \
@@ -36,7 +36,7 @@ check "the native checklists honour PM_ADV_ROOT" bash -c '
         printf "%s" "$body" | grep -q "PM_ADV_ROOT" || { echo "no PM_ADV_ROOT in $fn" >&2; exit 1; }
     done' _ "$SYS"
 check "the secondary checklists honour PM_ADV_ROOT or the stratum executor" bash -c '
-    for fn in pm_adv_nala pm_adv_nix pm_adv_lang pm_adv_aptfast pm_adv_aptitude pm_adv_yay pm_adv_paru; do
+    for fn in pm_adv_nala pm_adv_nix pm_adv_lang pm_adv_brew pm_adv_aptfast pm_adv_aptitude pm_adv_yay pm_adv_paru; do
         body=$(awk "/^${fn}\\(\\)/,/^}/" "$1")
         printf "%s" "$body" | grep -q "PM_ADV_ROOT" || { echo "no PM_ADV_ROOT in $fn" >&2; exit 1; }
     done
@@ -49,7 +49,10 @@ check "the Bedrock scan detects the extra managers with their config paths" bash
     grep -q "aptfast aptitude yay paru snap nix flatpak" "$1" &&
     grep -q "aptfast) printf .*/etc/apt-fast.conf" "$1" &&
     grep -q "paru) printf .*/etc/paru.conf" "$1" &&
-    grep -q "yay) printf .*/root/.config/yay/config.json" "$1"' _ "$FULL"
+    grep -q "yay) printf .*/root/.config/yay/config.json" "$1" &&
+    grep -q "pipx) printf .*/root/.config/pipx/config" "$1" &&
+    grep -q "go) printf .*/root/.config/go/env" "$1" &&
+    grep -q "brew) printf .*/root/.config/homebrew/brew.env" "$1"' _ "$FULL"
 check "pm_adv_run exists and uses the Bedrock stratum executor" bash -c '
     grep -q "^pm_adv_run()" "$1" && grep -q "bedrock_systui_exec" "$1"' _ "$SYS"
 check "the Bedrock manager menu offers the checklist and the raw file" bash -c '
@@ -86,7 +89,7 @@ PM_ADV_ROOT="$tmp/debian" PM_ADV_PREFIX="[debian] " pm_advanced_menu apt >/dev/n
 PM_ADV_ROOT="$tmp/arch"   PM_ADV_PREFIX="[arch] "   pm_advanced_menu pacman >/dev/null 2>&1
 PM_ADV_ROOT="$tmp/openwrt" PM_ADV_PREFIX="[openwrt] " pm_advanced_menu opkg >/dev/null 2>&1
 mkdir -p "$tmp/secondary"
-for id in pip npm pnpm yarn cargo gem composer nix nala aptfast aptitude yay paru; do
+for id in pip pipx npm pnpm yarn cargo go gem composer nix nala aptfast aptitude yay paru brew; do
     PM_ADV_ROOT="$tmp/secondary" PM_ADV_PREFIX="[deb] " pm_advanced_menu "$id" >/dev/null 2>&1
 done
 
@@ -111,6 +114,9 @@ grep -q '^option nodeps' "$tmp/openwrt/etc/opkg/opkg.conf"
 [ -s "$tmp/secondary/etc/apt/apt.conf.d/90systui-aptitude" ]
 [ -s "$tmp/secondary/root/.config/yay/config.json" ]
 [ -s "$tmp/secondary/etc/paru.conf" ]
+[ -s "$tmp/secondary/root/.config/pipx/config" ]
+[ -s "$tmp/secondary/root/.config/go/env" ]
+[ -s "$tmp/secondary/root/.config/homebrew/brew.env" ]
 grep -q '^prefix=/root/.local$' "$tmp/secondary/etc/npmrc"
 grep -q '^\[deb\] pip — configuration' "$tmp/titles"
 grep -q '^\[deb\] nala — configuration' "$tmp/titles"

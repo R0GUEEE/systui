@@ -57,15 +57,18 @@ bedrock_systui_pm_config_path() { # <stratum> <manager>
         yarn) printf '/etc/yarnrc\n' ;;
         pnpm) printf '/etc/pnpmrc\n' ;;
         cargo) printf '/root/.cargo/config.toml\n' ;;
+        go) printf '/root/.config/go/env\n' ;;
         gem) printf '/etc/gemrc\n' ;;
         composer) printf '/root/.config/composer/config.json\n' ;;
+        pipx) printf '/root/.config/pipx/config\n' ;;
+        brew) printf '/root/.config/homebrew/brew.env\n' ;;
         *) return 1 ;;
     esac
 }
 
 bedrock_systui_manager_rows_for() { # <stratum> -> stratum|manager|class|config
     local st="$1" pm cfg
-    for pm in apt nala apk pacman dnf yum zypper xbps emerge opkg aptfast aptitude yay paru snap nix flatpak pip3 pip npm yarn pnpm cargo gem composer; do
+    for pm in apt nala apk pacman dnf yum zypper xbps emerge opkg aptfast aptitude yay paru snap nix flatpak pip3 pip pipx npm yarn pnpm cargo go gem composer brew; do
         bedrock_systui_has_cmd "$st" "$pm" || continue
         cfg=$(bedrock_systui_pm_config_path "$st" "$pm" 2>/dev/null || true)
         case "$pm" in
@@ -129,12 +132,15 @@ bedrock_systui_install_command() { # <manager> <validated package list>
         nix) printf 'nix profile install %s\n' "$pkgs" ;;
         flatpak) printf 'flatpak install -y %s\n' "$pkgs" ;;
         pip|pip3) printf '%s install %s\n' "$pm" "$pkgs" ;;
+        pipx) printf 'pipx install %s\n' "$pkgs" ;;
+        go) printf 'go install %s\n' "$pkgs" ;;
         npm) printf 'npm install -g %s\n' "$pkgs" ;;
         yarn) printf 'yarn global add %s\n' "$pkgs" ;;
         pnpm) printf 'pnpm add -g %s\n' "$pkgs" ;;
         cargo) printf 'cargo install %s\n' "$pkgs" ;;
         gem) printf 'gem install %s\n' "$pkgs" ;;
         composer) printf 'composer global require %s\n' "$pkgs" ;;
+        brew) printf 'brew install %s\n' "$pkgs" ;;
         *) return 1 ;;
     esac
 }

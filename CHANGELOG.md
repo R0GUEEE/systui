@@ -5,6 +5,25 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.9.0 — 2026-12-19
+
+### Bedrock strata: Homebrew, pipx and Go
+
+- **The Bedrock capability scan now detects brew, pipx and go in strata**,
+  alongside the managers scanned before, with config paths for the raw file
+  editor (`/root/.config/homebrew/brew.env`, `/root/.config/pipx/config`,
+  `/root/.config/go/env`) and install commands (`brew install`,
+  `pipx install`, `go install`).
+- **Their checklists are root-aware**: the Homebrew checklist writes the
+  stratum's `/root/.config/homebrew/brew.env` (host: the root-compat env file
+  as before); the pipx and Go checklists write
+  `/root/.config/pipx/config` and `/root/.config/go/env` under the stratum
+  root, with `$HOME` values inside the file rewritten to the stratum's
+  `/root` (as for the other language managers).
+- `PM_STRATUM_TAGS` lists brew, pipx and go too.
+- Tests updated (`tests/test-bedrock-stratum-config-checklists.sh`,
+  `tests/test-bedrock-full-strata-integration.sh`).
+
 ## 1.8.0 — 2026-12-19
 
 ### Bedrock strata: apt-fast, aptitude, yay, paru and snap
