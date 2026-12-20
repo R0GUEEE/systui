@@ -10165,6 +10165,15 @@ EOF
 }
 
 # ---- Advanced: Services (systemd-focused) ------------------------------------
+# Unit names for the systemd drop-in/timer helpers below: no path separators or
+# whitespace, so they cannot escape /etc/systemd/system.
+svc_adv_valid_name() {
+    case "${1:-}" in
+        ''|*/*|*[[:space:]]*|*..*) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
 menu_svc_advanced() {
     while true; do
         local c
@@ -10181,11 +10190,13 @@ menu_svc_advanced() {
             override)
                 local s pol rs
                 s=$(tui_input "Override" "Service name:" "") || continue; [ -z "$s" ] && continue
+                svc_adv_valid_name "$s" || { tui_msg "Invalid service" "Use a plain unit name (letters, digits, . _ - @)."; continue; }
                 pol=$(tui_radio "Restart policy" "Restart=$s (SPACE to select):" \
                     on-failure "on-failure (recommended)" on \
                     always     "always" off \
                     no         "no (never auto-restart)" off) || continue
                 rs=$(tui_input "Override" "RestartSec (delay before restart, seconds):" "5") || continue
+                [[ "$rs" =~ ^[0-9]+$ ]] || { tui_msg "Invalid RestartSec" "RestartSec must be a whole number of seconds."; continue; }
                 mkdir -p "/etc/systemd/system/$s.service.d"
                 printf '[Service]\nRestart=%s\nRestartSec=%s\n' "$pol" "$rs" \
                     > "/etc/systemd/system/$s.service.d/systui-restart.conf"
@@ -10194,9 +10205,16 @@ menu_svc_advanced() {
             limits)
                 local s cq mm
                 s=$(tui_input "Limits" "Service name:" "") || continue; [ -z "$s" ] && continue
+                svc_adv_valid_name "$s" || { tui_msg "Invalid service" "Use a plain unit name (letters, digits, . _ - @)."; continue; }
                 cq=$(tui_input "Limits" "CPUQuota %% (e.g. 50; blank = no CPU limit):" "") || continue
                 mm=$(tui_input "Limits" "MemoryMax (e.g. 512M, 2G; blank = no RAM limit):" "") || continue
                 [ -z "$cq" ] && [ -z "$mm" ] && continue
+                if [ -n "$cq" ]; then
+                    [[ "$cq" =~ ^[0-9]{1,3}$ ]] && [ "$cq" -ge 1 ] && [ "$cq" -le 100 ] || { tui_msg "Invalid CPUQuota" "CPUQuota is a percentage from 1 to 100."; continue; }
+                fi
+                if [ -n "$mm" ]; then
+                    [[ "$mm" =~ ^[0-9]+[KMGTP]?$ ]] || { tui_msg "Invalid MemoryMax" "Use a size such as 512M or 2G."; continue; }
+                fi
                 mkdir -p "/etc/systemd/system/$s.service.d"
                 {
                     echo "[Service]"
@@ -10211,8 +10229,14 @@ menu_svc_advanced() {
             mktimer)
                 local n cal x
                 n=$(tui_input "Timer 1/3" "Task name (no spaces):" "mytask") || continue
+                svc_adv_valid_name "$n" || { tui_msg "Invalid task name" "Use a plain unit name (letters, digits, . _ - @)."; continue; }
                 x=$(tui_input "Timer 2/3" "Command to run (absolute path):" "/usr/local/bin/mytask.sh") || continue
                 cal=$(tui_input "Timer 3/3" "OnCalendar schedule, e.g.:\n  daily | weekly | *-*-* 03:00:00 | Mon *-*-* 09:00" "daily") || continue
+                [ -n "$x" ] && [ -n "$cal" ] || continue
+                # Values go into unit files line by line; a newline would inject
+                # another directive.
+                case "$x" in *$'\n'*|*$'\r'*) tui_msg "Invalid command" "The command must be one line."; continue ;; esac
+                case "$cal" in *$'\n'*|*$'\r'*) tui_msg "Invalid schedule" "The OnCalendar value must be one line."; continue ;; esac
                 cat > "/etc/systemd/system/$n.service" <<EOF
 [Unit]
 Description=systui scheduled task: $n

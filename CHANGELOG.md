@@ -5,6 +5,30 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.18.0 — 2026-12-20
+
+### Services menu fixes
+
+- **One provider list on the Services front door.** The Services menu repeated
+  the active provider as its own entry (the provider row is already marked
+  `[active]`, and its admin menu has "Manage services") and opened a nested
+  "Init systems" screen listing the same five providers and diagnostics again.
+  The front door now shows the five provider rows, launch/boot command
+  configuration, boot analysis, diagnostics and advanced settings; the
+  Init-systems picker remains the Shell Managers → initmgr destination.
+- **Advanced service settings validate what they write into unit files.**
+  `menu_svc_advanced` accepted any text as a service/timer name (a value like
+  `../../x` escaped `/etc/systemd/system`) and wrote `RestartSec`, `CPUQuota`,
+  `MemoryMax`, `ExecStart` and `OnCalendar` values as-is. Names must now be
+  plain unit names (no `/`, whitespace or `..`), `RestartSec` a whole number,
+  `CPUQuota` 1-100, `MemoryMax` a size such as `512M`, and the timer command
+  and schedule must be one line each.
+- **Service creation rejects multi-line description/command values** (they are
+  written into unit files as directives) and validates a non-empty `User=`.
+- **A custom default boot target is validated** as a unit name instead of
+  being passed to `systemctl set-default` / `ln -sfn` unchecked.
+- Tests: new `tests/test-services-menu.sh` (14 checks).
+
 ## 1.17.0 — 2026-12-20
 
 ### Users menu fixes

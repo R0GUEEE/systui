@@ -233,9 +233,19 @@ systui_service_create_menu() { # <provider>
     desc=$(tui_input "Create service" "Description:" "$name service") || return 0
     command=$(tui_input "Create service" "Command to run:" "/usr/bin/$name") || return 0
     [ -n "$command" ] || return 0
+    # These values are written into unit files as-is; a newline would start a
+    # new directive line.
+    case "$desc" in *$'\n'*|*$'\r'*) tui_msg "Invalid description" "The description must be one line."; return 1 ;; esac
+    case "$command" in *$'\n'*|*$'\r'*) tui_msg "Invalid command" "The command must be one line."; return 1 ;; esac
     case "$provider" in
         systemd)
             user=$(tui_input "Create systemd service" "User (blank = root):" "") || true
+            if [ -n "$user" ]; then
+                if declare -F sysconfig_valid_token >/dev/null 2>&1 && ! sysconfig_valid_token "$user"; then
+                    tui_msg "Invalid user" "Unsafe user name: $user"; return 1
+                fi
+                case "$user" in *$'\n'*|*$'\r'*) tui_msg "Invalid user" "Unsafe user name: $user"; return 1 ;; esac
+            fi
             path="/etc/systemd/system/$name.service"
             cat > "$path" <<EOF
 [Unit]
@@ -354,7 +364,14 @@ systui_systemd_target_menu() {
     local c target
     tui_capture_menu c tui_menu_no_tags "systemd default target" "Choose default boot target:" multi-user.target "multi-user.target" graphical.target "graphical.target" rescue.target "rescue.target" emergency.target "emergency.target" custom "Custom target" back "Back" || return $?
     [ "$c" = back ] && return 0
-    if [ "$c" = custom ]; then target=$(tui_input "Default target" "Target name:" "") || return 0; else target="$c"; fi
+    if [ "$c" = custom ]; then
+        target=$(tui_input "Default target" "Target name (e.g. mytarget.target):" "") || return 0
+        case "$target" in
+            ''|*/*|*[[:space:]]*|*..*) tui_msg "Invalid target" "Use a unit name such as mytarget.target."; return 1 ;;
+        esac
+    else
+        target="$c"
+    fi
     [ -n "$target" ] || return 0
     if command -v systemctl >/dev/null 2>&1; then systemctl set-default "$target" 2>/dev/null || ln -sfn "/usr/lib/systemd/system/$target" /etc/systemd/system/default.target
     else ln -sfn "/usr/lib/systemd/system/$target" /etc/systemd/system/default.target; fi
@@ -522,29 +539,28 @@ menu_services() {
     while true; do
         systui_init_refresh
         current="${SYSTUI_INIT_PROVIDER:-${INIT:-unknown}}"
+        # One list of providers: the active provider is the row marked [active]
+        # (its admin menu has "Manage services"), so a separate "active" entry
+        # and the initmgr screen with the same provider rows are not repeated.
         opts=()
-        opts+=(active "Manage active provider — $(systui_init_name "$current")")
         for p in systemd openrc runit sysvinit busybox; do
             label=$(systui_init_provider_status_line "$p" "$current")
             opts+=("$p" "$label")
         done
-        opts+=(initmgr "Init systems — install, switch and provider configuration" \
+        opts+=(runtime "Launch/boot command configuration" \
               boot "Boot/runlevel/target analysis" \
               diagnostics "Diagnostics and provider detection" \
-              advanced "Legacy advanced service settings" \
+              advanced "Advanced service settings (systemd drop-ins, timers)" \
               back "Back")
         tui_capture_menu c tui_menu_no_tags "Services & Init Systems [active: $current]" \
             "Full service lifecycle, init-provider installation/switching, boot configuration, logs and service definitions:" \
             "${opts[@]}" || return $?
         case "$c" in
-            active)
-                case "$current" in systemd|openrc|runit|sysvinit|busybox) systui_service_manage_menu "$current" ;; *) tui_msg "Services" "No supported active provider detected." ;; esac
-                ;;
             systemd|openrc|runit|sysvinit|busybox) systui_init_provider_admin_menu "$c" ;;
-            initmgr) menu_init_manager ;;
+            runtime) if declare -F menu_shell_runtime_commands >/dev/null 2>&1; then menu_shell_runtime_commands; else tui_msg "Runtime" "Runtime command manager is unavailable."; fi ;;
             boot) systui_services_boot_analysis ;;
             diagnostics) systui_services_diagnostics ;;
-            advanced) if declare -F menu_svc_advanced >/dev/null 2>&1; then menu_svc_advanced; else tui_msg "Advanced services" "Legacy advanced service settings are unavailable."; fi ;;
+            advanced) if declare -F menu_svc_advanced >/dev/null 2>&1; then menu_svc_advanced; else tui_msg "Advanced services" "Advanced service settings are unavailable."; fi ;;
             back|'') return 0 ;;
         esac
     done
