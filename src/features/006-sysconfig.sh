@@ -10681,9 +10681,11 @@ perf_tuned() {
 
 
 # ---- File managers -----------------------------------------------------------
-fm_home() {
-    local u="$1"
-    getent passwd "$u" 2>/dev/null | cut -d: -f6
+fm_home() { # <user> -> home; returns 1 when the user does not exist
+    local u="$1" h
+    h=$(getent passwd "$u" 2>/dev/null | cut -d: -f6)
+    [ -n "$h" ] || return 1
+    printf '%s\n' "$h"
 }
 
 fm_target_user() {
@@ -10691,6 +10693,13 @@ fm_target_user() {
     u=$(tui_input "Target user" "Configure file manager for which user?" "$def") || return 1
     id "$u" >/dev/null 2>&1 || { tui_msg "Error" "User '$u' does not exist."; return 1; }
     printf '%s\n' "$u"
+}
+
+# Single-quote a value for the shell command string passed to fm_as_user.
+fm_sh_quote() {
+    local s="$1"
+    s=${s//\'/\'\\\'\'}
+    printf "'%s'" "$s"
 }
 
 fm_as_user() { # fm_as_user <user> <command>
@@ -10968,12 +10977,26 @@ fm_install() {
 }
 
 fm_remove() {
-    local fm="$1" pkg
+    local fm="$1" pkg bin
     pkg=$(fm_pkg_for "$fm")
-    command -v "$pkg" >/dev/null 2>&1 && pm_remove "$pkg"
+    # The package name map covers only some families; fall back to the binary
+    # name so the active package manager is still asked to remove it.
+    [ -n "$pkg" ] || pkg="$fm"
+    if command -v "$pkg" >/dev/null 2>&1; then
+        pm_remove "$pkg" >/dev/null 2>&1 || true
+    fi
+    # A cargo-installed binary lives outside the package database.
+    bin=$(command -v "$fm" 2>/dev/null || true)
+    case "$bin" in
+        */.cargo/bin/*) rm -f "$bin" ;;
+    esac
     [ -x /root/.cargo/bin/"$fm" ] && rm -f /root/.cargo/bin/"$fm"
     [ "$fm" = tere ] && rm -f /usr/local/bin/tere
-    tui_msg "Removed" "Removal completed for $fm. User configuration was preserved."
+    if command -v "$fm" >/dev/null 2>&1; then
+        tui_msg "Removal" "$fm is still installed — the package manager did not remove it.\nUser configuration was preserved."
+    else
+        tui_msg "Removed" "Removal completed for $fm. User configuration was preserved."
+    fi
 }
 
 fm_write_default_config() {
@@ -10983,6 +11006,7 @@ fm_write_default_config() {
     [ -n "$h" ] || return 0
     case "$fm" in
         lf)
+            fm_backup_config "$h/.config/lf/lfrc"
             fm_as_user "$u" "mkdir -p ~/.config/lf; cat > ~/.config/lf/lfrc <<'EOF'
 set hidden true
 set drawbox true
@@ -11001,6 +11025,7 @@ cmd open \${{
 EOF"
             ;;
         mc)
+            fm_backup_config "$h/.config/mc/ini"
             fm_as_user "$u" "mkdir -p ~/.config/mc ~/.local/share/mc/skins; cat > ~/.config/mc/ini <<'EOF'
 [Midnight-Commander]
 skin=default
@@ -11034,6 +11059,7 @@ EOF"
             fm_configure_tere_shells "$u"
             ;;
         yazi)
+            fm_backup_config "$h/.config/yazi/yazi.toml"; fm_backup_config "$h/.config/yazi/keymap.toml"
             fm_as_user "$u" "mkdir -p ~/.config/yazi; cat > ~/.config/yazi/yazi.toml <<'EOF'
 [manager]
 show_hidden = true
@@ -11060,6 +11086,7 @@ export NNN_PLUG='f:finder;o:fzopen;p:preview-tui;d:diffs;t:nmount'
 EOF"
             ;;
         vifm)
+            fm_backup_config "$h/.config/vifm/vifmrc"
             fm_as_user "$u" "mkdir -p ~/.config/vifm; cat > ~/.config/vifm/vifmrc <<'EOF'
 set vicmd=vim
 set syscalls
@@ -12577,8 +12604,11 @@ fm_plugins_search() { # <fm>
     [ -n "$q" ] || return 0
     reg="$SYSTUI_TMP/fmreg.$fm"; fm_plugin_registry "$fm" > "$reg"
     hits="$SYSTUI_TMP/fmhits.$fm"
+    # Literal, case-insensitive substring match: the query is user text, not a
+    # regular expression (a "[" used to make awk fail with a bad-regex error).
     awk -F'\t' -v q="$(printf '%s' "$q" | tr '[:upper:]' '[:lower:]')" '
-        tolower($3) ~ q || tolower($6) ~ q || tolower($2) ~ q
+        BEGIN { q = tolower(q) }
+        index(tolower($3), q) || index(tolower($6), q) || index(tolower($2), q)
     ' "$reg" > "$hits"
     if [ ! -s "$hits" ]; then
         tui_msg "No matches" "No $fm add-on matched \"$q\"."
@@ -12659,13 +12689,32 @@ fm_plugins_remove() { # <fm>
 }
 
 fm_plugins_custom() {
-    local fm="$1" u h url name dest
+    local fm="$1" u h url repo name dest qrepo qdest
     u=$(fm_target_user) || return 0; h=$(fm_home "$u")
-    url=$(tui_input "Custom GitHub add-on" "Git repository URL:" "https://github.com/") || return 0
-    [ "$url" != "https://github.com/" ] || return 0
-    name=$(basename "$url" .git); dest="$h/.config/$fm/plugins/$name"
+    url=$(tui_input "Custom GitHub add-on" "GitHub repository (owner/repo or https://github.com/owner/repo):" "owner/repo") || return 0
+    [ -n "$url" ] || return 0
+    # Accept the common URL form, then require a plain owner/repo that passes
+    # the same validator the catalogue rows go through.
+    repo="$url"
+    case "$repo" in
+        https://github.com/*) repo=${repo#https://github.com/} ;;
+        http://github.com/*)  repo=${repo#http://github.com/} ;;
+        github.com/*)         repo=${repo#github.com/} ;;
+    esac
+    repo=${repo%.git}
+    repo=${repo%/}
+    fm_plugin_valid_repo "$repo" || {
+        tui_msg "Invalid repository" "Use a GitHub repository in owner/repo form:\n  owner/repo\n  https://github.com/owner/repo"
+        return 0
+    }
+    name=${repo#*/}
+    case "$name" in ''|.|..|*[!A-Za-z0-9._-]*) tui_msg "Invalid repository" "The repository name is not usable."; return 0 ;; esac
+    dest=".config/$fm/plugins/$name"
+    fm_plugin_valid_dest "$fm" "$dest" || { tui_msg "Invalid" "Refusing unsafe add-on destination: $dest"; return 0; }
+    dest="$h/$dest"
     command -v git >/dev/null 2>&1 || pm_install git
-    fm_as_user "$u" "mkdir -p ~/.config/$fm/plugins; git clone --depth 1 '$url' ~/.config/$fm/plugins/'$name'" \
+    qrepo=$(fm_sh_quote "$repo"); qdest=$(fm_sh_quote ".config/$fm/plugins/$name")
+    fm_as_user "$u" "mkdir -p \"\$HOME/.config/$fm/plugins\"; git clone --depth 1 https://github.com/$qrepo.git \"\$HOME\"/$qdest" \
         && tui_msg "Installed" "$name installed at $dest"
 }
 

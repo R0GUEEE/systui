@@ -5,6 +5,33 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.16.1 — 2026-12-20
+
+### File managers menu fixes
+
+- **Install custom Git repository validates and quotes its input.**
+  `fm_plugins_custom` pasted the typed URL into a single-quoted command handed
+  to `fm_as_user`, so a value like
+  `https://github.com/ok/repo'; touch /tmp/x/PWNED #` executed the injected
+  command. It now accepts `owner/repo` or a GitHub URL, requires the result to
+  pass `fm_plugin_valid_repo`, rejects `.`/`..` names, checks the destination
+  with `fm_plugin_valid_dest` and builds the command through the new
+  `fm_sh_quote` single-quote helper.
+- **Plugin search is a literal substring match.** It passed the query to awk
+  as a regex (`~ q`), so `[` produced `bad regex` and found nothing; it now
+  uses `index(tolower(...), q)`.
+- **"Write recommended default configuration" backs up first.** It overwrote
+  lfrc, `mc/ini`, `yazi.toml` + `keymap.toml` and `vifmrc` with `cat >` and
+  never called `fm_backup_config`; the four branches now create the same
+  `.systui.bak.<stamp>` backup the configure menus do.
+- **`fm_home` returns failure for an unknown user** (it was another
+  `getent | cut` pipeline whose status was always 0).
+- **`fm_remove` reports truthfully.** It falls back to the binary name when the
+  package-name map has no entry (yazi/tere on xbps/zypper/emerge), removes a
+  cargo-installed binary found in `PATH`, and says so when the tool is still
+  installed after the package manager ran.
+- Tests: new `tests/test-file-managers-menu.sh` (16 checks).
+
 ## 1.16.0 — 2026-12-20
 
 ### Editors menu fixes
