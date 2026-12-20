@@ -245,7 +245,8 @@ bedrock_stratum_pm_menu() { # <stratum>
             autoremove "Autoremove orphaned packages" \
             clean "Clean package caches" \
             audit "Verify package database" \
-            config "Edit stratum package configuration" \
+            config "Configuration options (SPACE to select)" \
+            edit "Edit stratum package configuration file" \
             back "Back") || return 0
         local p t q
         case "$c" in
@@ -324,6 +325,15 @@ bedrock_stratum_pm_menu() { # <stratum>
                 bedrock_stratum_pm_view "Audit $st [$pm]" "$st" "$(bedrock_stratum_pm_command "$st" "$pm" audit)" || true
                 ;;
             config)
+                # Same native-manager checklist as the host, rooted at the
+                # stratum's configuration files.
+                if declare -F pm_stratum_advanced_menu >/dev/null 2>&1; then
+                    pm_stratum_advanced_menu "$st" "$pm" || true
+                else
+                    tui_msg "Stratum configuration" "The configuration checklists are unavailable."
+                fi
+                ;;
+            edit)
                 bedrock_stratum_pm_edit_config "$st" "$pm" || true
                 ;;
         esac

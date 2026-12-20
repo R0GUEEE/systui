@@ -3876,8 +3876,9 @@ pm_adv_write_block() { # <file> <marker> <content-on-stdin>
 }
 
 pm_adv_apt() {
-    local f=/etc/apt/apt.conf.d/90systui-advanced o limit
-    o=$(tui_check "APT — configuration" "SPACE toggles, ENTER writes $f:" \
+    local root="${PM_ADV_ROOT:-}" f o limit
+    f="$root/etc/apt/apt.conf.d/90systui-advanced"
+    o=$(tui_check "${PM_ADV_PREFIX:-}APT — configuration" "SPACE toggles, ENTER writes $f:" \
         norecommends  "Do not install recommended packages" "$(pm_adv_state grep -q 'APT::Install-Recommends "false"' "$f")" \
         nosuggests    "Do not install suggested packages" "$(pm_adv_state grep -q 'APT::Install-Suggests "false"' "$f")" \
         autoremove    "Remove unused dependencies automatically" "$(pm_adv_state grep -q 'APT::Get::AutomaticRemove "true"' "$f")" \
@@ -3929,7 +3930,7 @@ pm_adv_apt() {
         pm_adv_has "$o" quiet         && echo 'quiet "1";'
         pm_adv_has "$o" color         && echo 'APT::Color "true";'
     } > "$f"
-    if command -v apt-config >/dev/null 2>&1 && ! apt-config dump >/dev/null 2>&1; then
+    if [ -z "$root" ] && command -v apt-config >/dev/null 2>&1 && ! apt-config dump >/dev/null 2>&1; then
         rm -f "$f"
         tui_msg "Rejected" "APT rejected the generated configuration; it was removed."
         return 1
@@ -4082,8 +4083,9 @@ pm_adv_nala() {
 }
 
 pm_adv_pacman() {
-    local f=/etc/pacman.conf o n
-    o=$(tui_check "pacman — configuration" "SPACE toggles, ENTER applies to $f:" \
+    local root="${PM_ADV_ROOT:-}" f o n
+    f="$root/etc/pacman.conf"
+    o=$(tui_check "${PM_ADV_PREFIX:-}pacman — configuration" "SPACE toggles, ENTER applies to $f:" \
         color         "Colour output" "$(pm_adv_state grep -qE '^Color$' "$f")" \
         candy         "ILoveCandy progress bar" "$(pm_adv_state grep -qE '^ILoveCandy' "$f")" \
         verbose       "Verbose package lists" "$(pm_adv_state grep -qE '^VerbosePkgLists' "$f")" \
@@ -4296,9 +4298,9 @@ pm_adv_paru() {
 }
 
 pm_adv_dnf() { # also serves yum
-    local mgr="${1:-dnf}" f o n excl
-    [ "$mgr" = yum ] && f=/etc/yum.conf || f=/etc/dnf/dnf.conf
-    o=$(tui_check "$mgr — configuration" "SPACE toggles, ENTER applies to $f:" \
+    local mgr="${1:-dnf}" root="${PM_ADV_ROOT:-}" f o n excl
+    if [ "$mgr" = yum ]; then f="$root/etc/yum.conf"; else f="$root/etc/dnf/dnf.conf"; fi
+    o=$(tui_check "${PM_ADV_PREFIX:-}$mgr — configuration" "SPACE toggles, ENTER applies to $f:" \
         fastest    "Use the fastest mirror" "$(pm_adv_state grep -q '^fastestmirror=True' "$f")" \
         parallel   "Parallel downloads (max_parallel_downloads)" "$(pm_adv_state grep -q '^max_parallel_downloads' "$f")" \
         weak       "Skip weak dependencies (leaner installs)" "$(pm_adv_state grep -q '^install_weak_deps=False' "$f")" \
@@ -4357,8 +4359,9 @@ pm_adv_dnf() { # also serves yum
 }
 
 pm_adv_zypper() {
-    local f=/etc/zypp/zypp.conf g=/etc/zypp/zypper.conf o
-    o=$(tui_check "zypper — configuration" "SPACE toggles, ENTER applies to $f and $g:" \
+    local root="${PM_ADV_ROOT:-}" f g o
+    f="$root/etc/zypp/zypp.conf"; g="$root/etc/zypp/zypper.conf"
+    o=$(tui_check "${PM_ADV_PREFIX:-}zypper — configuration" "SPACE toggles, ENTER applies to $f and $g:" \
         keeppackages   "Keep downloaded packages" "$(pm_adv_state grep -q '^commit.downloadMode' "$f")" \
         norecommends   "Do not install recommended packages" "$(pm_adv_state grep -q '^installRecommends *= *no' "$f")" \
         gpgcheck       "Require GPG signatures" "$(pm_adv_state grep -q '^gpgCheck *= *on' "$f")" \
@@ -4371,7 +4374,7 @@ pm_adv_zypper() {
         autoimportkeys "Import trusted GPG keys automatically" "$(pm_adv_state grep -q '^autoImportKeys *= *true' "$g")" \
         verify         "Install only required packages (solver.onlyRequires)" "$(pm_adv_state grep -q '^solver.onlyRequires' "$f")" \
         nodocs         "Skip documentation files" "$(pm_adv_state grep -q '^rpm.install.excludedocs *= *yes' "$f")") || return 0
-    mkdir -p /etc/zypp; [ -f "$f" ] || : > "$f"
+    mkdir -p "$(dirname "$f")"; [ -f "$f" ] || : > "$f"
     cp -a "$f" "$f.systui.bak.$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
     sed -i '/^commit.downloadMode/d;/^installRecommends/d;/^gpgCheck/d;/^multiversion/d;/^download.use_deltarpm/d;/^solver.allowVendorChange/d;/^solver.allowDowngrade/d;/^solver.onlyRequires/d;/^rpm.install.excludedocs/d' "$f"
     {
@@ -4409,19 +4412,22 @@ pm_adv_zypper() {
 }
 
 pm_adv_apk() {
-    local f=/etc/apk/repositories c=/etc/apk/cache o
-    o=$(tui_check "apk — configuration" "SPACE toggles, ENTER applies to $f and /etc/apk:" \
+    local root="${PM_ADV_ROOT:-}" f c o
+    f="$root/etc/apk/repositories"; c="$root/etc/apk/cache"
+    o=$(tui_check "${PM_ADV_PREFIX:-}apk — configuration" "SPACE toggles, ENTER applies to $f and $(dirname "$f"):" \
         cache        "Enable the local package cache" "$(pm_adv_state test -L "$c")" \
         community    "Enable the community repository" "$(pm_adv_state grep -q '^[^#].*community' "$f")" \
         edgemain     "Enable the edge/main repository" "$(pm_adv_state grep -q '^[^#].*edge/main' "$f")" \
         edgetesting  "Enable the edge/testing repository" "$(pm_adv_state grep -q '^[^#].*testing' "$f")" \
-        progress     "Show download progress" "$(pm_adv_state test -f /etc/apk/progress)" \
-        nointeractive "Never prompt during operations" "$(pm_adv_state test -f /etc/apk/no-interactive)" \
-        purge        "Purge configuration when removing packages" "$(pm_adv_state test -f /etc/apk/purge)") || return 0
+        progress     "Show download progress" "$(pm_adv_state test -f "$root/etc/apk/progress")" \
+        nointeractive "Never prompt during operations" "$(pm_adv_state test -f "$root/etc/apk/no-interactive")" \
+        purge        "Purge configuration when removing packages" "$(pm_adv_state test -f "$root/etc/apk/purge")") || return 0
     if pm_adv_has "$o" cache; then
-        mkdir -p /var/cache/apk
+        mkdir -p "$root/var/cache/apk"
         [ -L "$c" ] || ln -sf /var/cache/apk "$c"
-        command -v apk >/dev/null 2>&1 && apk cache sync >/dev/null 2>&1 || true
+        if [ -z "$root" ]; then
+            command -v apk >/dev/null 2>&1 && apk cache sync >/dev/null 2>&1 || true
+        fi
     else
         [ -L "$c" ] && rm -f "$c"
     fi
@@ -4431,15 +4437,16 @@ pm_adv_apk() {
         if pm_adv_has "$o" edgemain; then sed -i 's|^#\(.*edge/main.*\)$|\1|' "$f"; else sed -i 's|^\([^#].*edge/main.*\)$|#\1|' "$f"; fi
         if pm_adv_has "$o" edgetesting; then sed -i 's|^#\(.*testing.*\)$|\1|' "$f"; else sed -i 's|^\([^#].*testing.*\)$|#\1|' "$f"; fi
     fi
-    pm_adv_has "$o" progress      && : > /etc/apk/progress      || rm -f /etc/apk/progress
-    pm_adv_has "$o" nointeractive && : > /etc/apk/no-interactive || rm -f /etc/apk/no-interactive
-    pm_adv_has "$o" purge         && : > /etc/apk/purge          || rm -f /etc/apk/purge
+    pm_adv_has "$o" progress      && : > "$root/etc/apk/progress"      || rm -f "$root/etc/apk/progress"
+    pm_adv_has "$o" nointeractive && : > "$root/etc/apk/no-interactive" || rm -f "$root/etc/apk/no-interactive"
+    pm_adv_has "$o" purge         && : > "$root/etc/apk/purge"          || rm -f "$root/etc/apk/purge"
     tui_msg "Applied" "apk configuration updated.\nRepositories:\n$(grep -c '^[^#]' "$f" 2>/dev/null || echo 0) enabled, $(grep -c '^#' "$f" 2>/dev/null || echo 0) commented out."
 }
 
 pm_adv_xbps() {
-    local d=/etc/xbps.d f=/etc/xbps.d/00-systui.conf o v
-    o=$(tui_check "XBPS — configuration" "SPACE toggles, ENTER writes $f:" \
+    local root="${PM_ADV_ROOT:-}" d f o v
+    d="$root/etc/xbps.d"; f="$d/00-systui.conf"
+    o=$(tui_check "${PM_ADV_PREFIX:-}XBPS — configuration" "SPACE toggles, ENTER writes $f:" \
         cachedir    "Use a dedicated cache directory" "$(pm_adv_state grep -q '^cachedir' "$f")" \
         syslog      "Log operations to syslog" "$(pm_adv_state grep -q '^syslog=true' "$f")" \
         keepconf    "Preserve modified configuration files" "$(pm_adv_state grep -q '^preserve' "$f")" \
@@ -4472,8 +4479,9 @@ pm_adv_xbps() {
 }
 
 pm_adv_emerge() {
-    local f=/etc/portage/make.conf o n
-    o=$(tui_check "Portage — configuration" "SPACE toggles, ENTER applies to $f:" \
+    local root="${PM_ADV_ROOT:-}" f o n
+    f="$root/etc/portage/make.conf"
+    o=$(tui_check "${PM_ADV_PREFIX:-}Portage — configuration" "SPACE toggles, ENTER applies to $f:" \
         jobs       "Build several packages in parallel" "$(pm_adv_state grep -q '^MAKEOPTS' "$f")" \
         loadavg    "Limit parallelism by load average" "$(pm_adv_state grep -q 'load-average' "$f")" \
         ccache     "Enable ccache" "$(pm_adv_state grep -q 'ccache' "$f")" \
@@ -4502,6 +4510,31 @@ pm_adv_emerge() {
         pm_adv_has "$o" march      && printf 'COMMON_FLAGS="-march=native -O2 -pipe"\nCFLAGS="${COMMON_FLAGS}"\nCXXFLAGS="${COMMON_FLAGS}"\n'
     } | pm_adv_write_block "$f" portage
     tui_msg "Applied" "$f updated inside a managed systui block.\nA timestamped backup was written alongside it."
+}
+
+# opkg is the package manager of a Bedrock OpenWrt/Entware stratum (and other
+# embedded strata); its configuration is <root>/etc/opkg/opkg.conf.
+pm_adv_opkg() {
+    local root="${PM_ADV_ROOT:-}" f o
+    f="$root/etc/opkg/opkg.conf"
+    o=$(tui_check "${PM_ADV_PREFIX:-}opkg — configuration" "SPACE toggles, ENTER applies to $f:" \
+        signature  "Require valid package signatures (option check_signature)" "$(pm_adv_state grep -qE '^option[[:space:]]+check_signature' "$f")" \
+        forcespace "Install even when disk space looks low (option force_space)" "$(pm_adv_state grep -qE '^option[[:space:]]+force_space' "$f")" \
+        nodeps     "Skip dependency checks (option nodeps)" "$(pm_adv_state grep -qE '^option[[:space:]]+nodeps' "$f")") || return 0
+    mkdir -p "$(dirname "$f")"; [ -f "$f" ] || : > "$f"
+    cp -a "$f" "$f.systui.bak.$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
+    pm_adv_opkg_toggle() { # <option-name> <1|0>
+        if [ "$2" = 1 ]; then
+            grep -qE "^option[[:space:]]+$1" "$f" || echo "option $1" >> "$f"
+        else
+            sed -i -E "/^option[[:space:]]+$1([[:space:]]|\$)/d" "$f"
+        fi
+    }
+    pm_adv_opkg_toggle check_signature "$(pm_adv_has "$o" signature && echo 1 || echo 0)"
+    pm_adv_opkg_toggle force_space     "$(pm_adv_has "$o" forcespace && echo 1 || echo 0)"
+    pm_adv_opkg_toggle nodeps          "$(pm_adv_has "$o" nodeps && echo 1 || echo 0)"
+    unset -f pm_adv_opkg_toggle
+    tui_msg "Applied" "$f updated.\nA timestamped backup was written alongside it."
 }
 
 pm_adv_flatpak() {
@@ -5035,6 +5068,7 @@ pm_advanced_menu() { # <manager-id>
         apk)                       pm_adv_apk ;;
         xbps)                      pm_adv_xbps ;;
         emerge)                    pm_adv_emerge ;;
+        opkg)                      pm_adv_opkg ;;
         flatpak)                   pm_adv_flatpak ;;
         snap)                      pm_adv_snap ;;
         nix)                       pm_adv_nix ;;
@@ -5043,6 +5077,28 @@ pm_advanced_menu() { # <manager-id>
         native)                    pm_advanced_menu "$PM" ;;
         *) tui_msg "Configuration" "No configuration checklist is defined for $1." ; return 1 ;;
     esac
+}
+
+# Native managers whose configuration checklist can run against a Bedrock
+# stratum's own configuration files (PM_ADV_ROOT).
+PM_STRATUM_NATIVE_TAGS='apt pacman dnf yum zypper apk xbps emerge opkg'
+
+# Run a native-manager configuration checklist against a Bedrock stratum instead
+# of the host. The checklist functions read their root from PM_ADV_ROOT and the
+# title prefix from PM_ADV_PREFIX; both live only for the duration of the call
+# (the subshell), so a stratum edit never leaks into a host checklist.
+pm_stratum_advanced_menu() { # <stratum> <manager>
+    local st="$1" pm="$2" root
+    root="/bedrock/strata/$st"
+    if [ ! -d "$root" ]; then
+        tui_msg "Bedrock stratum" "No Bedrock stratum directory at $root."
+        return 1
+    fi
+    case " $PM_STRATUM_NATIVE_TAGS " in
+        *" $pm "*) ;;
+        *) tui_msg "Stratum configuration" "No configuration checklist is defined for $pm in stratum $st." ; return 1 ;;
+    esac
+    ( PM_ADV_ROOT="$root" PM_ADV_PREFIX="[$st] " pm_advanced_menu "$pm" )
 }
 
 # ---- Per-manager install menus ----------------------------------------------

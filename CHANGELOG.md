@@ -5,6 +5,33 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.6.0 — 2026-12-19
+
+### Bedrock strata configuration checklists
+
+- **Each Bedrock stratum's native package manager gets the same
+  space-to-select configuration checklist as the host**, evaluated against the
+  stratum's own files under `/bedrock/strata/<stratum>/etc/…` instead of the
+  host's `/etc`. The runtime native checklists (APT, pacman, DNF/YUM, zypper,
+  apk, XBPS, Portage/emerge and the new opkg checklist) read their root from
+  `PM_ADV_ROOT` and their title from `PM_ADV_PREFIX`; both are empty for the
+  host, so the host menus are unchanged.
+- **The Bedrock stratum manager menu** (`091-bedrock-full-strata-integration.sh`)
+  opens the checklist from *Configuration options (SPACE to select)*; the raw
+  configuration editor moved to its own *View/edit `<manager>` configuration
+  file* entry. The per-stratum utility menu in
+  `016-bedrock-strata-pm-menu.sh` has the same split (`config` = checklist,
+  `edit` = raw file editor).
+- **New opkg checklist** (`/etc/opkg/opkg.conf`): `check_signature`,
+  `force_space`, `nodeps` — opkg is the package manager of OpenWrt/Entware
+  strata and is not part of the host Package Managers list.
+- `pm_stratum_advanced_menu <stratum> <manager>` refuses an unknown stratum or
+  a manager without a checklist with a message, and runs the checklist in a
+  subshell so `PM_ADV_ROOT` never leaks into a later host checklist.
+- Tests: new `tests/test-bedrock-stratum-config-checklists.sh` (static wiring,
+  rooted writes with `PM_ADV_ROOT`, title prefix, opkg options, host
+  isolation).
+
 ## 1.5.1 — 2026-12-19
 
 ### Package Managers install checklist

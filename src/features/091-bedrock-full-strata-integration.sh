@@ -151,19 +151,29 @@ bedrock_systui_manager_menu() { # <stratum> <manager> <class> <config>
     local st="$1" pm="$2" class="$3" cfg="$4" c pkgs cmd out
     while true; do
         c=$(tui_menu "Bedrock: $st [$pm]" "Detected in stratum '$st' ($class manager)." \
+            config "Configuration options (SPACE to select)" \
             install "Install package(s) with $pm" \
-            config "View/edit $pm configuration" \
+            file "View/edit $pm configuration file" \
             shell "Open shell in $st" \
             refresh "Rescan all Bedrock strata" \
             back "Back") || return 0
         case "$c" in
+            config)
+                # Native managers get the same space-to-select checklist as the
+                # host, evaluated against the stratum's own configuration files.
+                if declare -F pm_stratum_advanced_menu >/dev/null 2>&1; then
+                    pm_stratum_advanced_menu "$st" "$pm" || true
+                else
+                    tui_msg "Stratum configuration" "The configuration checklists are unavailable."
+                fi
+                ;;
             install)
                 pkgs=$(tui_input "Install via $st/$pm" "Package names:" "") || continue
                 bedrock_systui_valid_packages "$pkgs" || { tui_msg "Invalid packages" "Use package-name tokens only."; continue; }
                 cmd=$(bedrock_systui_install_command "$pm" "$pkgs") || { tui_msg "Unsupported" "No install mapping for $pm."; continue; }
                 run_cmd "Install in Bedrock stratum $st via $pm" bedrock_systui_exec "$st" "$cmd" || true
                 ;;
-            config)
+            file)
                 if [ -n "$cfg" ] && [ -r "$(bedrock_systui_stratum_root "$st")$cfg" ]; then
                     c=$(tui_menu "$st/$pm config" "Path: $cfg" view "View config" edit "Edit config" back "Back") || continue
                     case "$c" in

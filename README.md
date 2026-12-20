@@ -1131,7 +1131,11 @@ SPACE-to-select checklists), then one entry per manager with its installed
 state: APT, apt-fast, Nala, aptitude, pacman, yay, paru, DNF, YUM, zypper, apk,
 XBPS, Portage, Flatpak, Snap, Nix, Homebrew, pip, pipx, npm, pnpm, Yarn, Cargo,
 RubyGems, Composer and Go tools. Bedrock strata package managers appear as one
-extra entry when Bedrock is installed.
+extra entry when Bedrock is installed; each stratum's native manager (apt,
+pacman, dnf/yum, zypper, apk, XBPS, Portage, opkg) has the same
+**Configuration options (SPACE to select)** checklist as the host, rooted at
+`/bedrock/strata/<stratum>/etc/...` instead of the host's `/etc`, and a
+separate entry for raw file editing.
 
 Each manager opens its own menu — update, cache, diagnostics, install and the
 like — and its **Configuration options (SPACE to select)** entry opens a
