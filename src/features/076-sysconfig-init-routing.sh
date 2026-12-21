@@ -62,42 +62,5 @@ sysconfig_final_systemd_state() {
     fi
 }
 
-menu_init_manager() {
-    local c provider state
-    local -a opts
-    while true; do
-        sysconfig_refresh_init_state
-        provider=${SYSTUI_INIT_PROVIDER:-${INIT_PROVIDER:-unknown}}
-        opts=(status "Show detected init / PID 1 / runtime state")
-        if [ "$provider" = systemd ]; then
-            state=$(sysconfig_final_systemd_state 2>/dev/null || printf 'offline\n')
-            opts+=(systemd "Systemd Manager [$state]")
-        fi
-        opts+=(
-            services "Services manager"
-            switch "Switch init provider"
-            runtime "Launch / boot command configuration"
-            back "Back"
-        )
-        c=$(tui_menu "Init Manager  [provider: $provider]" \
-            "Init/provider configuration. Offline providers retain safe configuration operations." \
-            "${opts[@]}") || return 0
-        case "$c" in
-            status) sysconfig_init_summary ;;
-            systemd)
-                if [ "$provider" = systemd ] && declare -F menu_systemd_manager >/dev/null 2>&1; then
-                    menu_systemd_manager
-                else
-                    tui_msg "Systemd Manager" "Systemd is not the configured provider."
-                fi
-                ;;
-            services) menu_services ;;
-            switch) declare -F initswap_current >/dev/null 2>&1 && initswap_current || tui_msg "Init Manager" "Init switching is unavailable." ;;
-            runtime) declare -F menu_shell_runtime_commands >/dev/null 2>&1 && menu_shell_runtime_commands || tui_msg "Init Manager" "Runtime command configuration is unavailable." ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
-
 
 return 0 2>/dev/null || true

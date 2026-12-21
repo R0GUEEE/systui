@@ -10,13 +10,14 @@ bash -n "$base"
 bash -n "$route"
 bash -n "$final"
 
-grep -q 'menu_systemd_manager()' "$base"
-grep -q 'enable|disable|mask|unmask|preset' "$base"
-grep -q 'Daemon reload (online only)' "$base"
-grep -q 'Boot analysis (online only)' "$base"
+! grep -q '^menu_systemd_manager()' "$base"
+grep -q '^menu_systemd_manager()' "$final"
+for tag in enable disable mask unmask preset; do
+    grep -q "$tag \"" "$final" || { echo "missing $tag entry in final manager" >&2; exit 1; }
+done
+grep -q 'daemonreload \"Daemon reload\"' "$final"
+grep -q 'analyze \"Boot analysis\"' "$final"
 
-grep -q 'Systemd Manager \[\$state\]' "$route"
-grep -q 'menu_systemd_manager' "$route"
 
 grep -q 'Systemd Manager — root system' "$final"
 grep -q 'SYSTEMD_OFFLINE=1 systemctl' "$final"

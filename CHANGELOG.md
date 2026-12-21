@@ -5,6 +5,29 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.22.0 — 2026-12-20
+
+### Shadowed menu implementations removed
+
+The menu override audit found multiple definitions with no captured base; the
+later implementation is the one loaded by the feature stack. The superseded
+copies are gone:
+
+- `menu_bedrock_aok`: removed from `009-bedrock-aok.sh`; `012` is the live menu.
+- `menu_systemd_manager`: removed from `074-sysconfig-systemd-manager.sh`;
+  `079` is the live root-systemd manager.
+- `menu_init_manager`: removed from `073` and `076`; `113` is the live Init
+  systems menu.
+- `menu_rootfs`: removed from `003` and `028`; the iSH-AOK grouped menu in
+  `129` is the live Rootfs front door.
+- `menu_ios_linuxkit`: removed from `126`; `129` owns the Rootfs iOS-linuxkit
+  entry and front door.
+- `menu_rootfs_distro_managers`: removed from `003`; `134` owns the extended
+  manager menu.
+
+Tests now assert the final owners and source the final integration modules for
+runtime menu checks.
+
 ## 1.21.1 — 2026-12-20
 
 ### Dead menu override layers removed

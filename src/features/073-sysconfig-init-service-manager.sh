@@ -162,26 +162,6 @@ menu_services_manage() {
     done
 }
 
-menu_init_manager() {
-    local c
-    while true; do
-        detect_init 2>/dev/null || true
-        c=$(tui_menu "Init Manager  [current: ${INIT:-unknown}]" "Init-system management:" \
-            status "Show detected init / PID 1" \
-            switch "Switch init system (systemd/OpenRC/runit/SysVinit)" \
-            runtime "Configure launch / boot command" \
-            services "Open service manager" \
-            back "Back") || return 0
-        case "$c" in
-            status) sysconfig_init_summary ;;
-            switch) declare -F initswap_current >/dev/null 2>&1 && initswap_current || tui_msg "Init Manager" "Init switching is unavailable in this build." ;;
-            runtime) declare -F menu_shell_runtime_commands >/dev/null 2>&1 && menu_shell_runtime_commands || tui_msg "Init Manager" "Runtime command management is unavailable." ;;
-            services) menu_services ;;
-            back|"") return 0 ;;
-        esac
-    done
-}
-
 
 # Final authoritative Services layout with an explicit Manage submenu.
 return 0 2>/dev/null || true

@@ -22,6 +22,7 @@ tui_check() { printf '%s\n' "${SYSTUI_TEST_CHECK_RESULT:-}"; }
 
 # shellcheck source=../src/features/009-bedrock-aok.sh
 source "$PROJECT_DIR/src/features/009-bedrock-aok.sh"
+source "$PROJECT_DIR/src/features/012-bedrock-aok-system-manager.sh"
 
 check "dedicated Bedrock-AOK menu is exposed" declare -F menu_bedrock_aok
 check "install workflow is exposed" declare -F bedrock_aok_install

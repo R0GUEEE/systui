@@ -198,27 +198,3 @@ rootfs_download() {
     fi
 }
 
-# Rootfs management is consolidated in the Workbench; no separate Manage entry.
-menu_rootfs() {
-    while true; do
-        local c
-        c=$(tui_menu "Rootfs" "Mini root filesystems:" \
-            build "Build a new rootfs (guided)" \
-            download "Download a prebuilt rootfs (always tar.gz)" \
-            workbench "Chroot workbench (manage rootfs)" \
-            bootstrap "Bootstrap tools" \
-            distros "Distro managers" \
-            containers "Containers & virtualization" \
-            back "Back") || return 0
-        [ -n "$c" ] || return 0
-        case "$c" in
-            build) rootfs_builder || true ;;
-            download) rootfs_download || true ;;
-            workbench) menu_rootfs_workbench || true ;;
-            bootstrap) menu_rootfs_bootstrap_tools || true ;;
-            distros) menu_rootfs_distro_managers || true ;;
-            containers) menu_rootfs_containers || true ;;
-            back) return 0 ;;
-        esac
-    done
-}

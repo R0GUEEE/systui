@@ -58,6 +58,12 @@ log() { :; }
 . "$ROOT/src/features/133-rootfs-container-virt.sh"
 # shellcheck source=../src/features/134-rootfs-distro-managers-extended.sh
 . "$ROOT/src/features/134-rootfs-distro-managers-extended.sh"
+# The final Rootfs front door moved to the late iSH-AOK integration module.
+# shellcheck source=../src/features/129-ish-aok-sysconfig-integration.sh
+. "$ROOT/src/features/129-ish-aok-sysconfig-integration.sh"
+# The final Rootfs menu moved to the iSH-AOK integration layer (129).
+# shellcheck source=../src/features/129-ish-aok-sysconfig-integration.sh
+. "$ROOT/src/features/129-ish-aok-sysconfig-integration.sh"
 
 checks=0
 failures=0
@@ -256,7 +262,7 @@ dm_menu_links_engines() { declare -f menu_rootfs_distro_managers | grep -Fq 'men
 dm_menu_has_defaults() { declare -f menu_rootfs_distro_managers | grep -Fq 'rootfs_dm_settings_menu'; }
 dm_menu_has_bulk() { declare -f menu_rootfs_distro_managers | grep -Fq 'rootfs_dm_install_multiple_managers'; }
 dm_config_has_no_prefix() { ! declare -f rootfs_dm_config_menu | grep -Fq 'dm_install_prefix'; }
-rootfs_menu_has_no_manage() { ! declare -f menu_rootfs | grep -Eq '^\s+manage\)'; }
+rootfs_menu_has_single_manage() { declare -f menu_rootfs | grep -Fq 'manage "Use an existing rootfs — chroot workbench"' && declare -f menu_rootfs | grep -Fq 'menu_rootfs_manage'; }
 workbench_has_more() { declare -f rootfs_wb_menu_for | grep -Fq 'rootfs_wb_more_menu'; }
 engine_menus_share_impl() { declare -f cn_docker_menu | grep -Fq 'cn_engine_menu docker' &&
                             declare -f cn_podman_menu | grep -Fq 'cn_engine_menu podman'; }
@@ -267,7 +273,7 @@ check "distro-manager menu links the engine front door" dm_menu_links_engines
 check "distro-manager menu offers shared defaults" dm_menu_has_defaults
 check "distro-manager menu offers bulk install" dm_menu_has_bulk
 check "distro-manager config no longer repeats the install prefix" dm_config_has_no_prefix
-check "rootfs menu no longer offers the duplicate manage entry" rootfs_menu_has_no_manage
+check "rootfs menu has one manage entry routed to the workbench" rootfs_menu_has_single_manage
 check "workbench exposes the merged 'more' actions" workbench_has_more
 check "engine menu is shared by docker and podman" engine_menus_share_impl
 check "container menu is defined" fn_defined menu_rootfs_containers

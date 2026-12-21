@@ -3338,40 +3338,6 @@ systui_ioskit_pin_text() {
 # FRONT DOOR
 ###############################################################################
 
-# The front door is deliberately task-shaped: what a host can do to a guest
-# root filesystem, to a host build, and on Apple hardware. The previous flat
-# list had fourteen peer entries, which mixed a critical warning (an AArch64
-# host) in with a static guide page and pushed real actions past the dialog's
-# visible list height. Everything that was reachable is still reachable, one
-# group deep, and nothing was dropped.
-menu_ios_linuxkit() {
-    local c
-    systui_ioskit_load
-    systui_ioskit_cache_warm
-    while true; do
-        tui_capture_menu c tui_menu_no_tags "iOS-linuxkit configuration" \
-            "Configure iOS-linuxkit for iSH-AOK.\n\n$(systui_ioskit_state_summary)\n\n$(systui_ioskit_recommendation)" \
-            setup    "Install / configure — guided setup, profile and paths" \
-            guestfs  "Guest root filesystems — download any distro, import, run" \
-            aot      "AOT JIT — guided pipeline, stages and toolchain" \
-            verify   "Validate and release — gates, versions, packaging" \
-            status   "Status and diagnostics — host, source, tools, limits" \
-            settings "Settings — paths, branch, rootfs pin, session switches" \
-            about    "About iOS LinuxKit" \
-            back     "Back" || return $?
-        case "$c" in
-            setup)    systui_ioskit_setup_menu; systui_ioskit_cache_warm ;;
-            guestfs)  systui_ioskit_guestfs_menu; systui_ioskit_cache_warm ;;
-            aot)      menu_ios_linuxkit_aot ;;
-            verify)   systui_ioskit_verify_menu ;;
-            status)   systui_ioskit_status_menu ;;
-            settings) systui_ioskit_settings_menu ;;
-            about)    systui_ioskit_about ;;
-            back|'')  return 0 ;;
-        esac
-    done
-}
-
 # One short line that says what to do next, or what is already ready. It is
 # computed from real probes, so it cannot claim a state the host is not in.
 systui_ioskit_recommendation() {

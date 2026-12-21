@@ -495,33 +495,6 @@ bedrock_aok_info_menu() {
     esac
 }
 
-menu_bedrock_aok() {
-    local c status
-    while true; do
-        if bedrock_aok_installed; then status="installed ($(bedrock_aok_brl))"; else status="not installed"; fi
-        c=$(tui_menu "Bedrock-AOK" \
-            "Bedrock Linux for iSH-AOK — chroot/bind-mount implementation.\nStatus: $status" \
-            install   "Install Bedrock-AOK from the upstream template" \
-            strata    "Manage distributions / strata" \
-            features  "Additional features (SPACE-to-select)" \
-            rollback  "Rollback points" \
-            update    "Update Bedrock-AOK" \
-            info      "Reports, capabilities, version, tutorial" \
-            uninstall "Remove / unhijack Bedrock-AOK" \
-            back      "Back") || return 0
-        case "$c" in
-            back|"") return 0 ;;
-            install) bedrock_aok_install ;;
-            strata) bedrock_aok_strata_menu ;;
-            features) bedrock_aok_features_menu ;;
-            rollback) bedrock_aok_rollback_menu ;;
-            update) bedrock_aok_update_menu ;;
-            info) bedrock_aok_info_menu ;;
-            uninstall) bedrock_aok_uninstall_menu ;;
-        esac
-    done
-}
-
 ###############################################################################
 # Menu integration overlays
 #

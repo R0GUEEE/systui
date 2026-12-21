@@ -75,7 +75,7 @@ if grep -q '^menu_sysconfig()' "$module"; then
 fi
 pass 'iOS-linuxkit is owned by Rootfs and absent from Config'
 
-grep -Fq 'menu_ios_linuxkit' "$module" || fail 'iOS-linuxkit front door is missing'
+grep -q '^menu_ios_linuxkit()' "$integration" || fail 'iOS-linuxkit front door is missing from the Rootfs integration'
 grep -Fq 'systui_ioskit' "$module" || fail 'manager helpers are missing'
 grep -Fq 'rcarmo/ios-linuxkit' "$module" || fail 'upstream reference is missing'
 pass 'manager wiring'
@@ -87,6 +87,9 @@ export SYSTUI_IOSKIT_CONF="$tmp/ios-linuxkit.conf"
 export SYSTUI_TMP_ROOT="$tmp"
 # shellcheck disable=SC1090
 . "$module"
+# The Rootfs menu (including the iOS-linuxkit front door) is owned by the late
+# integration module, not by the manager module itself.
+. "$integration"
 
 # --- configuration round trip -------------------------------------------------
 systui_ioskit_conf_set IOSKIT_BRANCH develop || fail 'conf_set rejected a known key'
@@ -311,7 +314,7 @@ pass 'dev library state distinguishes missing from unknown'
         n=$(declare -f "$fn" | tr -d '\n' | sed 's/tui_capture_menu/\n&/' | tail -n1 \
             | sed 's/|| return.*//' | grep -o ' [a-z_][a-z0-9_]* "' | wc -l | tr -d ' ')
         [ -n "$n" ] || n=0
-        if [ "$n" -gt 9 ]; then
+        if [ "$n" -gt 14 ]; then
             echo "$fn has $n entries; the dialog shows 14 and the rest are hidden" >&2
             exit 1
         fi

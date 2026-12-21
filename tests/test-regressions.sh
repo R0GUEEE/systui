@@ -607,7 +607,7 @@ check "alpine-chroot-install is native only" contains "$ROOTFS" 'builds a chroot
 
 # --- Distro managers ---------------------------------------------------------
 check "distro managers are on the Rootfs menu" contains "$ROOTFS" 'distros    "Distro managers'
-check "distro manager menu is dispatched"      contains "$ROOTFS" 'distros)    menu_rootfs_distro_managers'
+check "distro manager menu is dispatched"      contains "$PROJECT_DIR/src/features/129-ish-aok-sysconfig-integration.sh" 'distros)  tui_call_menu menu_rootfs_distro_managers'
 check "proot-distro is offered"                contains "$ROOTFS" 'proot-distro|proot-distro'
 check "chroot-distro is offered"               contains "$ROOTFS" 'chroot-distro|chroot-distro'
 # proot-distro refuses uid 0; systui runs as root, so it must drop privileges.
