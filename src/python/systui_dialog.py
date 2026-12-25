@@ -78,6 +78,7 @@ class Screen:
         self.scr.keypad(True)
         self.layout: dict = {}
         self.pending: int | None = None
+        self.button_focus: str | None = None
         try:
             curses.mousemask(curses.ALL_MOUSE_EVENTS | curses.REPORT_MOUSE_POSITION)
             curses.mouseinterval(0)
@@ -144,12 +145,14 @@ class Screen:
             right = w - 2
             if cancel_text:
                 cx = max(1, right - len(cancel_text))
-                self.put(y, cx, cancel_text, self.accent())
+                self.put(y, cx, cancel_text,
+                         self.highlight() if self.button_focus == "cancel" else self.accent())
                 self.layout["buttons"]["cancel"] = (cx, cx + len(cancel_text))
                 right = cx - 2
             if ok_text:
                 ox = max(1, right - len(ok_text))
-                self.put(y, ox, ok_text, self.highlight() if ok_label else 0)
+                self.put(y, ox, ok_text,
+                         self.highlight() if self.button_focus in ("ok", None) else self.accent())
                 self.layout["buttons"]["ok"] = (ox, ox + len(ok_text))
             if footer:
                 left = min(v[0] for k, v in self.layout["buttons"].items() if k != "y")
@@ -158,6 +161,15 @@ class Screen:
         self.put(top, 1, "─" * max(0, w - 2))
         self.put(bottom, 1, "─" * max(0, w - 2))
         return top + 1, bottom - 1, 2, w - 4
+
+    def cycle_button_focus(self, reverse: bool = False) -> None:
+        """Tab / Shift-Tab between the available footer buttons."""
+        names = [n for n in ("ok", "cancel") if n in self.layout.get("buttons", {})]
+        if len(names) < 2:
+            return
+        current = self.button_focus if self.button_focus in names else names[0]
+        index = names.index(current)
+        self.button_focus = names[(index + (-1 if reverse else 1)) % len(names)]
 
     def button_at(self, mx: int, my: int) -> str | None:
         """Return 'ok', 'cancel' or None for a mouse position in the footer."""
@@ -290,11 +302,11 @@ def list_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
     selected = 0
     top = 0
     filter_text = ""
-    footer = " [/] filter  [Up/Down] move  [Enter] select  [Esc] cancel"
+    footer = " [/] filter  [Tab] button  [Up/Down] move  [Enter] select  [Esc] cancel"
     if widget == "checklist":
-        footer = " [/] filter  [Space] toggle  [Enter] OK  [Esc] cancel"
+        footer = " [/] filter  [Tab] button  [Space] toggle  [Enter] OK  [Esc] cancel"
     elif widget in ("radiolist", "menu"):
-        footer = " [/] filter  [Space] select  [Enter] OK  [Esc] cancel"
+        footer = " [/] filter  [Tab] button  [Space] select  [Enter] OK  [Esc] cancel"
 
     def matches() -> list[int]:
         if not filter_text:
@@ -341,6 +353,9 @@ def list_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
         screen.layout["buttons"] = buttons
         screen.refresh()
         key = screen.getch()
+        if key in (9, curses.KEY_BTAB):
+            screen.cycle_button_focus(key == curses.KEY_BTAB)
+            continue
         if key == curses.KEY_MOUSE:
             ev = screen.mouse()
             if ev is None:
@@ -413,6 +428,8 @@ def list_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
             else:
                 entries[idx][2] = not entries[idx][2]
         elif key in (10, 13, curses.KEY_ENTER):
+            if screen.button_focus == "cancel":
+                return 255
             if not shown:
                 return 1
             if widget == "checklist":
@@ -437,9 +454,9 @@ def text_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
     else:
         content = rest[0] if rest else ""
 
-    footer = " [Up/Down] scroll  [Enter/Esc] close"
+    footer = " [Tab] button  [Up/Down] scroll  [Enter/Esc] close"
     if widget == "yesno":
-        footer = " [y] Yes  [n/Esc] No"
+        footer = " [Tab] button  [y] Yes  [n/Esc] No"
     offset = 0
     while True:
         buttons = ("Yes", "No") if widget == "yesno" else ("OK", None)
@@ -452,6 +469,9 @@ def text_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
             screen.put(body_top + n, x, line)
         screen.refresh()
         key = screen.getch()
+        if key in (9, curses.KEY_BTAB):
+            screen.cycle_button_focus(key == curses.KEY_BTAB)
+            continue
         if key == curses.KEY_MOUSE:
             ev = screen.mouse()
             if ev is not None:
@@ -471,6 +491,8 @@ def text_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
         if key in (27, ord("q")):
             return 255
         if key in (10, 13, curses.KEY_ENTER):
+            if screen.button_focus == "cancel":
+                return 1
             return 0 if widget != "yesno" else 1
         if key in (ord("y"), ord("Y")) and widget == "yesno":
             return 0
@@ -512,6 +534,9 @@ def input_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> in
             pass
         screen.refresh()
         key = screen.getch()
+        if key in (9, curses.KEY_BTAB):
+            screen.cycle_button_focus(key == curses.KEY_BTAB)
+            continue
         if key == curses.KEY_MOUSE:
             ev = screen.mouse()
             if ev is not None:
@@ -526,6 +551,8 @@ def input_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> in
         if key == 27:
             return 255
         if key in (10, 13, curses.KEY_ENTER):
+            if screen.button_focus == "cancel":
+                return 255
             result("".join(buf))
             return 0
         if key in (curses.KEY_BACKSPACE, 127, 8):

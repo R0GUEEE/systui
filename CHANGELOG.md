@@ -5,6 +5,16 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.29.0 — 2026-12-25
+
+### Python dialogs — keyboard button focus
+
+- **Tab / Shift-Tab** move focus between the footer buttons; the focused button
+  is highlighted and Enter activates it (Cancel/No cancels, OK/Yes accepts).
+- Footer hints show `[Tab] button` alongside the existing keys.
+- **Tests:** Tab, Shift-Tab, Enter-on-Cancel, Enter-on-No and single-button
+  focus checks added to `tests/test-systui-python-dialog.py`.
+
 ## 1.28.0 — 2026-12-25
 
 ### Python dialogs — clickable footer buttons

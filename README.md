@@ -61,9 +61,10 @@ Up/Down (or j/k) move, Enter opens a section with the regular `systui` dialog
 menus, `/` filters menus and lists by name or description, `r` refreshes status,
 and `q` or Esc quits. Mouse wheel scrolls and clicking a row selects it;
 double-clicking a row opens it. Dialog screens also show clickable `[ OK ]`
-and `[ Cancel ]` (or `[ Yes ]`/`[ No ]`) buttons in the footer. The same `/`
-filter and mouse controls work in every dialog menu rendered by the Python
-shim. Curses is suspended while a
+and `[ Cancel ]` (or `[ Yes ]`/`[ No ]`) buttons in the footer. Clicking a
+button accepts or dismisses it; Tab and Shift-Tab move keyboard focus between
+buttons and Enter activates the focused one. The same `/` filter and mouse
+controls work in every dialog menu rendered by the Python shim. Curses is suspended while a
 Bash/dialog menu runs and resumed when it returns. Both front ends use the same
 installed tree, log file and feature manifest; `systui-python` is installed as
 a libdir-aware wrapper so it cannot pick up a different systui on the host.

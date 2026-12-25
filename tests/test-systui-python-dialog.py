@@ -140,4 +140,18 @@ with tempfile.TemporaryDirectory() as td:
     rc, err, _ = run_widget(["--msgbox", "Done", "8", "40"], b"\x1b[<0;75;23M")
     check(rc == 0, "clicking OK closes msgbox")
 
+    # Keyboard button focus (Tab / Shift-Tab / Enter)
+    menu = ["--menu", "Choose", "10", "40", "3",
+            "alpha", "First item", "beta", "Second item", "gamma", "Third item"]
+    rc, err, _ = run_widget(menu, b"\t\r")
+    check(rc == 255 and err == "", "Tab focuses Cancel; Enter cancels")
+    rc, err, _ = run_widget(menu, b"\t\t\r")
+    check(rc == 0 and err == "alpha", "Tab twice focuses OK; Enter accepts")
+    rc, err, _ = run_widget(menu, b"\t\x1b[Z\r")
+    check(rc == 0 and err == "alpha", "Shift-Tab returns focus to OK")
+    rc, err, _ = run_widget(["--yesno", "Sure?", "8", "40"], b"\t\r")
+    check(rc == 1, "Tab focuses No; Enter declines")
+    rc, err, _ = run_widget(["--inputbox", "Value", "10", "40", "hi"], b"\t\r")
+    check(rc == 0 and err == "hi", "Tab with one button keeps OK focused")
+
 print("systui_dialog: all widgets passed")
