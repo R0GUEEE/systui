@@ -45,4 +45,5 @@ curl	curl	curl	curl	curl	curl	net-misc/curl	core	curl
 procps	procps	procps-ng	procps-ng	procps-ng	procps-ng	sys-process/procps	core	ps,top,free,pgrep,pkill	procps
 util-linux	util-linux	util-linux+util-linux-misc	util-linux	util-linux	util-linux	sys-apps/util-linux	core	mount,umount,blkid,flock,nsenter,unshare,getopt,script|lsblk,findmnt	
 less	less	less	less	less	less	sys-apps/less	core	less	
+python3	python3	python3	python3	python3	python3	dev-lang/python	core	python3
 ncurses	ncurses-bin	ncurses	ncurses	ncurses	ncurses	sys-libs/ncurses	core	clear,tput|infocmp	ncurses-utils

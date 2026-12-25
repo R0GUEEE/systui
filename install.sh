@@ -558,6 +558,7 @@ install_project() {
     fi
     if [ -f "$stage/share/homebrew/install-homebrew-root.sh" ]; then chmod 0755 "$stage/share/homebrew/install-homebrew-root.sh"; fi
     if [ -f "$stage/share/homebrew/systui-brew-path.sh" ]; then chmod 0755 "$stage/share/homebrew/systui-brew-path.sh"; fi
+    if [ -f "$stage/src/python/systui_python_bridge.sh" ]; then chmod 0755 "$stage/src/python/systui_python_bridge.sh"; fi
     if [ -e "$LIB_DIR" ]; then
         if ! mv -- "$LIB_DIR" "$backup"; then
             rm -rf -- "$stage"
@@ -572,6 +573,7 @@ install_project() {
     rm -rf -- "$backup"
     if [ -f "$LIB_DIR/share/homebrew/install-homebrew-root.sh" ]; then chmod 0755 "$LIB_DIR/share/homebrew/install-homebrew-root.sh"; fi
     if [ -f "$LIB_DIR/share/homebrew/systui-brew-path.sh" ]; then chmod 0755 "$LIB_DIR/share/homebrew/systui-brew-path.sh"; fi
+    if [ -f "$LIB_DIR/src/python/systui_python_bridge.sh" ]; then chmod 0755 "$LIB_DIR/src/python/systui_python_bridge.sh"; fi
     if [ -f "$PROJECT_DIR/update.sh" ]; then install -m 0755 "$PROJECT_DIR/update.sh" "$LIB_DIR/update.sh"; ln -sfn "$LIB_DIR/update.sh" "$BIN_DIR/systui-update"; fi
     local state_dir="${SYSTUI_STATE_DIR:-/etc/systui}" source_url="" source_branch=""
     mkdir -p "$state_dir"
@@ -723,6 +725,21 @@ WRAPPER
     install -m 0755 "$wrapper_tmp" "$BIN_DIR/systui"
     rm -f -- "$wrapper_tmp"
     success "Executable installed/replaced at $BIN_DIR/systui"
+    if [ -f "$LIB_DIR/src/python/systui_python.py" ]; then
+        local py_wrapper="$BIN_DIR/.systui-python.$$"
+        cat > "$py_wrapper" <<'PYWRAPPER'
+#!/bin/sh
+# systui-python: run the alternative Python/curses front door from this
+# installation's library tree, never from a different systui on the host.
+SYSTUI_LIBDIR="__SYSTUI_LIBDIR__"
+export SYSTUI_LIBDIR
+exec python3 "$SYSTUI_LIBDIR/src/python/systui_python.py" "$@"
+PYWRAPPER
+        sed -i "s|__SYSTUI_LIBDIR__|$lib_dir_escaped|g" "$py_wrapper"
+        install -m 0755 "$py_wrapper" "$BIN_DIR/systui-python"
+        rm -f -- "$py_wrapper"
+        success "Alternative Python front door installed at $BIN_DIR/systui-python"
+    fi
 }
 
 create_manpage() {
@@ -735,8 +752,12 @@ systui \- Linux System Administration Terminal UI
 .B systui
 .SH DESCRIPTION
 systui is a terminal-based user interface for Linux system configuration, provisioning, and management.
+.SH ALTERNATIVE FRONT DOOR
+.B systui-python
+provides an alternative Python/curses front door using the same Bash feature
+stack. Run it with --list, --status or --version for non-interactive output.
 .SH REQUIREMENTS
-Root access, Bash, dialog, and standard Unix tools.
+Root access, Bash, dialog, Python 3, and standard Unix tools.
 MANPAGE
     # Escape the replacement: a version containing / & or \ would abort or
     # corrupt the page after the tree had already been installed.

@@ -5,6 +5,25 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.25.0 — 2026-12-25
+
+### Alternative Python front door
+
+- **New `systui-python` command**, a Python 3/curses front door installed
+  alongside `systui`. It loads the same Bash core modules and feature stack
+  through a persistent Bash bridge (`src/python/systui_python_bridge.sh`) and
+  calls the same `menu_*` functions with `tui_call_menu`, so the existing
+  dialog menus remain authoritative.
+- **Curses is suspended while a Bash/dialog menu runs** and restored on return.
+  Up/Down or j/k move between sections, Enter opens, `r` refreshes status, and
+  `q`/Esc quits. Non-interactive flags: `--list`, `--status`, `--version`.
+- **Installed as a libdir-aware wrapper** so it always uses its own
+  installation's tree, not another systui on the host. Python 3 is now part of
+  the core dependency manifest.
+- **Tests:** `tests/test-systui-python.sh` and `tests/test-systui-python.py`
+  cover the CLI, bridge protocol, curses drawing/quit and installer wiring. CI
+  checks Python syntax.
+
 ## 1.24.0 — 2026-12-25
 
 ### Icons

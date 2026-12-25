@@ -25,43 +25,43 @@ and skipped rather than aborting the install.
 - **Debian, Ubuntu, Devuan, Kali, Mint**
 
   ```sh
-  sudo apt-get update && sudo apt-get install -y --no-install-recommends bash dialog coreutils grep sed gawk findutils diffutils tar gzip bzip2 xz-utils unzip ca-certificates curl procps util-linux less ncurses-bin
+  sudo apt-get update && sudo apt-get install -y --no-install-recommends bash dialog coreutils grep sed gawk findutils diffutils tar gzip bzip2 xz-utils unzip ca-certificates curl procps util-linux less python3 ncurses-bin
   ```
 
 - **Alpine**
 
   ```sh
-  sudo apk add bash dialog coreutils grep sed gawk findutils diffutils tar gzip bzip2 xz unzip ca-certificates curl procps-ng util-linux util-linux-misc less ncurses
+  sudo apk add bash dialog coreutils grep sed gawk findutils diffutils tar gzip bzip2 xz unzip ca-certificates curl procps-ng util-linux util-linux-misc less python3 ncurses
   ```
 
 - **Arch, Manjaro, EndeavourOS, Arch ARM**
 
   ```sh
-  sudo pacman -S --needed --noconfirm bash dialog coreutils grep sed gawk findutils diffutils tar gzip bzip2 xz unzip ca-certificates curl procps-ng util-linux less ncurses
+  sudo pacman -S --needed --noconfirm bash dialog coreutils grep sed gawk findutils diffutils tar gzip bzip2 xz unzip ca-certificates curl procps-ng util-linux less python3 ncurses
   ```
 
 - **Fedora, RHEL, CentOS, Rocky, Alma**
 
   ```sh
-  sudo dnf install -y bash dialog coreutils grep sed gawk findutils diffutils tar gzip bzip2 xz unzip ca-certificates curl procps-ng util-linux less ncurses
+  sudo dnf install -y bash dialog coreutils grep sed gawk findutils diffutils tar gzip bzip2 xz unzip ca-certificates curl procps-ng util-linux less python3 ncurses
   ```
 
 - **Void**
 
   ```sh
-  sudo xbps-install -Sy bash dialog coreutils grep sed gawk findutils diffutils tar gzip bzip2 xz unzip ca-certificates curl procps-ng util-linux less ncurses
+  sudo xbps-install -Sy bash dialog coreutils grep sed gawk findutils diffutils tar gzip bzip2 xz unzip ca-certificates curl procps-ng util-linux less python3 ncurses
   ```
 
 - **Gentoo**
 
   ```sh
-  sudo emerge --noreplace app-shells/bash dev-util/dialog sys-apps/coreutils sys-apps/grep sys-apps/sed sys-apps/gawk sys-apps/findutils sys-apps/diffutils app-arch/tar app-arch/gzip app-arch/bzip2 app-arch/xz-utils app-arch/unzip app-misc/ca-certificates net-misc/curl sys-process/procps sys-apps/util-linux sys-apps/less sys-libs/ncurses
+  sudo emerge --noreplace app-shells/bash dev-util/dialog sys-apps/coreutils sys-apps/grep sys-apps/sed sys-apps/gawk sys-apps/findutils sys-apps/diffutils app-arch/tar app-arch/gzip app-arch/bzip2 app-arch/xz-utils app-arch/unzip app-misc/ca-certificates net-misc/curl sys-process/procps sys-apps/util-linux sys-apps/less dev-lang/python sys-libs/ncurses
   ```
 
 - **openSUSE, SLES**
 
   ```sh
-  sudo zypper --non-interactive install bash dialog coreutils grep sed gawk findutils diffutils tar gzip bzip2 xz unzip ca-certificates curl procps util-linux less ncurses-utils
+  sudo zypper --non-interactive install bash dialog coreutils grep sed gawk findutils diffutils tar gzip bzip2 xz unzip ca-certificates curl procps util-linux less python3 ncurses-utils
   ```
 
 openSUSE shares most names with the dnf column but not all: the
@@ -90,6 +90,7 @@ where zypper needs one (`ncurses-utils`, `procps`).
 | `procps` | `procps` | `procps-ng` | `procps-ng` | `procps-ng` | `procps-ng` | `sys-process/procps` |
 | `util-linux` | `util-linux` | `util-linux+util-linux-misc` | `util-linux` | `util-linux` | `util-linux` | `sys-apps/util-linux` |
 | `less` | `less` | `less` | `less` | `less` | `less` | `sys-apps/less` |
+| `python3` | `python3` | `python3` | `python3` | `python3` | `python3` | `dev-lang/python` |
 | `ncurses` | `ncurses-bin` | `ncurses` | `ncurses` | `ncurses` | `ncurses` | `sys-libs/ncurses` |
 
 A `+` joins packages that a distribution splits (Alpine ships `util-linux`
@@ -117,6 +118,7 @@ in `util-linux` + `util-linux-misc`); both are installed.
 | `procps` | `ps`, `top`, `free`, `pgrep`, `pkill` | — |
 | `util-linux` | `mount`, `umount`, `blkid`, `flock`, `nsenter`, `unshare`, `getopt`, `script` | `lsblk`, `findmnt` |
 | `less` | `less` | — |
+| `python3` | `python3` | — |
 | `ncurses` | `clear`, `tput` | `infocmp` |
 
 Advisory commands are reported by `deps-verify.sh` and `install.sh

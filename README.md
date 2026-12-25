@@ -37,6 +37,27 @@ sh install.sh          # works
 zsh install.sh         # works
 dash install.sh        # works
 
+### Alternative Python front door
+
+The installer also creates `systui-python`, a second front door built with
+Python 3 and curses. It loads the same Bash core modules and feature stack
+through a persistent Bash bridge, then calls the same `menu_*` functions via
+`tui_call_menu`, so the dialog menus behind the front door are unchanged.
+
+```sh
+sudo systui-python              # interactive Python/curses front door
+systui-python --list            # print the sections and their Bash menu functions
+systui-python --status          # print detected runtime state (no curses)
+systui-python --version         # print the version
+```
+
+Up/Down (or j/k) move, Enter opens a section with the regular `systui` dialog
+menus, `r` refreshes status, and `q` or Esc quits. Curses is suspended while a
+Bash/dialog menu runs and resumed when it returns. Both front ends use the same
+installed tree, log file and feature manifest; `systui-python` is installed as
+a libdir-aware wrapper so it cannot pick up a different systui on the host.
+Python 3 is part of the core dependency set.
+
 ### First Run
 
 ```bash
@@ -59,6 +80,9 @@ systui/
 ├── README.md                 # This file
 │
 ├── src/                      # Source code (modules)
+│   ├── python/               # Alternative Python/curses front door
+│   │   ├── systui_python.py          # `systui-python` command
+│   │   └── systui_python_bridge.sh   # Bash feature-stack bridge
 │   ├── core/                 # Core utilities and framework
 │   │   ├── config.sh         # System detection, logging, config, run_strict
 │   │   ├── tui-widgets.sh    # TUI widget functions
