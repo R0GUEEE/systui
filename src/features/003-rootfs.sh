@@ -1175,6 +1175,26 @@ rootfs_validate_debootstrap_suite() { # <suite>
     [ -r "$d/scripts/$suite" ]
 }
 
+# Enable a systemd unit inside a rootfs that is not running. `systemctl enable`
+# inside a chroot needs a live manager, which a fresh image or the iSH-AOK
+# compatibility launcher does not provide, so the call silently did nothing.
+# `--root` edits the unit symlinks directly. Tries each candidate name in turn
+# and succeeds on the first that enables.
+rootfs_systemd_enable() { # <target> <unit-name>...
+    local target="$1" unit found; shift
+    [ -d "$target" ] || return 1
+    for unit in "$@"; do
+        found=''
+        for d in usr/lib/systemd/system lib/systemd/system etc/systemd/system; do
+            [ -e "$target/$d/$unit.service" ] && { found=1; break; }
+        done
+        [ -n "$found" ] || continue
+        systemctl --root="$target" enable "$unit.service" >/dev/null 2>&1 && return 0
+        return 1
+    done
+    return 1
+}
+
 # Run a command inside the rootfs, best effort. Usage: in_chroot <target> <cmd...>
 in_chroot() {
     local target="$1"; shift
@@ -5110,8 +5130,7 @@ rootfs_postconfig() {
             *" openssh-server "*|*" openssh "*)
                 case "$init_choice" in
                     systemd)
-                        in_chroot "$target" systemctl enable ssh 2>/dev/null \
-                            || in_chroot "$target" systemctl enable sshd 2>/dev/null \
+                        rootfs_systemd_enable "$target" ssh sshd \
                             || warn "Could not enable sshd via systemctl in rootfs." ;;
                     openrc)
                         in_chroot "$target" rc-update add sshd default 2>/dev/null \
@@ -5132,7 +5151,7 @@ rootfs_postconfig() {
     esac
     case " $postcfg " in *" services "*)
         case "$init_choice" in
-            systemd) for svc in cron crond rsyslog chrony chronyd; do in_chroot "$target" systemctl enable "$svc" >/dev/null 2>&1 || true; done ;;
+            systemd) for svc in cron crond rsyslog chrony chronyd; do rootfs_systemd_enable "$target" "$svc" >/dev/null 2>&1 || true; done ;;
             openrc) for svc in crond syslog chronyd; do in_chroot "$target" rc-update add "$svc" default >/dev/null 2>&1 || true; done ;;
             sysvinit) for svc in cron rsyslog chrony; do in_chroot "$target" update-rc.d "$svc" defaults >/dev/null 2>&1 || true; done ;;
             runit) mkdir -p "$target/etc/runit/runsvdir/default" 2>/dev/null

@@ -18,13 +18,33 @@ if ! declare -F systui_alias_function >/dev/null 2>&1; then
     [ -r "$_systui_alias_mod" ] && . "$_systui_alias_mod"
     unset _systui_alias_mod
 fi
-rootfs_ensure_systemd_manager() { # <target>
-    local t="$1" id="" rc=0
-    [ -d "$t" ] || return 1
+# Read ID= from an os-release file without a regex: the old sed pattern did not
+# parse under every sed, which left the ID empty and sent every distro down the
+# apt branch.
+systui_rootfs_os_id() { # <target>
+    local line value=""
+    [ -r "$1/etc/os-release" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            ID=*) value=${line#ID=}; break ;;
+        esac
+    done < "$1/etc/os-release"
+    value=${value#\"}; value=${value%\"}
+    value=${value#\'}; value=${value%\'}
+    printf '%s\n' "$value"
+}
 
-    if [ -r "$t/etc/os-release" ]; then
-        id=$(sed -n 's/^ID=["'"']\?\([^"'"']*\)["'"']\?$/\1/p' "$t/etc/os-release" | head -n1)
-    fi
+# Installs a systemd manager only when the requested init is systemd. Any other
+# choice (openrc, runit, sysvinit, custom) returns 2 and leaves the image alone.
+rootfs_ensure_systemd_manager() { # <target> [init-choice; default systemd]
+    local t="$1" want="${2:-systemd}" id="" rc=0
+    [ -d "$t" ] || return 1
+    [ "$want" = systemd ] || {
+        log "rootfs: init '$want' requested; systemd is not installed"
+        return 2
+    }
+
+    id=$(systui_rootfs_os_id "$t")
 
     if [ -x "$t/lib/systemd/systemd" ] || [ -x "$t/usr/lib/systemd/systemd" ]; then
         :
@@ -86,14 +106,14 @@ if declare -F rootfs_postconfig >/dev/null 2>&1 && ! declare -F _systui_systemd_
     systui_alias_function rootfs_postconfig _systui_systemd_default_rootfs_postconfig
 fi
 rootfs_postconfig() {
-    local target="$1" rc=0 ensure_rc=0
+    local target="$1" rc=0 ensure_rc=0 init_choice="${5:-systemd}"
     _systui_systemd_default_rootfs_postconfig "$@" || rc=$?
     [ "$rc" -eq 0 ] || return "$rc"
 
-    rootfs_ensure_systemd_manager "$target" || ensure_rc=$?
+    rootfs_ensure_systemd_manager "$target" "$init_choice" || ensure_rc=$?
     case "$ensure_rc" in
         0) log "rootfs: systemd manager + iSH-AOK compatibility layer verified in $target" ;;
-        2) log "rootfs: systemd unavailable/unsupported for this image; native init retained" ;;
+        2) log "rootfs: init '$init_choice' kept; no systemd manager installed in $target" ;;
         *) return "$ensure_rc" ;;
     esac
 }
@@ -272,6 +292,6 @@ for _systui_local_fn in \
     sysconfig_init_logs sysconfig_init_edit_config sysconfig_systemd_controls \
     sysconfig_init_install_manager sysconfig_init_manager_menu
  do
-    export -n -f "$_systui_local_fn" 2>/dev/null || true
+    export -n -f "${_systui_local_fn?}" 2>/dev/null || true
 done
 unset _systui_local_fn

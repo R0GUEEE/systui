@@ -14,7 +14,7 @@ if ! declare -F systui_alias_function >/dev/null 2>&1; then
 fi
 rootfs_pkg_is_unsupported_kernel() { # <package>
     case "$1" in
-        linux-image|linux-image-*|linux-headers|linux-headers-*|linux-modules|linux-modules-*|linux-generic|linux-generic-*|linux-virtual|linux-virtual-*|linux-lowlatency|linux-lowlatency-*|linux-oem-*|linux-raspi|linux-raspi-*|linux-kvm|linux-kvm-*|linux-aws|linux-aws-*|linux-azure|linux-azure-*|linux-gcp|linux-gcp-*|kernel|kernel-core|kernel-core-*|kernel-modules|kernel-modules-*|kernel-modules-core|kernel-modules-core-*|kernel-devel|kernel-devel-*|kernel-headers|kernel-headers-*|kernel-default|kernel-default-*|kernel-lts|kernel-lts-*|kernel-vanilla|kernel-vanilla-*|kernel-longterm|kernel-longterm-*)
+        linux-image|linux-image-*|linux-headers|linux-headers-*|linux-modules|linux-modules-*|linux-generic|linux-generic-*|linux-virtual|linux-virtual-*|linux-lowlatency|linux-lowlatency-*|linux-oem-*|linux-raspi|linux-raspi-*|linux-kvm|linux-kvm-*|linux-aws|linux-aws-*|linux-azure|linux-azure-*|linux-gcp|linux-gcp-*|kernel|kernel-core|kernel-core-*|kernel-modules|kernel-modules-*|kernel-devel|kernel-devel-*|kernel-headers|kernel-headers-*|kernel-default|kernel-default-*|kernel-lts|kernel-lts-*|kernel-vanilla|kernel-vanilla-*|kernel-longterm|kernel-longterm-*)
             return 0 ;;
     esac
     return 1
@@ -70,18 +70,27 @@ rootfs_ensure_systemd_selected() { # <target> <distro>
     fi
 
     log "rootfs: systemd selected; installing systemd into $target"
+    # A bootstrap tree has no package index yet. Refresh it before the install,
+    # for the same reason the pacman helper never runs -Sy alone: a partial sync
+    # followed by an install can leave the image half-upgraded.
     case "$distro" in
         debian|ubuntu|kali|bedrock)
             rootfs_install_deb_packages "$target" "systemd systemd-sysv" || return 1
             ;;
         arch)
-            in_chroot "$target" pacman -S --needed --noconfirm systemd || return 1
+            in_chroot "$target" pacman -Syu --noconfirm || warn "pacman refresh failed in $target; retrying the install"
+            in_chroot "$target" pacman -S --needed --noconfirm systemd || {
+                warn "pacman could not install systemd in $target"; return 1; }
             ;;
         fedora)
-            in_chroot "$target" dnf -y install systemd || return 1
+            in_chroot "$target" dnf -y makecache || warn "dnf metadata refresh failed in $target"
+            in_chroot "$target" dnf -y install systemd || {
+                warn "dnf could not install systemd in $target"; return 1; }
             ;;
         opensuse|tumbleweed)
-            in_chroot "$target" zypper --non-interactive install systemd || return 1
+            in_chroot "$target" zypper --non-interactive refresh || warn "zypper refresh failed in $target"
+            in_chroot "$target" zypper --non-interactive install systemd || {
+                warn "zypper could not install systemd in $target"; return 1; }
             ;;
         *)
             warn "systemd was selected for $distro, but Systui has no automatic package installer for that distro."

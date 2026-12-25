@@ -5,6 +5,40 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.23.1 — 2026-12-25
+
+### Rootfs build — systemd configuration and installation
+
+- **The chosen init decides whether systemd is installed.** A build that
+  selected OpenRC, runit, SysVinit or a custom init still ran
+  `apt-get install systemd systemd-sysv dbus` on Debian-family bases and
+  replaced the init the user picked. `rootfs_ensure_systemd_manager` now takes
+  the requested init and does systemd work only when it is systemd.
+- **os-release is read without a fragile regex.** The `sed` pattern that read
+  `ID=` did not parse under every sed, so the distro was empty and every image
+  took the apt branch. A plain shell reader handles quoted, single-quoted and
+  unquoted values.
+- **Fedora, Arch and openSUSE refresh their package index before installing
+  systemd.** A bootstrap tree has no index; the install ran against empty
+  metadata. Arch uses `pacman -Syu` (never `-Sy` alone, matching the pacman
+  helper), Fedora `dnf makecache`, openSUSE `zypper refresh`.
+- **Units are enabled with `systemctl --root`.** `systemctl enable` inside a
+  chroot needs a running manager; on a fresh image and on the iSH-AOK
+  compatibility launcher it did nothing, and the failure was hidden by
+  `2>/dev/null || true`, so sshd and cron were never enabled. The new
+  `rootfs_systemd_enable` edits the unit links offline, returns an error for a
+  unit the image does not have, and reports a failed enable.
+- **Build tooling.** The systemd manager's wrapper passes the init through; the
+  Debian export loop and the Fedora kernel-package pattern list are ShellCheck
+  clean (the shadowed `kernel-modules-core` names were already matched by
+  `kernel-modules-*`, so the filtered set is unchanged).
+
+### Tests
+
+- `tests/test-rootfs-systemd-compat.sh` (picked up by CI's `tests/test-*.sh`
+  loop): init choice, os-release parsing, index refresh order per distro,
+  offline unit enable, and missing or failed units.
+
 ## 1.23.0 — 2026-12-25
 
 ### iSH-AOK Tools — Background services
