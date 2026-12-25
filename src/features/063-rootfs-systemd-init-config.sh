@@ -36,6 +36,39 @@ systui_rootfs_os_id() { # <target>
 
 # Installs a systemd manager only when the requested init is systemd. Any other
 # choice (openrc, runit, sysvinit, custom) returns 2 and leaves the image alone.
+# Install systemd with apt inside a Debian-family rootfs. Used by the systemd
+# manager and by the build path, so both behave the same on Debian, Ubuntu and
+# Kali. Return codes name the failing step:
+#   10  apt index refresh failed     (no network, bad mirror, ports unreachable)
+#   11  policy guard could not be set (rootfs not writable)
+#   12  systemd package install failed (apt output is in the build log)
+rootfs_systemd_apt_install() { # <target>
+    local t="$1" log_file="${LOGFILE:-/dev/null}" pol="$1/usr/sbin/policy-rc.d" created=0
+    rootfs_apt_force_ipv4 "$t" >/dev/null 2>&1 || true
+
+    # A guard only if none exists: never remove a policy the user set up.
+    if [ ! -e "$pol" ]; then
+        mkdir -p "$t/usr/sbin" 2>/dev/null || return 11
+        printf '#!/bin/sh\n# systui: keep postinst from starting units in the build chroot\nexit 101\n' > "$pol" \
+            || return 11
+        chmod 0755 "$pol" || return 11
+        created=1
+    fi
+
+    in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update' >>"$log_file" 2>&1 \
+        || { [ "$created" = 1 ] && rm -f -- "$pol"; return 10; }
+    # Finish any half-configured packages first; a stale dpkg state is the most
+    # common reason the install below fails on a reused rootfs.
+    in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a' >>"$log_file" 2>&1 || true
+    in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get -y -f install' >>"$log_file" 2>&1 || true
+
+    local rc=0
+    in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get install -y --no-install-recommends systemd systemd-sysv dbus' \
+        >>"$log_file" 2>&1 || rc=12
+    [ "$created" = 1 ] && rm -f -- "$pol"
+    return "$rc"
+}
+
 rootfs_ensure_systemd_manager() { # <target> [init-choice; default systemd]
     local t="$1" want="${2:-systemd}" id="" rc=0
     [ -d "$t" ] || return 1
@@ -56,8 +89,11 @@ rootfs_ensure_systemd_manager() { # <target> [init-choice; default systemd]
                 ;;
             debian|ubuntu|kali|'')
                 if [ -x "$t/usr/bin/apt-get" ]; then
-                    rootfs_apt_force_ipv4 "$t" 2>/dev/null || true
-                    in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update >/dev/null 2>&1 && apt-get install -y systemd systemd-sysv dbus >/dev/null 2>&1' || rc=$?
+                    # Same path as the Debian package installer: a policy guard
+                    # keeps postinst from starting units, and apt's output goes
+                    # to the build log instead of /dev/null, so a failure is
+                    # visible. Ubuntu ships no /sbin/init until systemd is in.
+                    rootfs_systemd_apt_install "$t" || rc=$?
                 else rc=127; fi
                 ;;
             fedora|rhel|centos|rocky|almalinux)
@@ -82,9 +118,15 @@ rootfs_ensure_systemd_manager() { # <target> [init-choice; default systemd]
         esac
     fi
 
-    if [ "$rc" -ne 0 ] || { [ ! -x "$t/lib/systemd/systemd" ] && [ ! -x "$t/usr/lib/systemd/systemd" ]; }; then
-        warn "Could not install a systemd manager in $t; preserving the distro's native init."
-        return 2
+    if [ "$rc" -ne 0 ]; then
+        # A real install failure, named by its step. Ubuntu has no /sbin/init
+        # before systemd, so "keep the native init" would leave no init at all.
+        warn "systemd could not be installed in $t (apt step code $rc). The apt output is in ${LOGFILE:-the build log}."
+        return "$rc"
+    fi
+    if [ ! -x "$t/lib/systemd/systemd" ] && [ ! -x "$t/usr/lib/systemd/systemd" ]; then
+        warn "systemd packages reported success but no systemd binary exists in $t."
+        return 12
     fi
 
     if declare -F rootfs_install_ish_systemd_compat >/dev/null 2>&1; then

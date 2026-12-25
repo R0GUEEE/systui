@@ -5,6 +5,36 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.23.2 — 2026-12-25
+
+### Rootfs — systemd on Ubuntu
+
+- **A failed systemd install on Ubuntu is no longer reported as "no systemd".**
+  The systemd manager ran `apt-get install systemd systemd-sysv dbus` with all
+  output sent to `/dev/null` and turned every failure into "preserving the
+  distro's native init". Ubuntu ships no `/sbin/init` until systemd is
+  installed, so that message left the image with no init, and the apt error
+  was gone from the log.
+- **One systemd installer for Debian-family bases.**
+  `rootfs_systemd_apt_install` refreshes the index, sets the same `policy-rc.d`
+  guard the Debian package path uses (postinst scripts cannot start units in
+  the build chroot), runs apt with its output in the build log, and removes
+  only a guard it created. Debian, Ubuntu and Kali all use it.
+- **Failures name their step.** Index refresh returns 10, a guard that cannot be
+  written 11, the systemd install 12, and a successful install that leaves no
+  systemd binary 12 as well. The warning says which step failed and where the
+  apt output is.
+- **Ubuntu detection is tested against an Ubuntu-shaped tree.** A new fixture
+  (`tests/fixtures/ubuntu-rootfs.sh`) builds an Ubuntu noble layout. The test
+  checks that an installed systemd reads as `systemd`, and that a tree with no
+  init does not read as `systemd`.
+
+### Tests
+
+- `tests/test-rootfs-ubuntu-systemd.sh`: clean install, apt failure reported as
+  step 12, index failure as step 10, a user-owned `policy-rc.d` left alone, and
+  the two detection cases.
+
 ## 1.23.1 — 2026-12-25
 
 ### Rootfs build — systemd configuration and installation
