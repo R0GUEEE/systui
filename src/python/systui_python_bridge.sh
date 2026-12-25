@@ -23,6 +23,24 @@ if [ -n "${SYSTUI_PYTHON_REPLY_FD:-}" ] && [ "$SYSTUI_PYTHON_REPLY_FD" != 3 ]; t
     eval "exec 3>&$SYSTUI_PYTHON_REPLY_FD"
     eval "exec $SYSTUI_PYTHON_REPLY_FD>&-"
 fi
+if [ -z "${SYSTUI_PYTHON_CMD_FD:-}" ]; then
+    echo "systui-python bridge: SYSTUI_PYTHON_CMD_FD is required" >&2
+    exit 2
+fi
+if [ "$SYSTUI_PYTHON_CMD_FD" != 4 ]; then
+    eval "exec 4<&$SYSTUI_PYTHON_CMD_FD"
+    eval "exec $SYSTUI_PYTHON_CMD_FD<&-"
+fi
+
+# The command channel is fd 4, so stdin/stdout/stderr can be attached to the
+# terminal for dialog widgets (the same as systui_ensure_tty in the launcher).
+for _fd in 0 1 2; do
+    eval "[ -t $_fd ]" && continue
+    if (: < /dev/tty) 2>/dev/null; then
+        eval "exec $_fd<>/dev/tty"
+    fi
+done
+unset _fd
 
 . "$LIBDIR/src/core/config.sh" || exit 1
 . "$LIBDIR/src/core/tui-widgets.sh" || exit 1
@@ -45,7 +63,7 @@ done < "$LIBDIR/src/features/.load-order"
 
 printf 'READY\n' >&"$REPLY_FD"
 
-while IFS= read -r _cmd || [ -n "$_cmd" ]; do
+while IFS= read -r -u 4 _cmd || [ -n "$_cmd" ]; do
     case "$_cmd" in
         status)
             printf 'STATUS version=%q runtime=%q init=%q pm=%q distro=%q logfile=%q features=%q\n' \

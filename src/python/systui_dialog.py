@@ -1,0 +1,472 @@
+#!/usr/bin/env python3
+"""systui_dialog — Python/curses implementation of the dialog CLI.
+
+systui's Bash feature stack calls every widget through ``systui_tui_run``,
+which executes ``$DIALOG --backtitle ... <widget> ...``. Pointing ``DIALOG``
+at this script makes every menu in the project (all 137 features) render in
+Python/curses without duplicating any Bash menu logic.
+
+Widget layout follows dialog: results are printed to stderr (systui's widgets
+redirect fd 2 to their command-substitution capture); --editbox writes the
+edited file to stdout. Exit status: 0 OK/Yes, 1 Cancel/No, 255 Esc.
+"""
+from __future__ import annotations
+
+import curses
+import os
+import sys
+import time
+from pathlib import Path
+
+WIDGETS = (
+    "menu", "radiolist", "checklist", "msgbox", "yesno", "inputbox",
+    "passwordbox", "textbox", "gauge", "editbox",
+)
+
+
+class ParseError(Exception):
+    pass
+
+
+def parse_args(argv: list[str]) -> dict:
+    opts: dict = {"backtitle": "", "title": "", "no_tags": False, "widget": ""}
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg in ("--backtitle", "--title"):
+            if i + 1 >= len(argv):
+                raise ParseError(f"missing value for {arg}")
+            opts[arg[2:]] = argv[i + 1]
+            i += 2
+            continue
+        if arg == "--no-tags":
+            opts["no_tags"] = True
+            i += 1
+            continue
+        if arg in ("--theme", "--default-item"):
+            i += 2
+            continue
+        if arg.startswith("--"):
+            name = arg[2:]
+            if name in WIDGETS and not opts["widget"]:
+                opts["widget"] = name
+                i += 1
+                continue
+            raise ParseError(f"unsupported dialog option: {arg}")
+        break
+    rest = argv[i:]
+    return opts, rest
+
+
+def result(text: str) -> None:
+    sys.stderr.write(text + "\n")
+    sys.stderr.flush()
+
+
+class Screen:
+    def __init__(self) -> None:
+        self.saved_stdout: int | None = None
+        # --editbox redirects stdout to a file; curses still needs a tty.
+        if not sys.stdout.isatty():
+            self.saved_stdout = os.dup(1)
+            tty = os.open("/dev/tty", os.O_RDWR)
+            os.dup2(tty, 1)
+            os.close(tty)
+        self.scr = curses.initscr()
+        curses.noecho()
+        curses.cbreak()
+        self.scr.keypad(True)
+        try:
+            curses.start_color()
+            curses.use_default_colors()
+            curses.init_pair(1, curses.COLOR_CYAN, -1)
+            curses.init_pair(2, curses.COLOR_BLACK, curses.COLOR_CYAN)
+            curses.init_pair(3, curses.COLOR_GREEN, -1)
+        except curses.error:
+            pass
+
+    def close(self) -> None:
+        self.scr.keypad(False)
+        curses.nocbreak()
+        curses.echo()
+        curses.endwin()
+        if self.saved_stdout is not None:
+            os.dup2(self.saved_stdout, 1)
+            os.close(self.saved_stdout)
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return self.scr.getmaxyx()
+
+    def put(self, y: int, x: int, text: str, attr: int = 0) -> None:
+        h, w = self.size
+        if y < 0 or y >= h or x >= w:
+            return
+        try:
+            self.scr.addstr(y, x, text[: max(0, w - x - 1)], attr)
+        except curses.error:
+            pass
+
+    def accent(self) -> int:
+        return curses.color_pair(1) if curses.has_colors() else curses.A_BOLD
+
+    def highlight(self) -> int:
+        return curses.color_pair(2) if curses.has_colors() else curses.A_REVERSE
+
+    def frame(self, title: str, backtitle: str, footer: str) -> tuple[int, int, int, int]:
+        self.scr.erase()
+        h, w = self.size
+        if backtitle:
+            self.put(0, 1, backtitle, self.accent())
+        if title:
+            self.put(1, 1, title, self.accent())
+        top = 2 if backtitle else 1
+        if title:
+            top += 1
+        bottom = h - 2
+        if footer:
+            self.put(h - 2, 1, footer)
+            bottom = h - 3
+        self.put(top, 1, "─" * max(0, w - 2))
+        self.put(bottom, 1, "─" * max(0, w - 2))
+        return top + 1, bottom - 1, 2, w - 4
+
+    def refresh(self) -> None:
+        self.scr.refresh()
+
+    def getch(self) -> int:
+        key = self.scr.getch()
+        if key != 27:
+            return key
+        # Distinguish a lone Esc from an ANSI arrow/PageUp sequence.
+        self.scr.nodelay(True)
+        time.sleep(0.03)
+        nxt = self.scr.getch()
+        if nxt != ord("["):
+            self.scr.nodelay(False)
+            return 27
+        time.sleep(0.01)
+        code = self.scr.getch()
+        self.scr.nodelay(False)
+        return {
+            ord("A"): curses.KEY_UP,
+            ord("B"): curses.KEY_DOWN,
+            ord("C"): curses.KEY_RIGHT,
+            ord("D"): curses.KEY_LEFT,
+            ord("H"): curses.KEY_HOME,
+            ord("F"): curses.KEY_END,
+            ord("5"): curses.KEY_PPAGE,
+            ord("6"): curses.KEY_NPAGE,
+        }.get(code, 27)
+
+
+def wrap(text: str, width: int, max_lines: int) -> list[str]:
+    out: list[str] = []
+    for raw in text.replace("\r", "").split("\n"):
+        if not raw:
+            out.append("")
+            continue
+        while raw and len(out) < max_lines:
+            out.append(raw[:width])
+            raw = raw[width:]
+        if out and len(out) >= max_lines:
+            break
+    return out
+
+
+def list_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int:
+    # <text> <height> <width> <list-height> [tag desc state]...
+    if len(rest) < 4:
+        raise ParseError("list widget needs text, height, width and list-height")
+    text, _h, _w, _lh, items = rest[0], rest[1], rest[2], rest[3], rest[4:]
+    step = 3 if widget in ("radiolist", "checklist") else 2
+    if len(items) % step:
+        raise ParseError("odd number of list arguments")
+    entries = []
+    for i in range(0, len(items), step):
+        tag, desc = items[i], items[i + 1]
+        state = items[i + 2] if step == 3 else ""
+        entries.append([tag, desc, state == "on"])
+
+    selected = 0
+    top = 0
+    footer = " [Up/Down] move  [Enter] select  [Esc] cancel"
+    if widget == "checklist":
+        footer = " [Up/Down] move  [Space] toggle  [Enter] OK  [Esc] cancel"
+    elif widget in ("radiolist", "menu"):
+        footer = " [Up/Down] move  [Space] select  [Enter] OK  [Esc] cancel"
+
+    while True:
+        body_top, body_bottom, x, width = screen.frame(opts["title"], opts["backtitle"], footer)
+        lines = wrap(text, width, max(1, body_bottom - body_top + 1))
+        for n, line in enumerate(lines):
+            screen.put(body_top + n, x, line)
+        list_top = body_top + len(lines) + 1
+        visible = max(1, body_bottom - list_top)
+        if selected < top:
+            top = selected
+        if selected >= top + visible:
+            top = selected - visible + 1
+        for n, entry in enumerate(entries[top: top + visible]):
+            row = list_top + n
+            mark = ""
+            if widget == "checklist":
+                mark = "[*] " if entry[2] else "[ ] "
+            elif widget == "radiolist":
+                mark = "(o) " if entry[2] else "( ) "
+            label = entry[1] if opts["no_tags"] and widget == "menu" else f"{entry[0]:<14} {entry[1]}"
+            screen.put(row, x, mark + label[: max(0, width - len(mark))],
+                       screen.highlight() if top + n == selected else 0)
+        screen.refresh()
+        key = screen.getch()
+        if key in (27, ord("q")):
+            return 255
+        if key in (curses.KEY_UP, ord("k")):
+            selected = (selected - 1) % max(1, len(entries))
+        elif key in (curses.KEY_DOWN, ord("j")):
+            selected = (selected + 1) % max(1, len(entries))
+        elif key in (curses.KEY_PPAGE,):
+            selected = max(0, selected - visible)
+        elif key in (curses.KEY_NPAGE,):
+            selected = min(len(entries) - 1, selected + visible)
+        elif key == ord(" ") and widget in ("checklist", "radiolist"):
+            if widget == "radiolist":
+                for e in entries:
+                    e[2] = False
+                entries[selected][2] = True
+            else:
+                entries[selected][2] = not entries[selected][2]
+        elif key in (10, 13, curses.KEY_ENTER):
+            if not entries:
+                return 1
+            if widget == "checklist":
+                result(" ".join(f'"{e[0]}"' for e in entries if e[2]))
+            else:
+                result(entries[selected][0])
+            return 0
+        elif key == curses.KEY_RESIZE:
+            screen.scr.erase()
+
+
+def text_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int:
+    if widget == "textbox":
+        if not rest:
+            raise ParseError("textbox needs a file")
+        try:
+            content = Path(rest[0]).read_text(errors="replace")
+        except OSError:
+            return 1
+    elif widget == "msgbox":
+        content = rest[0] if rest else ""
+    else:
+        content = rest[0] if rest else ""
+
+    footer = " [Up/Down] scroll  [Enter/Esc] close"
+    if widget == "yesno":
+        footer = " [y] Yes  [n/Esc] No"
+    offset = 0
+    while True:
+        body_top, body_bottom, x, width = screen.frame(opts["title"], opts["backtitle"], footer)
+        lines = wrap(content, width, max(1, (body_bottom - body_top + 1) * 4))
+        visible = max(1, body_bottom - body_top + 1)
+        offset = max(0, min(offset, max(0, len(lines) - visible)))
+        for n, line in enumerate(lines[offset: offset + visible]):
+            screen.put(body_top + n, x, line)
+        screen.refresh()
+        key = screen.getch()
+        if key in (27, ord("q")):
+            return 255
+        if key in (10, 13, curses.KEY_ENTER):
+            return 0 if widget != "yesno" else 1
+        if key in (ord("y"), ord("Y")) and widget == "yesno":
+            return 0
+        if key in (ord("n"), ord("N")) and widget == "yesno":
+            return 1
+        if key in (curses.KEY_UP, ord("k")):
+            offset = max(0, offset - 1)
+        elif key in (curses.KEY_DOWN, ord("j")):
+            offset += 1
+        elif key == curses.KEY_PPAGE:
+            offset = max(0, offset - visible)
+        elif key == curses.KEY_NPAGE:
+            offset += visible
+        elif key == curses.KEY_RESIZE:
+            screen.scr.erase()
+
+
+def input_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int:
+    text = rest[0] if rest else ""
+    initial = rest[3] if widget == "inputbox" and len(rest) > 3 else ""
+    buf = list(initial)
+    cursor = len(buf)
+    footer = " [Enter] OK  [Esc] cancel  [Ctrl-U] clear"
+    while True:
+        body_top, body_bottom, x, width = screen.frame(opts["title"], opts["backtitle"], footer)
+        for n, line in enumerate(wrap(text, width, max(1, body_bottom - body_top))):
+            screen.put(body_top + n, x, line)
+        field_y = min(body_bottom, body_top + len(wrap(text, width, max(1, body_bottom - body_top))) + 1)
+        shown = "".join(buf)
+        if widget == "passwordbox":
+            shown = "*" * len(shown)
+        screen.put(field_y, x, " " * width)
+        start = max(0, cursor - width + 4)
+        screen.put(field_y, x, shown[start: start + width - 2])
+        try:
+            screen.scr.move(field_y, x + min(width - 2, cursor - start))
+        except curses.error:
+            pass
+        screen.refresh()
+        key = screen.getch()
+        if key == 27:
+            return 255
+        if key in (10, 13, curses.KEY_ENTER):
+            result("".join(buf))
+            return 0
+        if key in (curses.KEY_BACKSPACE, 127, 8):
+            if cursor > 0:
+                del buf[cursor - 1]
+                cursor -= 1
+        elif key == 21:  # Ctrl-U
+            buf, cursor = [], 0
+        elif key == curses.KEY_LEFT:
+            cursor = max(0, cursor - 1)
+        elif key == curses.KEY_RIGHT:
+            cursor = min(len(buf), cursor + 1)
+        elif key == curses.KEY_HOME:
+            cursor = 0
+        elif key == curses.KEY_END:
+            cursor = len(buf)
+        elif 32 <= key < 127:
+            buf.insert(cursor, chr(key))
+            cursor += 1
+        elif key == curses.KEY_RESIZE:
+            screen.scr.erase()
+
+
+def gauge_widget(screen: Screen, opts: dict, rest: list[str]) -> int:
+    percent = rest[3] if len(rest) > 3 else "0"
+    try:
+        pct = max(0, min(100, int(percent)))
+    except ValueError:
+        pct = 0
+    footer = " [Esc] cancel"
+    while True:
+        body_top, _bottom, x, width = screen.frame(opts["title"], opts["backtitle"], footer)
+        text = rest[0] if rest else ""
+        screen.put(body_top, x, text)
+        bar = int(width * pct / 100)
+        screen.put(body_top + 2, x, "█" * bar + "░" * max(0, width - bar))
+        screen.put(body_top + 3, x, f"{pct}%")
+        screen.refresh()
+        key = screen.getch()
+        if key == 27:
+            return 255
+        if key in (10, 13, curses.KEY_ENTER):
+            return 0
+        if key == curses.KEY_RESIZE:
+            screen.scr.erase()
+
+
+def editbox_widget(screen: Screen, opts: dict, rest: list[str]) -> int:
+    if not rest:
+        raise ParseError("editbox needs a file")
+    path = Path(rest[0])
+    try:
+        lines = path.read_text(errors="replace").splitlines() or [""]
+    except OSError:
+        return 1
+    row, col = 0, 0
+    footer = " [Arrows] move  [Ctrl-S] save  [Esc] cancel"
+    while True:
+        body_top, body_bottom, x, width = screen.frame(opts["title"], opts["backtitle"], footer)
+        visible = max(1, body_bottom - body_top + 1)
+        if row < 0:
+            row = 0
+        if row >= len(lines):
+            row = len(lines) - 1
+        start = max(0, row - visible + 1)
+        for n, line in enumerate(lines[start: start + visible]):
+            screen.put(body_top + n, x, line[:width])
+        try:
+            screen.scr.move(body_top + row - start, x + min(width - 1, col))
+        except curses.error:
+            pass
+        screen.refresh()
+        key = screen.getch()
+        if key == 27:
+            return 255
+        if key == 19:  # Ctrl-S
+            payload = ("\n".join(lines) + "\n").encode("utf-8")
+            if screen.saved_stdout is not None:
+                os.write(screen.saved_stdout, payload)
+            else:
+                sys.stdout.write(payload.decode("utf-8"))
+                sys.stdout.flush()
+            return 0
+        cur = lines[row]
+        if key == curses.KEY_UP:
+            row -= 1
+        elif key == curses.KEY_DOWN:
+            row += 1
+        elif key == curses.KEY_LEFT:
+            col = max(0, col - 1)
+        elif key == curses.KEY_RIGHT:
+            col = min(len(cur), col + 1)
+        elif key == curses.KEY_HOME:
+            col = 0
+        elif key == curses.KEY_END:
+            col = len(cur)
+        elif key in (curses.KEY_BACKSPACE, 127, 8):
+            if col > 0:
+                lines[row] = cur[: col - 1] + cur[col:]
+                col -= 1
+        elif key == 10:
+            lines.insert(row + 1, cur[col:])
+            lines[row] = cur[:col]
+            row += 1
+            col = 0
+        elif 32 <= key < 127:
+            lines[row] = cur[:col] + chr(key) + cur[col:]
+            col += 1
+        elif key == curses.KEY_RESIZE:
+            screen.scr.erase()
+
+
+def main(argv: list[str]) -> int:
+    try:
+        opts, rest = parse_args(argv)
+        widget = opts["widget"]
+        if not widget:
+            raise ParseError("no widget specified")
+    except ParseError as exc:
+        sys.stderr.write(f"systui_dialog: {exc}\n")
+        return 2
+
+    if not sys.stdin.isatty():
+        sys.stderr.write("systui_dialog needs an interactive terminal.\n")
+        return 2
+
+    screen = None
+    try:
+        screen = Screen()
+        if widget in ("menu", "radiolist", "checklist"):
+            return list_widget(screen, opts, widget, rest)
+        if widget in ("msgbox", "yesno", "textbox"):
+            return text_widget(screen, opts, widget, rest)
+        if widget in ("inputbox", "passwordbox"):
+            return input_widget(screen, opts, widget, rest)
+        if widget == "gauge":
+            return gauge_widget(screen, opts, rest)
+        if widget == "editbox":
+            return editbox_widget(screen, opts, rest)
+        return 2
+    except curses.error as exc:
+        sys.stderr.write(f"systui_dialog: terminal error: {exc}\n")
+        return 2
+    finally:
+        if screen is not None:
+            screen.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

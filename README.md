@@ -40,9 +40,15 @@ dash install.sh        # works
 ### Alternative Python front door
 
 The installer also creates `systui-python`, a second front door built with
-Python 3 and curses. It loads the same Bash core modules and feature stack
-through a persistent Bash bridge, then calls the same `menu_*` functions via
-`tui_call_menu`, so the dialog menus behind the front door are unchanged.
+Python 3 and curses. It covers the **entire project**: all 137 features and
+every menu, because `src/python/systui_dialog.py` implements the dialog CLI
+used by `systui_tui_run` (`--menu`, `--no-tags`, `--radiolist`, `--checklist`,
+`--inputbox`, `--passwordbox`, `--yesno`, `--msgbox`, `--textbox`, `--gauge`
+and `--editbox`). No Bash menu logic is duplicated: the Python/curses front door
+loads the same Bash core modules and feature stack through a persistent bridge
+and calls the same `menu_*` functions, while every widget is rendered by Python
+instead of `dialog`. Set `SYSTUI_PYTHON_USE_DIALOG=1` to use the system `dialog`
+binary instead.
 
 ```sh
 sudo systui-python              # interactive Python/curses front door
@@ -82,7 +88,8 @@ systui/
 ├── src/                      # Source code (modules)
 │   ├── python/               # Alternative Python/curses front door
 │   │   ├── systui_python.py          # `systui-python` command
-│   │   └── systui_python_bridge.sh   # Bash feature-stack bridge
+│   │   ├── systui_python_bridge.sh   # Bash feature-stack bridge
+│   │   └── systui_dialog.py          # Python/curses dialog CLI for all menus
 │   ├── core/                 # Core utilities and framework
 │   │   ├── config.sh         # System detection, logging, config, run_strict
 │   │   ├── tui-widgets.sh    # TUI widget functions

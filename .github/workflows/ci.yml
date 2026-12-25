@@ -292,7 +292,7 @@ jobs:
         run: |
           set -euo pipefail
           bash -n src/python/systui_python_bridge.sh
-          python3 -m py_compile src/python/systui_python.py tests/test-systui-python.py
+          python3 -m py_compile src/python/*.py tests/test-systui-python*.py
 
       - name: Dependency manifest and generated docs
         shell: bash

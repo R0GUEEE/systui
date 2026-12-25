@@ -32,7 +32,8 @@ for tag in ("health", "ish_aok", "rootfs", "config"):
     assert any(line.startswith(tag + "\t") for line in out.splitlines()), tag
 
 # --- bridge ---
-env = {**os.environ, "SYSTUI_LIBDIR": str(ROOT), "DIALOG": str(dialog)}
+env = {**os.environ, "SYSTUI_LIBDIR": str(ROOT), "DIALOG": str(dialog),
+       "SYSTUI_PYTHON_USE_DIALOG": "1"}
 os.environ.update(env)
 sp.LIBDIR = ROOT
 sp.BRIDGE = ROOT / "src/python/systui_python_bridge.sh"
@@ -48,8 +49,8 @@ try:
 except ValueError:
     pass
 # The bridge rejects unsafe names too when spoken to directly.
-b.process.stdin.write(b"call:bad;name:evil\n")
-b.process.stdin.flush()
+b.commands.write("call:bad;name:evil\n")
+b.commands.flush()
 assert b.replies.readline().strip() == "DONE 2"
 b.close()
 print("  ok: CLI, bridge READY/STATUS/call/rejection")

@@ -3,8 +3,9 @@
 
 The Bash feature stack remains authoritative: this front door loads the same
 core modules and features through a persistent Bash bridge, then calls the same
-menu functions via ``tui_call_menu``. Only the front-door navigation and status
-screen are written in Python.
+menu functions via ``tui_call_menu``. Every widget is rendered in Python/curses
+by ``systui_dialog.py``, which implements the dialog CLI used by
+``systui_tui_run``, so the entire project's menu graph runs through Python.
 
 Usage:
     systui-python              interactive menu (needs a terminal and root)
@@ -32,7 +33,7 @@ def resolve_libdir() -> Path:
     if env:
         return Path(env)
     candidates = (
-        HERE.parent,                       # running from src/python in a checkout
+        HERE.parent.parent,                # running from src/python in a checkout
         HERE.parent.parent / "lib" / "systui",  # /usr/bin -> /usr/lib/systui
         Path("/usr/local/lib/systui"),
         Path("/usr/lib/systui"),
@@ -54,6 +55,7 @@ SECTIONS = (
     ("ish_aok", "iSH-AOK Tools", "App tools, background services and provisioning", "menu_ish_aok_tools"),
     ("rootfs", "Root Filesystems", "Build, download, enter and manage guest roots", "menu_rootfs"),
     ("config", "System Configuration", "Network, services, users, packages and storage", "menu_sysconfig"),
+    ("main", "Full systui Main Menu", "The complete original menu graph, rendered in Python", "main_menu"),
 )
 
 
@@ -70,6 +72,7 @@ class Bridge:
 
     process: subprocess.Popen | None = None
     replies = None
+    commands = None
     status: dict[str, str] | None = None
 
     def start(self) -> None:
@@ -78,20 +81,28 @@ class Bridge:
         if not BRIDGE.is_file():
             raise RuntimeError(f"missing bridge: {BRIDGE}")
         read_fd, write_fd = os.pipe()
+        cmd_r, cmd_w = os.pipe()
         os.set_inheritable(write_fd, True)
+        os.set_inheritable(cmd_r, True)
 
         env = os.environ.copy()
         env["SYSTUI_LIBDIR"] = str(LIBDIR)
         env["SYSTUI_PYTHON_REPLY_FD"] = str(write_fd)
+        env["SYSTUI_PYTHON_CMD_FD"] = str(cmd_r)
+        # Render every widget in the project with the Python dialog shim.
+        if os.environ.get("SYSTUI_PYTHON_USE_DIALOG") != "1":
+            env["DIALOG"] = str(LIBDIR / "src" / "python" / "systui_dialog.py")
         self.process = subprocess.Popen(
             ["bash", str(BRIDGE)],
-            stdin=subprocess.PIPE,
+            stdin=None,
             stdout=None,
             stderr=None,
             env=env,
-            pass_fds=(write_fd,),
+            pass_fds=(write_fd, cmd_r),
         )
         os.close(write_fd)
+        os.close(cmd_r)
+        self.commands = os.fdopen(cmd_w, "w", encoding="utf-8", buffering=1)
         self.replies = os.fdopen(read_fd, "r", encoding="utf-8", buffering=1)
         line = self.replies.readline().strip()
         if line == "READY":
@@ -102,10 +113,10 @@ class Bridge:
             raise RuntimeError("bridge exited during startup")
 
     def _request(self, text: str) -> str:
-        if self.process is None or self.process.stdin is None:
+        if self.commands is None:
             raise RuntimeError("bridge is not running")
-        self.process.stdin.write((text + "\n").encode("utf-8"))
-        self.process.stdin.flush()
+        self.commands.write(text + "\n")
+        self.commands.flush()
         line = self.replies.readline().strip()
         if not line:
             raise RuntimeError("bridge closed its reply channel")
@@ -134,17 +145,20 @@ class Bridge:
         if self.process is None:
             return
         try:
-            if self.process.stdin and not self.process.stdin.closed:
-                self.process.stdin.write(b"quit\n")
-                self.process.stdin.flush()
+            if self.commands and not self.commands.closed:
+                self.commands.write("quit\n")
+                self.commands.flush()
                 self.process.wait(timeout=5)
         except (OSError, subprocess.TimeoutExpired):
             self.process.terminate()
         finally:
             if self.replies:
                 self.replies.close()
+            if self.commands:
+                self.commands.close()
             self.process = None
             self.replies = None
+            self.commands = None
 
 
 def status_lines(status: dict[str, str] | None) -> list[str]:

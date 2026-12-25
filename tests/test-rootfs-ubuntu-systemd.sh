@@ -28,7 +28,7 @@ in_chroot() {
         *"apt-get install"*systemd*)
             if [ "$MODE" = fail ]; then echo "E: dpkg error (1)" >&2; return 100; fi
             # A real install leaves the binary behind.
-            mkdir -p "$1/usr/lib/systemd"; : > "$1/usr/lib/systemd/systemd"
+            mkdir -p "$1/usr/lib/systemd"; : > "$1/usr/lib/systemd/systemd"; chmod 755 "$1/usr/lib/systemd/systemd"
             return 0 ;;
     esac
     return 0
@@ -56,7 +56,7 @@ in_chroot() {
         *"apt-get update"*) [ "$MODE" = noindex ] && return 1; return 0 ;;
         *"apt-get install"*systemd*)
             [ "$MODE" = fail ] && { echo "E: dpkg error (1)" >&2; return 100; }
-            mkdir -p "$1/usr/lib/systemd"; : > "$1/usr/lib/systemd/systemd"
+            mkdir -p "$1/usr/lib/systemd"; : > "$1/usr/lib/systemd/systemd"; chmod 755 "$1/usr/lib/systemd/systemd"
             return 0 ;;
     esac
     return 0
@@ -156,7 +156,7 @@ in_chroot() {
             printf -- '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n' > "$1/etc/ssl/certs/ca-certificates.crt"
             : > "$1/var/lib/dpkg/info/ca-certificates.list" ;;
         *"apt-get install"*systemd*)
-            mkdir -p "$1/usr/lib/systemd"; : > "$1/usr/lib/systemd/systemd" ;;
+            mkdir -p "$1/usr/lib/systemd"; : > "$1/usr/lib/systemd/systemd"; chmod 755 "$1/usr/lib/systemd/systemd" ;;
     esac
     return 0
 }
@@ -187,7 +187,7 @@ systui_apt_host_bundle() { printf '%s\n' "$CAFILE"; }
 in_chroot() {
     printf '%s\n' "$*" >> "$CALLS"
     case "$*" in
-        *"apt-get install"*systemd*) mkdir -p "$1/usr/lib/systemd"; : > "$1/usr/lib/systemd/systemd" ;;
+        *"apt-get install"*systemd*) mkdir -p "$1/usr/lib/systemd"; : > "$1/usr/lib/systemd/systemd"; chmod 755 "$1/usr/lib/systemd/systemd" ;;
     esac
     return 0
 }

@@ -5,6 +5,27 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.26.0 — 2026-12-25
+
+### Python front door — full project coverage
+
+- **Every menu in the project now renders in Python/curses.** New
+  `src/python/systui_dialog.py` implements the dialog CLI used by
+  `systui_tui_run`: `--menu`, `--no-tags`, `--radiolist`, `--checklist`,
+  `--inputbox`, `--passwordbox`, `--yesno`, `--msgbox`, `--textbox`, `--gauge`
+  and `--editbox`. All 137 features and every `menu_*` function are covered
+  without duplicating Bash logic.
+- **The front door gains a Full systui Main Menu entry**, so the complete
+  original menu graph is reachable directly from the Python screen.
+- **Terminal stdio is separated from the bridge command channel** (fd 4),
+  letting dialog widgets inherit a real terminal even on iSH-AOK;
+  `SYSTUI_PYTHON_USE_DIALOG=1` falls back to the system `dialog` binary.
+- **Tests:** `tests/test-systui-python-dialog.py` checks all 13 widget
+  behaviours; `tests/test-systui-python-integration.py` proves a real Bash
+  menu renders through the Python dialog shim. CI compiles all Python files.
+  The Ubuntu systemd test stub now creates an executable binary like the real
+  package does.
+
 ## 1.25.0 — 2026-12-25
 
 ### Alternative Python front door
