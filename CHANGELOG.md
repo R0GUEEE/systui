@@ -5,6 +5,23 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.27.0 — 2026-12-25
+
+### Python front door — mouse and filtering
+
+- **Mouse support** in `systui_dialog.py` and the Python front door: wheel up/down
+  scrolls or moves the selection, clicking a row selects it, and double-clicking
+  a menu row opens it. Mouse reporting is enabled per curses screen.
+- **`/` search/filter bar** in every list widget (`menu`, `--no-tags`,
+  `--radiolist`, `--checklist`) and the front door: filters by tag or
+  description, shows the match count, Esc clears the filter, and an empty
+  result cancels cleanly.
+- **Key handling:** a lone Esc no longer swallows the next key when followed
+  by input; ANSI arrow sequences still work.
+- **Tests:** filter, Esc-clear, empty-result, mouse wheel and mouse click
+  checks in `tests/test-systui-python-dialog.py`, plus a front-door filter
+  and mouse check in `tests/test-systui-python.sh`.
+
 ## 1.26.0 — 2026-12-25
 
 ### Python front door — full project coverage

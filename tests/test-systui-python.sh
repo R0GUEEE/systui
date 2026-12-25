@@ -71,4 +71,49 @@ ok 'all Python dialog widgets'
 timeout 240 python3 "$ROOT/tests/test-systui-python-integration.py" ||
     fail 'Python-rendered Bash menu'
 
+# Front door filter and mouse support
+python3 - "$tmp/front.out" <<'PYEOF'
+import os, pty, select, subprocess, sys, time
+out = sys.argv[1]
+master, slave = pty.openpty()
+p = subprocess.Popen([sys.executable, '/root/systui/src/python/systui_python.py'],
+                     stdin=slave, stdout=slave, stderr=slave,
+                     env={**os.environ, 'TERM': 'xterm', 'SYSTUI_LIBDIR': '/root/systui'})
+os.close(slave)
+data, end = b'', time.time() + 200
+while time.time() < end and b'System Health' not in data:
+    if select.select([master], [], [], 0.3)[0]:
+        try: data += os.read(master, 65536)
+        except OSError: break
+    if p.poll() is not None: break
+if b'System Health' not in data:
+    open(out, 'wb').write(data); p.terminate(); p.wait(); sys.exit(1)
+os.write(master, b'/root\r')
+end = time.time() + 15
+while time.time() < end and b'Filter: root' not in data:
+    if select.select([master], [], [], 0.3)[0]:
+        try: data += os.read(master, 65536)
+        except OSError: break
+    if p.poll() is not None: break
+if b'Filter: root' not in data:
+    open(out, 'wb').write(data); p.terminate(); p.wait(); sys.exit(2)
+os.write(master, b'\x1b[<65;5;12M')  # mouse wheel down
+time.sleep(0.3)
+os.write(master, b'\x1b')  # clear the filter
+time.sleep(0.3)
+os.write(master, b'q')
+end = time.time() + 15
+while time.time() < end and p.poll() is None:
+    if select.select([master], [], [], 0.2)[0]:
+        try: data += os.read(master, 65536)
+        except OSError: break
+if p.poll() is None: p.terminate()
+rc = p.wait(timeout=5)
+open(out, 'wb').write(data)
+sys.exit(rc)
+PYEOF
+[ "$?" -eq 0 ] || fail 'front door filter and mouse'
+grep -q 'Filter: root' "$tmp/front.out" || fail 'front door filter bar missing'
+ok 'front door filter and mouse'
+
 printf 'systui-python: all checks passed\n'

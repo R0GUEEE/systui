@@ -22,6 +22,8 @@ import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
+
+import systui_dialog
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -181,76 +183,101 @@ class FrontDoor:
         self.bridge = bridge
         self.selected = 0
         self.message = ""
-        self.screen = None
+        self.filter = ""
+        self.screen: systui_dialog.Screen | None = None
+        self.row_map: dict[int, int] = {}
+
+    def shown(self) -> list[int]:
+        if not self.filter:
+            return list(range(len(SECTIONS)))
+        needle = self.filter.lower()
+        return [i for i, sec in enumerate(SECTIONS)
+                if needle in sec[1].lower() or needle in sec[2].lower() or needle in sec[0].lower()]
 
     def enter(self) -> None:
-        self.screen = curses.initscr()
-        curses.noecho()
-        curses.cbreak()
-        self.screen.keypad(True)
-        try:
-            curses.start_color()
-            curses.use_default_colors()
-            curses.init_pair(1, curses.COLOR_CYAN, -1)
-            curses.init_pair(2, curses.COLOR_BLACK, curses.COLOR_CYAN)
-        except curses.error:
-            pass
+        self.screen = systui_dialog.Screen()
 
     def leave(self) -> None:
         if self.screen is not None:
-            self.screen.keypad(False)
-            curses.nocbreak()
-            curses.echo()
-            curses.endwin()
+            self.screen.close()
             self.screen = None
 
     def draw(self) -> None:
         assert self.screen is not None
         scr = self.screen
-        scr.erase()
-        height, width = scr.getmaxyx()
+        height, width = scr.size
+        scr.scr.erase()
         if height < 10 or width < 40:
-            scr.addstr(0, 0, "Terminal too small (min 40x10)")
+            scr.put(0, 0, "Terminal too small (min 40x10)")
             scr.refresh()
             return
 
-        def line(y: int, text: str, attr: int = 0) -> None:
-            scr.addstr(y, 0, text[: width - 1], attr)
-
-        accent = curses.color_pair(1) if curses.has_colors() else curses.A_BOLD
-        highlight = curses.color_pair(2) if curses.has_colors() else curses.A_REVERSE
-        line(0, f" systui {version()} — Python menu", accent)
-        line(1, " " + "─" * (width - 2))
+        accent = scr.accent()
+        highlight = scr.highlight()
+        scr.put(0, 1, f"systui {version()} — Python menu", accent)
+        scr.put(1, 1, "─" * (width - 2))
         y = 2
         for text in status_lines(self.bridge.status):
-            line(y, " " + text)
+            scr.put(y, 1, text)
             y += 1
         y += 1
-        line(y, " Sections", accent)
+        scr.put(y, 1, "Sections", accent)
         y += 1
-        for index, (_tag, title, desc, _fn) in enumerate(SECTIONS):
-            text = f"  {title:<24} {desc}"
-            line(y, text, highlight if index == self.selected else 0)
+        if self.filter:
+            scr.put(y, 1, f"Filter: {self.filter}  ({len(self.shown())} matches)")
             y += 1
+        shown = self.shown()
+        if self.selected >= len(shown):
+            self.selected = max(0, len(shown) - 1)
+        self.row_map = {}
+        for n, idx in enumerate(shown):
+            _tag, title, desc, _fn = SECTIONS[idx]
+            scr.put(y + n, 1, f"  {title:<24} {desc}",
+                    highlight if n == self.selected else 0)
+            self.row_map[y + n] = n
         if self.message:
-            y += 1
-            line(y, " " + self.message[: width - 2])
-        line(height - 2, " " + "─" * (width - 2))
-        line(height - 1, " [Up/Down] move  [Enter] open  [r] refresh  [q/Esc] quit")
+            scr.put(height - 3, 1, " " + self.message[: width - 2])
+        scr.put(height - 2, 1, "─" * (width - 2))
+        scr.put(height - 1, 1, " [/] filter  [Up/Down] move  [Enter] open  [r] refresh  [q/Esc] quit")
         scr.refresh()
 
     def run(self) -> int:
         self.enter()
         try:
+            assert self.screen is not None
             while True:
                 self.draw()
                 key = self.screen.getch()
-                if key in (ord("q"), 27):
-                    return 0
-                if key in (curses.KEY_UP, ord("k")):
-                    self.selected = (self.selected - 1) % len(SECTIONS)
+                shown = self.shown()
+                if key == curses.KEY_MOUSE:
+                    ev = self.screen.mouse()
+                    if ev is None:
+                        continue
+                    mx, my, bstate = ev
+                    if self.screen.wheel_up(bstate):
+                        self.selected = max(0, self.selected - 1)
+                    elif self.screen.wheel_down(bstate):
+                        self.selected = min(len(shown) - 1, self.selected + 1)
+                    elif bstate & (getattr(curses, "BUTTON1_DOUBLE_CLICKED", 0) | curses.BUTTON1_PRESSED):
+                        if my in self.row_map:
+                            self.selected = self.row_map[my]
+                            if bstate & getattr(curses, "BUTTON1_DOUBLE_CLICKED", 0):
+                                key = 10
+                if key == ord("/"):
+                    height, width = self.screen.size
+                    new_filter = self.screen.filter_prompt(1, 1, width - 2, self.filter)
+                    self.filter = "" if new_filter is None else new_filter
+                    self.selected = 0
+                elif key in (ord("q"), 27):
+                    if self.filter:
+                        self.filter = ""
+                        self.selected = 0
+                    else:
+                        return 0
+                elif key in (curses.KEY_UP, ord("k")):
+                    self.selected = (self.selected - 1) % max(1, len(shown))
                 elif key in (curses.KEY_DOWN, ord("j")):
-                    self.selected = (self.selected + 1) % len(SECTIONS)
+                    self.selected = (self.selected + 1) % max(1, len(shown))
                 elif key in (ord("r"), ord("R")):
                     try:
                         self.bridge.refresh()
@@ -258,14 +285,15 @@ class FrontDoor:
                     except RuntimeError as exc:
                         self.message = str(exc)
                 elif key in (10, 13, curses.KEY_ENTER):
-                    _tag, title, _desc, function = SECTIONS[self.selected]
-                    self.leave()
-                    try:
-                        rc = self.bridge.call(function, title)
-                        self.message = "" if rc == 0 else f"{title} returned status {rc}"
-                    except RuntimeError as exc:
-                        self.message = str(exc)
-                    self.enter()
+                    if shown:
+                        _tag, title, _desc, function = SECTIONS[shown[self.selected]]
+                        self.leave()
+                        try:
+                            rc = self.bridge.call(function, title)
+                            self.message = "" if rc == 0 else f"{title} returned status {rc}"
+                        except RuntimeError as exc:
+                            self.message = str(exc)
+                        self.enter()
                 elif key == curses.KEY_RESIZE:
                     self.message = ""
         finally:

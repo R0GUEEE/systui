@@ -76,6 +76,13 @@ class Screen:
         curses.noecho()
         curses.cbreak()
         self.scr.keypad(True)
+        self.layout: dict = {}
+        self.pending: int | None = None
+        try:
+            curses.mousemask(curses.ALL_MOUSE_EVENTS | curses.REPORT_MOUSE_POSITION)
+            curses.mouseinterval(0)
+        except curses.error:
+            pass
         try:
             curses.start_color()
             curses.use_default_colors()
@@ -134,7 +141,61 @@ class Screen:
     def refresh(self) -> None:
         self.scr.refresh()
 
+    def mouse(self) -> tuple[int, int, int] | None:
+        """Return (x, y, button-state) when the pending key was a mouse event."""
+        try:
+            _, mx, my, _, bstate = curses.getmouse()
+        except curses.error:
+            return None
+        return mx, my, bstate
+
+    @staticmethod
+    def wheel_up(bstate: int) -> bool:
+        return bool(bstate & getattr(curses, "BUTTON4_PRESSED", curses.BUTTON4_CLICKED | 0))
+
+    @staticmethod
+    def wheel_down(bstate: int) -> bool:
+        return bool(bstate & getattr(curses, "BUTTON5_PRESSED", curses.BUTTON5_CLICKED | 0))
+
+    def filter_prompt(self, y: int, x: int, width: int, initial: str) -> str | None:
+        """Inline one-line filter editor. Returns text, or None on Esc."""
+        buf = list(initial)
+        cursor = len(buf)
+        while True:
+            self.put(y, x, " " * width)
+            self.put(y, x, f"/{''.join(buf)}"[: max(0, width - 1)])
+            try:
+                self.scr.move(y, x + min(width - 2, cursor + 1))
+            except curses.error:
+                pass
+            self.refresh()
+            key = self.getch()
+            if key == 27:
+                return None
+            if key in (10, 13, curses.KEY_ENTER):
+                return "".join(buf)
+            if key in (curses.KEY_BACKSPACE, 127, 8):
+                if cursor > 0:
+                    del buf[cursor - 1]
+                    cursor -= 1
+            elif key == 21:  # Ctrl-U
+                buf, cursor = [], 0
+            elif key == curses.KEY_LEFT:
+                cursor = max(0, cursor - 1)
+            elif key == curses.KEY_RIGHT:
+                cursor = min(len(buf), cursor + 1)
+            elif 32 <= key < 127:
+                buf.insert(cursor, chr(key))
+                cursor += 1
+            elif key == curses.KEY_MOUSE:
+                continue
+
+
+
     def getch(self) -> int:
+        if self.pending is not None:
+            key, self.pending = self.pending, None
+            return key
         key = self.scr.getch()
         if key != 27:
             return key
@@ -142,12 +203,13 @@ class Screen:
         self.scr.nodelay(True)
         time.sleep(0.03)
         nxt = self.scr.getch()
+        self.scr.nodelay(False)
         if nxt != ord("["):
-            self.scr.nodelay(False)
+            if nxt != -1:
+                self.pending = nxt
             return 27
         time.sleep(0.01)
         code = self.scr.getch()
-        self.scr.nodelay(False)
         return {
             ord("A"): curses.KEY_UP,
             ord("B"): curses.KEY_DOWN,
@@ -190,25 +252,41 @@ def list_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
 
     selected = 0
     top = 0
-    footer = " [Up/Down] move  [Enter] select  [Esc] cancel"
+    filter_text = ""
+    footer = " [/] filter  [Up/Down] move  [Enter] select  [Esc] cancel"
     if widget == "checklist":
-        footer = " [Up/Down] move  [Space] toggle  [Enter] OK  [Esc] cancel"
+        footer = " [/] filter  [Space] toggle  [Enter] OK  [Esc] cancel"
     elif widget in ("radiolist", "menu"):
-        footer = " [Up/Down] move  [Space] select  [Enter] OK  [Esc] cancel"
+        footer = " [/] filter  [Space] select  [Enter] OK  [Esc] cancel"
+
+    def matches() -> list[int]:
+        if not filter_text:
+            return list(range(len(entries)))
+        needle = filter_text.lower()
+        return [i for i, e in enumerate(entries)
+                if needle in e[0].lower() or needle in e[1].lower()]
 
     while True:
         body_top, body_bottom, x, width = screen.frame(opts["title"], opts["backtitle"], footer)
+        shown = matches()
+        if selected >= len(shown):
+            selected = max(0, len(shown) - 1)
         lines = wrap(text, width, max(1, body_bottom - body_top + 1))
         for n, line in enumerate(lines):
             screen.put(body_top + n, x, line)
         list_top = body_top + len(lines) + 1
+        if filter_text:
+            screen.put(list_top - 1, x, f"Filter: {filter_text}  ({len(shown)} matches)")
         visible = max(1, body_bottom - list_top)
         if selected < top:
             top = selected
         if selected >= top + visible:
             top = selected - visible + 1
-        for n, entry in enumerate(entries[top: top + visible]):
+        row_map: dict[int, int] = {}
+        for n, idx in enumerate(shown[top: top + visible]):
             row = list_top + n
+            entry = entries[idx]
+            row_map[row] = top + n
             mark = ""
             if widget == "checklist":
                 mark = "[*] " if entry[2] else "[ ] "
@@ -217,32 +295,78 @@ def list_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
             label = entry[1] if opts["no_tags"] and widget == "menu" else f"{entry[0]:<14} {entry[1]}"
             screen.put(row, x, mark + label[: max(0, width - len(mark))],
                        screen.highlight() if top + n == selected else 0)
+        screen.layout = {"kind": "list", "rows": row_map, "x": x, "width": width,
+                         "footer_y": screen.size[0] - 2, "list_top": list_top,
+                         "visible": visible}
         screen.refresh()
         key = screen.getch()
+        if key == curses.KEY_MOUSE:
+            ev = screen.mouse()
+            if ev is None:
+                continue
+            mx, my, bstate = ev
+            if screen.wheel_up(bstate):
+                selected = max(0, selected - 1)
+                continue
+            if screen.wheel_down(bstate):
+                selected = min(len(shown) - 1, selected + 1)
+                continue
+            if bstate & (getattr(curses, "BUTTON1_DOUBLE_CLICKED", 0) | curses.BUTTON1_PRESSED):
+                if my in row_map:
+                    selected = row_map[my]
+                    if bstate & getattr(curses, "BUTTON1_DOUBLE_CLICKED", 0) or widget == "menu":
+                        if not shown:
+                            return 1
+                        if widget == "checklist":
+                            result(" ".join(f'"{e[0]}"' for e in entries if e[2]))
+                        else:
+                            result(entries[shown[selected]][0])
+                        return 0
+                elif my == screen.layout["footer_y"] and mx < 10:
+                    # Clicking the left side of the footer opens the filter bar.
+                    key = ord("/")
+            continue
+        if key == ord("/"):
+            new_filter = screen.filter_prompt(list_top - 1, x, width, filter_text)
+            if new_filter is None:
+                filter_text = ""
+            else:
+                filter_text = new_filter
+            selected = 0
+            top = 0
+            continue
         if key in (27, ord("q")):
+            if filter_text:
+                filter_text = ""
+                selected = 0
+                top = 0
+                continue
             return 255
         if key in (curses.KEY_UP, ord("k")):
-            selected = (selected - 1) % max(1, len(entries))
+            selected = (selected - 1) % max(1, len(shown))
         elif key in (curses.KEY_DOWN, ord("j")):
-            selected = (selected + 1) % max(1, len(entries))
+            selected = (selected + 1) % max(1, len(shown))
         elif key in (curses.KEY_PPAGE,):
             selected = max(0, selected - visible)
         elif key in (curses.KEY_NPAGE,):
-            selected = min(len(entries) - 1, selected + visible)
+            selected = min(len(shown) - 1, selected + visible)
         elif key == ord(" ") and widget in ("checklist", "radiolist"):
+            if not shown:
+                continue
+            idx = shown[selected]
             if widget == "radiolist":
                 for e in entries:
                     e[2] = False
-                entries[selected][2] = True
+                entries[idx][2] = True
             else:
-                entries[selected][2] = not entries[selected][2]
+                entries[idx][2] = not entries[idx][2]
         elif key in (10, 13, curses.KEY_ENTER):
-            if not entries:
+            if not shown:
                 return 1
             if widget == "checklist":
                 result(" ".join(f'"{e[0]}"' for e in entries if e[2]))
             else:
-                result(entries[selected][0])
+                result(entries[shown[selected]][0])
             return 0
         elif key == curses.KEY_RESIZE:
             screen.scr.erase()
@@ -274,6 +398,17 @@ def text_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
             screen.put(body_top + n, x, line)
         screen.refresh()
         key = screen.getch()
+        if key == curses.KEY_MOUSE:
+            ev = screen.mouse()
+            if ev is not None:
+                mx, my, bstate = ev
+                if screen.wheel_up(bstate):
+                    offset = max(0, offset - 1)
+                elif screen.wheel_down(bstate):
+                    offset += 1
+                elif bstate & curses.BUTTON1_PRESSED and widget != "yesno":
+                    return 0
+            continue
         if key in (27, ord("q")):
             return 255
         if key in (10, 13, curses.KEY_ENTER):

@@ -110,4 +110,22 @@ with tempfile.TemporaryDirectory() as td:
     rc, err, _ = run_widget(["--editbox", str(ef), "12", "40"], b"\x13", stdout_file=outf)
     check(rc == 0 and outf.read_text().strip() == "alpha", "editbox saves file")
 
+    # Filter bar
+    menu = ["--menu", "Choose", "10", "40", "3",
+            "alpha", "First item", "beta", "Second item", "gamma", "Third item"]
+    rc, err, _ = run_widget(menu, b"/beta\r\r")
+    check(rc == 0 and err == "beta", "filter selects a matching entry")
+    rc, err, _ = run_widget(menu, b"/beta\r\x1b\r")
+    check(rc == 0 and err == "alpha", "Esc clears the filter")
+    rc, err, _ = run_widget(menu, b"/zzz\r\r")
+    check(rc == 1, "empty filter result cancels cleanly")
+
+    # Mouse wheel and click (SGR sequences with TERM=xterm)
+    rc, err, _ = run_widget(menu, b"\x1b[<65;5;7M\r")
+    check(rc == 0 and err == "beta", "mouse wheel down moves the selection")
+    rc, err, _ = run_widget(menu, b"\x1b[<0;5;8M\r")
+    check(rc == 0 and err == "beta", "mouse click selects a row")
+    rc, err, _ = run_widget(menu, b"\x1b[<0;5;7M")
+    check(rc == 0 and err == "alpha", "mouse click on a menu row selects it")
+
 print("systui_dialog: all widgets passed")
