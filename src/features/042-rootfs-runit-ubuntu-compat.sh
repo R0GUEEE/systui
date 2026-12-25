@@ -85,7 +85,7 @@ rootfs_runit_build_from_source() { # <target>
         mkdir -p /usr/local/src /package /command
         cd /usr/local/src
         rm -rf runit-2.3.1 admin/runit-2.3.1 runit-2.3.1.tar.gz
-        curl -4 -fL --retry 3 -o runit-2.3.1.tar.gz https://smarden.org/runit/runit-2.3.1.tar.gz
+        curl -fL --retry 3 -o runit-2.3.1.tar.gz https://smarden.org/runit/runit-2.3.1.tar.gz
         tar -xzf runit-2.3.1.tar.gz
         cd admin/runit-2.3.1
         package/install

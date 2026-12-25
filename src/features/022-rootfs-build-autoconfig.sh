@@ -131,7 +131,15 @@ rootfs_backend_config_menu() {
 rootfs_package_catalog() {
     if [ "${SYSTUI_ROOTFS_AUTOMATIC_BUILD:-0}" = 1 ]; then
         local init_pkg
-        init_pkg=$(rootfs_default_init_packages "${distro:-${1:-}}")
+        # Explicit alternatives are appended by the wizard, never mix in the default.
+        case ${3:-} in
+            '') init_pkg=$(rootfs_default_init_packages "$1") ;;
+            systemd) case $1 in debian|ubuntu|kali|bedrock) init_pkg='systemd systemd-sysv dbus' ;; gentoo) init_pkg='' ;; *) init_pkg=systemd ;; esac ;;
+            sysvinit) init_pkg=sysvinit-core ;;
+            openrc) init_pkg=openrc ;;
+            runit) case $1 in void) init_pkg=runit-void ;; *) init_pkg='' ;; esac ;;
+            *) init_pkg='' ;;
+        esac
         printf '%s\n' "${2:-} git curl wget $init_pkg"
     else
         _systui_base_rootfs_package_catalog "$@"

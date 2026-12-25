@@ -39,6 +39,12 @@ rootfs_exec_raw() { in_chroot "$@"; }
 # production; load it the same way so the detection checks are real.
 # shellcheck disable=SC1090
 . "$ROOT/src/core/platform.sh"
+# The shared repository/trust/package modules are loaded by feature 000 in
+# production, before any feature that calls them.
+# shellcheck disable=SC1090
+. "$ROOT/src/rootfs/repositories.sh"
+# shellcheck disable=SC1090
+. "$ROOT/src/rootfs/packages.sh"
 # Real modules; the stubs above are installed after sourcing.
 # shellcheck disable=SC1090
 . "$ROOT/src/features/041-rootfs-systemd-kernel-filter.sh" 2>/dev/null || true
@@ -74,7 +80,7 @@ ok 'ubuntu: systemd installed, policy guard removed'
 t="$tmp/ub-fail"; ubuntu "$t"; MODE=fail; : > "$WARNS"
 set +e; rootfs_ensure_systemd_manager "$t" systemd; rc=$?; set -e
 [ "$rc" -eq 12 ] || fail "install failure returned $rc, expected 12"
-grep -q 'apt step code 12' "$WARNS" || fail 'warning does not name the failing step'
+grep -Eq 'apt step code 12|step code 12' "$WARNS" || fail 'warning does not name the failing step'
 [ ! -e "$t/usr/sbin/policy-rc.d" ] || fail 'guard left behind after a failure'
 ok 'ubuntu install failure returns step 12 and says so'
 
@@ -87,7 +93,7 @@ ok 'index refresh failure returns step 10'
 # --- 4. a pre-existing policy guard is never removed -------------------------
 t="$tmp/ub-policy"; ubuntu "$t"; MODE=ok
 printf '#!/bin/sh\nexit 101\n' > "$t/usr/sbin/policy-rc.d"
-rootfs_systemd_apt_install "$t" || true
+rootfs_apt_install_required "$t" "systemd systemd-sysv dbus" || true
 [ -e "$t/usr/sbin/policy-rc.d" ] || fail 'a user-owned policy guard was removed'
 ok 'an existing policy-rc.d is left in place'
 
@@ -131,27 +137,82 @@ set +e; rootfs_ensure_systemd_manager "$t" systemd; rc=$?; set -e
 grep -q 'installed from stale lists' "$CALLS" && fail 'systemd was installed from stale indexes'
 ok 'apt exit 0 with failed indexes stops the install (step 10)'
 
-# --- 8. a tree without a CA bundle gets ca-certificates before the refresh ---
+# --- 8. trust bootstrap + strict refresh + CaInfo ----------------------------
+# The shared repositories/packages modules arrange trust for a tree without a
+# native CA bundle: a dedicated temporary bundle inside the tree (mktemp) is
+# passed to apt as Acquire::https::CaInfo for the bootstrap commands only,
+# never by disabling verification and never written into /etc/ssl. A native
+# bundle installed by dpkg afterwards ends the temporary use.
 t="$tmp/ub-noca"; ubuntu "$t"; MODE=ok; : > "$CALLS"
+CAFILE="$tmp/ca.bundle"
+printf -- '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n' > "$CAFILE"
+systui_apt_host_bundle() { printf '%s\n' "$CAFILE"; }
 in_chroot() {
     printf '%s\n' "$*" >> "$CALLS"
-    case "$*" in *"install -y --no-install-recommends ca-certificates"*) mkdir -p "$1/etc/ssl/certs"; : > "$1/etc/ssl/certs/ca-certificates.crt" ;; esac
-    case "$*" in *"apt-get update"*) mkdir -p "$1/tmp"; return 0 ;; esac
-    case "$*" in *"apt-get install"*systemd*) mkdir -p "$1/usr/lib/systemd"; : > "$1/usr/lib/systemd/systemd"; return 0 ;; esac
+    case "$*" in
+        *"install"*ca-certificates*)
+            # the real package installs the native bundle, as dpkg would
+            mkdir -p "$1/etc/ssl/certs" "$1/var/lib/dpkg/info"
+            printf -- '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n' > "$1/etc/ssl/certs/ca-certificates.crt"
+            : > "$1/var/lib/dpkg/info/ca-certificates.list" ;;
+        *"apt-get install"*systemd*)
+            mkdir -p "$1/usr/lib/systemd"; : > "$1/usr/lib/systemd/systemd" ;;
+    esac
     return 0
 }
 rootfs_exec_raw() { in_chroot "$@"; }
 rootfs_ensure_systemd_manager "$t" systemd || fail "install with no CA bundle failed"
-ca_line=$(grep -n 'install -y --no-install-recommends ca-certificates' "$CALLS" | head -1 | cut -d: -f1)
-up_line=$(grep -n 'apt-get update' "$CALLS" | head -1 | cut -d: -f1)
-[ -n "$ca_line" ] && [ -n "$up_line" ] && [ "$ca_line" -lt "$up_line" ] || fail 'ca-certificates not installed before the index refresh'
-ok 'a tree without a CA bundle gets ca-certificates before the refresh'
+ca_line=$(grep -n 'apt-get.*install.*ca-certificates' "$CALLS" | sed -n 1p | cut -d: -f1)
+sys_line=$(grep -n 'apt-get install' "$CALLS" | grep systemd | sed -n 1p | cut -d: -f1)
+[ -n "$ca_line" ] && [ -n "$sys_line" ] && [ "$ca_line" -lt "$sys_line" ] || fail 'ca-certificates trust bootstrap not arranged before the systemd install'
+grep -q 'Acquire::https::CaInfo=' "$CALLS" || fail 'the trust bootstrap did not pass Acquire::https::CaInfo'
+grep -Eq -- '--insecure|Verify-Peer "false"|trusted=yes' "$CALLS" && fail 'verification was disabled'
+[ -s "$t/etc/ssl/certs/ca-certificates.crt" ] || fail 'native CA bundle missing after bootstrap'
+leftover=$(find "$t/tmp" -maxdepth 1 -name 'systui-ca-*.crt' 2>/dev/null | sed -n 1p)
+[ -z "$leftover" ] || fail "temporary CA bundle left behind: $leftover"
+ok 'a tree without a CA bundle gets ca-certificates via a temporary CaInfo bundle, then the native bundle is used'
 
 # --- 9. an existing CA bundle is not reinstalled -----------------------------
-t="$tmp/ub-hasca"; ubuntu "$t"; mkdir -p "$t/etc/ssl/certs"; : > "$t/etc/ssl/certs/ca-certificates.crt"
+t="$tmp/ub-hasca"; ubuntu "$t"
+mkdir -p "$t/etc/ssl/certs"; printf -- '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n' > "$t/etc/ssl/certs/ca-certificates.crt"
 : > "$CALLS"
 rootfs_ensure_systemd_manager "$t" systemd || true
-grep -q 'install -y --no-install-recommends ca-certificates' "$CALLS" && fail 'CA bundle reinstalled when present'
-ok 'an existing CA bundle is left alone'
+grep -q 'ca-certificates' "$CALLS" && fail 'ca-certificates bootstrap ran although a native bundle is present'
+! grep -q 'CaInfo' "$CALLS" || fail 'a temporary bundle was used although a native bundle is present'
+ok 'an existing CA bundle is left alone and no temporary bundle is created'
+
+# --- 10. the exact option name reaches both the refresh and the install -----
+t="$tmp/ub-opt"; ubuntu "$t"; MODE=ok; : > "$CALLS"
+systui_apt_host_bundle() { printf '%s\n' "$CAFILE"; }
+in_chroot() {
+    printf '%s\n' "$*" >> "$CALLS"
+    case "$*" in
+        *"apt-get install"*systemd*) mkdir -p "$1/usr/lib/systemd"; : > "$1/usr/lib/systemd/systemd" ;;
+    esac
+    return 0
+}
+rootfs_exec_raw() { in_chroot "$@"; }
+rootfs_ensure_systemd_manager "$t" systemd || fail 'install with a temporary bundle failed'
+upd=$(grep 'apt-get update' "$CALLS" | sed -n 1p || true)
+inst=$(grep 'apt-get install' "$CALLS" | grep systemd | grep -v ca-certificates | sed -n 1p || true)
+case "$upd" in *'Acquire::https::CaInfo='*) ;; *) fail "the strict refresh did not receive Acquire::https::CaInfo: $upd" ;; esac
+case "$inst" in *'Acquire::https::CaInfo='*) ;; *) fail "the systemd install did not receive Acquire::https::CaInfo: $inst" ;; esac
+grep -q 'Apt::https::CaInfo' "$CALLS" && fail 'wrong option name Apt::https::CaInfo reached apt (must be Acquire::https::CaInfo)'
+ok 'Acquire::https::CaInfo (never Apt::https::CaInfo) reaches both update and install'
+
+# --- 11. the strict refresh output goes to the build log ----------------------
+grep -q 'certificate verify failed' "$LOGFILE" 2>/dev/null && true
+t="$tmp/ub-log"; ubuntu "$t"; MODE=noindex; : > "$CALLS"; : > "$LOGFILE"
+systui_apt_host_bundle() { printf '%s\n' "$CAFILE"; }
+in_chroot() {
+    printf '%s\n' "$*" >> "$CALLS"
+    printf 'E: Failed to fetch https://example.invalid/dists/noble/InRelease  certificate verify failed\n' >&2
+    return 100
+}
+rootfs_exec_raw() { in_chroot "$@"; }
+set +e; rootfs_apt_install_required "$t" "systemd systemd-sysv dbus" >/dev/null 2>&1; rc=$?; set -e
+[ "$rc" -eq 10 ] || fail "refresh failure returned $rc, expected 10"
+grep -q 'Failed to fetch' "$LOGFILE" || fail 'the strict refresh output did not reach the build log'
+ok 'the strict refresh output goes to the build log the warning points at'
 
 printf 'Ubuntu systemd install and detection: all checks passed\n'

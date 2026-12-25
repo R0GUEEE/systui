@@ -213,13 +213,40 @@ systui_detect_init() {
     export INIT SYSTUI_ENVIRONMENT SYSTUI_SYSTEMD_STATE SYSTUI_INIT_PROVIDER SYSTUI_SERVICE_RUNTIME
 }
 
+# Resolve a guest path inside <root>. Absolute symlinks belong to the guest, so
+# readlink -f (which follows them on the host) must not be used here.
+systui_target_resolve() { # <root> <guest-path>
+    local root="${1%/}" rest="${2#/}" cur="" part link hops=0
+    while [ -n "$rest" ]; do
+        part=${rest%%/*}
+        case "$rest" in */*) rest=${rest#*/} ;; *) rest="" ;; esac
+        case "$part" in ''|.) continue ;; ..) cur=${cur%/*}; continue ;; esac
+        if [ -L "$root$cur/$part" ]; then
+            hops=$((hops + 1)); [ "$hops" -le 40 ] || return 1
+            link=$(readlink "$root$cur/$part") || return 1
+            case "$link" in /*) cur="" ;; esac
+            rest="${link#/}${rest:+/$rest}"
+        else
+            cur="$cur/$part"
+        fi
+    done
+    printf '%s\n' "${cur:-/}"
+}
+
+systui_target_executable() { # <root> <guest-path>
+    local resolved
+    resolved=$(systui_target_resolve "$1" "$2") || return 1
+    [ -f "${1%/}$resolved" ] && [ -x "${1%/}$resolved" ]
+}
+
 systui_rootfs_init_detect() {
-    local t="$1" target base selected line
+    local t="$1" base selected="" line
     [ -d "$t" ] || { printf 'unknown\n'; return 1; }
 
-    target=$(readlink -f "$t/sbin/init" 2>/dev/null || true)
-    if [ -n "$target" ]; then
-        base=${target#"$t"}
+    if systui_target_executable "$t" /sbin/init; then
+        base=$(systui_target_resolve "$t" /sbin/init)
+        # The iSH launcher is a script installed directly as /sbin/init.
+        if grep -q '^REAL_SYSTEMD=' "${t%/}$base" 2>/dev/null; then printf 'systemd\n'; return 0; fi
         case "$base" in
             */systui-ish-init|*/systemd) printf 'systemd\n'; return 0 ;;
             *runit*) printf 'runit\n'; return 0 ;;

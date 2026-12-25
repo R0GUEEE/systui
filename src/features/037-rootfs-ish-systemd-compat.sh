@@ -22,7 +22,7 @@ rootfs_install_ish_systemd_compat() { # <target>
     done
     [ -x "$t$real_systemd" ] || {
         warn "systemd was selected, but no systemd binary exists in $t"
-        return 0
+        return 1
     }
 
     if [ "${SYSTUI_ISH_COMPAT_SKIP_COREUTILS_MIGRATION:-0}" != 1 ]; then
@@ -168,20 +168,6 @@ EOF
     log "rootfs: masked unsupported systemd kernel.pid_max sysctl in $t"
 }
 
-if declare -F rootfs_postconfig >/dev/null 2>&1 && ! declare -F _systui_base_rootfs_postconfig >/dev/null 2>&1; then
-    systui_alias_function rootfs_postconfig _systui_base_rootfs_postconfig
-fi
-rootfs_postconfig() {
-    local target="$1" init_choice="$5" rc=0
-    _systui_base_rootfs_postconfig "$@" || rc=$?
-    [ "$rc" -eq 0 ] || return "$rc"
-    if [ "$init_choice" = systemd ]; then
-        rootfs_install_ish_systemd_compat "$target" || { warn "Could not install /sbin/init for the iSH-AOK systemd compatibility layer."; return 1; }
-        [ -x "$target/sbin/init" ] || { warn "Systemd rootfs postconfig completed without an executable /sbin/init."; return 1; }
-        [ ! -L "$target/sbin/init" ] || { warn "Systemd rootfs /sbin/init is unexpectedly still a symlink."; return 1; }
-    fi
-}
-
 if declare -F rootfs_tar_create >/dev/null 2>&1 && ! declare -F _systui_base_rootfs_tar_create >/dev/null 2>&1; then
     systui_alias_function rootfs_tar_create _systui_base_rootfs_tar_create
 fi
@@ -189,7 +175,9 @@ rootfs_tar_create() {
     local fmt="$1" src="$2" out="$3" pid rc=0 bytes=0
     shift 3
     local -a extra=("$@")
-    if [ -x "$src/lib/systemd/systemd" ] || [ -x "$src/usr/lib/systemd/systemd" ]; then
+    # systemd libraries can be present in an image that boots another init.
+    if { [ -x "$src/lib/systemd/systemd" ] || [ -x "$src/usr/lib/systemd/systemd" ]; } &&
+        [ "$(systui_rootfs_init_detect "$src")" = systemd ]; then
         log "rootfs: verifying direct /sbin/init before packing $src"
         if [ ! -x "$src/sbin/init" ] || [ -L "$src/sbin/init" ] || ! grep -q '^REAL_SYSTEMD=' "$src/sbin/init" 2>/dev/null; then
             SYSTUI_ISH_COMPAT_SKIP_COREUTILS_MIGRATION=1 rootfs_install_ish_systemd_compat "$src" || return 1
@@ -214,4 +202,4 @@ rootfs_tar_create() {
     _systui_base_rootfs_tar_create "$fmt" "$src" "$out" "${extra[@]}"
 }
 
-export -f rootfs_install_ish_systemd_compat rootfs_postconfig rootfs_tar_create
+export -f rootfs_install_ish_systemd_compat rootfs_tar_create

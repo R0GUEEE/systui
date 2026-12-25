@@ -4,6 +4,11 @@
 # Transactional init repair/replacement with metadata updates.
 ###############################################################################
 
+if ! declare -F rootfs_init_prepare >/dev/null 2>&1; then
+    # shellcheck source=../rootfs/init.sh
+    . "${BASH_SOURCE[0]%/*}/../rootfs/init.sh" || return 1
+fi
+
 rootfs_wb_init_detect() { # <target>
     if declare -F systui_rootfs_init_detect >/dev/null 2>&1; then
         systui_rootfs_init_detect "$1"
@@ -21,18 +26,7 @@ rootfs_wb_init_install_apt() { # <target> <init>
         rootfs_mount_chroot_fs "$t" || true
         [ -r "$t/proc/self/status" ] || { tui_msg "Missing /proc" "The init package cannot be configured because /proc is not mounted inside the rootfs."; return 1; }
     fi
-    case "$init" in
-        systemd) cmd_rest='apt-get -f install -y && apt-get install --reinstall -y systemd systemd-sysv' ;;
-        runit) cmd_rest='apt-get -f install -y && apt-get install -y runit runit-services' ;;
-        openrc) cmd_rest='apt-get -f install -y && apt-get install -y openrc' ;;
-        sysvinit) cmd_rest='apt-get -f install -y && apt-get install -y sysvinit-core sysvinit-utils' ;;
-        *) rc=2 ;;
-    esac
-    if [ "$rc" -eq 0 ]; then
-        # apt update exits 0 when an index fails to download, so a plain && chain
-        # reinstalls from stale lists. Refuse when the refresh reports a failed fetch.
-        systui_rootfs_exec "$t" sh -c "export DEBIAN_FRONTEND=noninteractive; { [ -s /etc/ssl/certs/ca-certificates.crt ] || apt-get install -y --no-install-recommends ca-certificates >/dev/null 2>&1; }; apt-get update >/tmp/systui-apt-update.log 2>&1 && ! grep -Eq '^(Err:|E: |W: Failed to fetch|W: Some index files failed)' /tmp/systui-apt-update.log || { cat /tmp/systui-apt-update.log >&2; exit 10; }; $cmd_rest" || rc=$?
-    fi
+    rootfs_init_apt_install "$t" "$init" || rc=$?
     if declare -F rootfs_wb_init_unmount_required >/dev/null 2>&1; then
         rootfs_wb_init_unmount_required
     fi
@@ -40,23 +34,10 @@ rootfs_wb_init_install_apt() { # <target> <init>
 }
 
 rootfs_wb_init_link_target() { # <target> <init>
-    local t="$1" init="$2"
-    case "$init" in
-        runit) [ -x "$t/usr/sbin/runit" ] && printf '../usr/sbin/runit\n' ;;
-        openrc)
-            if [ -x "$t/sbin/openrc-init" ]; then printf 'openrc-init\n'
-            elif [ -x "$t/bin/openrc-init" ]; then printf '../bin/openrc-init\n'
-            else return 1; fi ;;
-        sysvinit)
-            if [ -x "$t/lib/sysvinit/init" ]; then printf '../lib/sysvinit/init\n'
-            elif [ -x "$t/usr/lib/sysvinit/init" ]; then printf '../usr/lib/sysvinit/init\n'
-            else return 1; fi ;;
-        systemd)
-            if [ -x "$t/lib/systemd/systemd" ]; then printf '../lib/systemd/systemd\n'
-            elif [ -x "$t/usr/lib/systemd/systemd" ]; then printf '../usr/lib/systemd/systemd\n'
-            else return 1; fi ;;
-        *) return 2 ;;
-    esac
+    local path
+    case "$2" in systemd|runit|openrc|sysvinit) ;; *) return 2 ;; esac
+    path=$(rootfs_init_binary "$1" "$2") || return 1
+    printf '..%s\n' "$path"
 }
 
 rootfs_wb_init_wire() { # <target> <init>
@@ -69,6 +50,8 @@ rootfs_wb_init_wire() { # <target> <init>
     fi
 
     link=$(rootfs_wb_init_link_target "$t" "$init") || return $?
+    # sysvinit-core installs its binary as /sbin/init itself.
+    [ "$link" != ../sbin/init ] || return 0
     tmp="$t/sbin/.init.systui-new.$$"
     rm -f "$tmp"
     ln -s "$link" "$tmp" || return 1
@@ -112,11 +95,6 @@ rootfs_wb_init_commit_metadata() { # <target> <new> <old>
 rootfs_wb_init_repair() { # <target> <init>
     local t="$1" init="$2"
     if [ -r "$t/var/lib/dpkg/status" ]; then
-        case "$init" in
-            systemd) declare -F rootfs_wb_ish_reinstall_systemd_init >/dev/null 2>&1 && { rootfs_wb_ish_reinstall_systemd_init "$t"; return; } ;;
-            runit) declare -F rootfs_wb_ish_reinstall_runit_init >/dev/null 2>&1 && { rootfs_wb_ish_reinstall_runit_init "$t"; return; } ;;
-            openrc) declare -F rootfs_wb_ish_reinstall_openrc_init >/dev/null 2>&1 && { rootfs_wb_ish_reinstall_openrc_init "$t"; return; } ;;
-        esac
         rootfs_wb_init_install_apt "$t" "$init" || return 1
     fi
     rootfs_wb_init_wire "$t" "$init"

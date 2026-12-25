@@ -25,88 +25,8 @@
 #     offer to restore them.
 ###############################################################################
 
-# Write the recovery metadata for a tree, filling gaps that the build state may
-# not carry (notably MIRROR for imported or older roots).
-rootfs_deb_recovery_metadata() { # <target> -> distro|release|arch|mirror|packages|use_qemu|backend
-    local t="$1" distro release arch mirror pkgs use_qemu backend
-
-    distro=$(rootfs_state_get "$t" DISTRO 2>/dev/null || true)
-    release=$(rootfs_state_get "$t" RELEASE 2>/dev/null || true)
-    arch=$(rootfs_state_get "$t" ARCH 2>/dev/null || true)
-    mirror=$(rootfs_state_get "$t" MIRROR 2>/dev/null || true)
-    pkgs=$(rootfs_state_get "$t" PACKAGES 2>/dev/null || true)
-    use_qemu=$(rootfs_state_get "$t" USE_QEMU 2>/dev/null || true)
-    backend=$(rootfs_state_get "$t" BACKEND 2>/dev/null || true)
-
-    [ -n "$distro" ] || distro=$(sed -n 's/^ID=//p' "$t/etc/os-release" 2>/dev/null | tr -d '"' | head -n1)
-    [ -n "$release" ] || release=$(sed -n 's/^VERSION_CODENAME=//p' "$t/etc/os-release" 2>/dev/null | tr -d '"' | head -n1)
-    [ -n "$arch" ] || arch=$(host_debarch)
-    [ -n "$mirror" ] || mirror=$(rootfs_deb_mirror_from_tree "$t" 2>/dev/null || true)
-    [ -n "$mirror" ] || mirror=$(rootfs_deb_default_mirror "$distro" 2>/dev/null || true)
-    [ -n "$use_qemu" ] || { needs_qemu "$arch" && use_qemu=1 || use_qemu=0; }
-
-    # A backend recorded by another machine can be unusable here (for example an
-    # arm64 rootfs recorded on an x86_64 host, where the catalogue offers
-    # qemu-debootstrap instead of mmdebstrap). Fall back to whatever this host
-    # can actually use, and only keep the recorded name when nothing else
-    # resolves, so the caller can still report it.
-    local recorded="$backend" resolved=""
-    resolved=$(rootfs_resolve_backend "$distro" "${recorded:-auto}" "$arch" "$release" 2>/dev/null || true)
-    if [ -z "$resolved" ] && [ -n "$recorded" ]; then
-        warn "rootfs: backend '$recorded' is not offered for $distro $release ($arch) here; resolving another"
-        resolved=$(rootfs_resolve_backend "$distro" auto "$arch" "$release" 2>/dev/null || true)
-    fi
-    [ -n "$resolved" ] || resolved="$recorded"
-    backend="$resolved"
-
-    printf '%s|%s|%s|%s|%s|%s|%s\n' \
-        "$distro" "$release" "$arch" "$mirror" "$pkgs" "$use_qemu" "$backend"
-}
-
-# Mirror recorded inside the rootfs itself, if any. APT lines are either
-#   deb http://host/debian suite components
-#   deb [arch=arm64 signed-by=...] http://host/debian suite components
-#   URIs: http://host/debian            (deb822 sources)
-# so scan the tokens and take the first one that carries a URL scheme. Pure
-# Bash: this runs on the repair path, where an external text tool that wedges
-# (measured on iSH) would leave the user with no recovery at all.
-rootfs_deb_mirror_from_tree() { # <target>
-    local t="$1" f line rest word
-    for f in "$t/etc/apt/sources.list" "$t"/etc/apt/sources.list.d/*.list "$t"/etc/apt/sources.list.d/*.sources; do
-        [ -r "$f" ] || continue
-        while IFS= read -r line; do
-            case "$line" in
-                ''|'#'*) continue ;;
-                deb*|URIs:*) ;;
-                *) continue ;;
-            esac
-            rest="$line"
-            while [ -n "$rest" ]; do
-                word="${rest%%[[:space:]]*}"
-                rest="${rest#"$word"}"
-                rest="${rest#"${rest%%[![:space:]]*}"}"
-                case "$word" in
-                    *://*)
-                        printf '%s\n' "$word"
-                        return 0 ;;
-                esac
-            done
-        done < "$f"
-    done
-    return 1
-}
-
-# Distribution default mirror, used when the build state and the in-rootfs APT
-# configuration carry none.
-rootfs_deb_default_mirror() { # <distro>
-    case "$1" in
-        debian) printf 'http://deb.debian.org/debian\n' ;;
-        devuan) printf 'http://deb.devuan.org/merged\n' ;;
-        ubuntu) printf 'http://archive.ubuntu.com/ubuntu\n' ;;
-        kali)   printf 'http://http.kali.org/kali\n' ;;
-        *) return 1 ;;
-    esac
-}
+# shellcheck source=../rootfs/recovery.sh
+. "${BASH_SOURCE[0]%/*}/../rootfs/recovery.sh" || return 1
 
 # Checklist wrapper: a dialog that reports success but captures no selection is
 # a widget hiccup on some iSH dialog builds, and an empty selection used to mean
@@ -189,7 +109,7 @@ rootfs_deb_restore_base() { # <target>
 # ---------------------------------------------------------------------------
 rootfs_continue_generation() { # <target>
     local t="$1" distro release arch mirror pkgs use_qemu backend stage action
-    local base_incomplete=0 restore_requested=0 bootstrap_done=0 rc=0
+    local base_incomplete=0 restore_requested=0 bootstrap_done=0
 
     IFS='|' read -r distro release arch mirror pkgs use_qemu backend <<< "$(rootfs_deb_recovery_metadata "$t")"
     stage=$(rootfs_state_get "$t" STAGE 2>/dev/null || true)
@@ -292,13 +212,22 @@ Restore the ${distro:-Debian} bootstrap base now?"; then
 
     case " $action " in *" repair "*)
         if [ "$(rootfs_detect_pm "$t")" = apt ]; then
-            rootfs_chroot_exec "$t" "Repair package configuration" \
-                "export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get -f install -y && dpkg --configure -a && apt-get -f install -y" || true
+            rootfs_apt_prepare_trust "$t" && rootfs_chroot_exec "$t" "Repair package configuration" \
+                "export DEBIAN_FRONTEND=noninteractive; apt-get -o APT::Update::Error-Mode=any update && apt-get -f install -y && dpkg --configure -a && apt-get -f install -y" || {
+                rootfs_apt_release_trust "$t"
+                rootfs_set_build_stage "$t" repair-failed
+                tui_msg "Repair failed" "Check repository trust and dpkg output in $LOGFILE."
+                return 1
+            }
         fi ;;
     esac
     case " $action " in *" packages "*)
         if [ -n "${pkgs//[[:space:]]/}" ] && [ "$(rootfs_detect_pm "$t")" = apt ]; then
-            rootfs_install_deb_packages "$t" "$pkgs" || true
+            rootfs_install_deb_packages "$t" "$pkgs" || {
+                rootfs_set_build_stage "$t" packages-failed
+                tui_msg "Packages failed" "Recovery incomplete. See $LOGFILE."
+                return 1
+            }
         fi ;;
     esac
     rootfs_set_build_stage "$t" recovered

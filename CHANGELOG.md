@@ -5,6 +5,89 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.24.0 — 2026-12-25
+
+### Icons
+
+- **The iOS app picks up its release list from the packaged distribution
+  registry** (`share/rootfs-distributions.tsv`); Ubuntu Resolute (26.04) is now
+  offered alongside 24.04 and 22.04.
+
+
+### Rootfs — init installation
+
+- **A missing systemd is now installed.** The iSH launcher check ran before any
+  package recovery, so a tree without systemd failed instead of being repaired.
+  The three `rootfs_postconfig` wrappers are gone; `src/rootfs/pipeline.sh` runs
+  one order: bootstrap, install init, configure, finalize, verify, archive.
+- **The chosen init is respected**, including in automatic builds and packing.
+- **Detection stays inside the image.** Absolute `/sbin/init` links are resolved
+  in the guest, never on the host.
+- **Units can be enabled without `systemctl` on the host** (Alpine, iSH).
+- **Init repair works where `/sys` or `/dev` cannot be mounted**, provided the
+  image has a working `/dev/null`.
+
+### Rootfs — sources, downloads and recovery
+
+- **One distribution list**, `share/rootfs-distributions.tsv`, for the local
+  builder, the recipe builder and the iOS app.
+- Devuan defaults to `devuan.bio.lmu.de`: `deb.devuan.org` fails HTTPS hostname
+  checks. The openSUSE Leap 16 ARM64 path, which returned 404, is corrected.
+- **Arch, Void and Gentoo archives need a matching publisher SHA256.** The list
+  comes from the same mirror, so this proves integrity, not authorship. Arch
+  Linux ARM and Arch RISC-V archives get a readability check only.
+- Fedora and openSUSE builds pin and then verify the target architecture.
+- A failed build resumes at the failed step. Repair reports package failures.
+- A request where no package exists now fails instead of reporting success.
+
+### Rootfs — shared Debian-family repository, trust and package handling
+
+- **New `src/rootfs/repositories.sh`.** The Debian-family helpers that lived in
+  the middle of `003-rootfs.sh` (`rootfs_probe_deb_mirror`,
+  `rootfs_select_ubuntu_mirror`, `rootfs_ipv4_wgetrc`, `rootfs_apt_force_ipv4`,
+  `rootfs_prepare_ubuntu_apt`, `rootfs_install_deb_packages`,
+  `rootfs_backend_require_ca_include`) are extracted there so the builder, the
+  systemd installer, the reliability layer and the keyring helper share one
+  definition. The file is standalone (no logger/TUI/config needed).
+- **New `src/rootfs/packages.sh`.** One `rootfs_install_deb_packages` for every
+  debfamily backend (debootstrap, qemu-debootstrap, mmdebstrap, bdebstrap,
+  cdebootstrap, multistrap) instead of three competing implementations in
+  003/053/077. It keeps the phase-73 contract (original apt status preserved
+  across one bounded repair pass, script written inside the target, host /tmp
+  untouched), the iSH guard (policy-rc.d only when the tree has none, only a
+  guard it created is removed), a strict refresh (`APT::Update::Error-Mode=any`
+  plus a read of the output) and skips/report unavailable packages.
+- **CA trust bootstrap for existing and new trees.** `rootfs_apt_prepare_trust
+  <target>` installs `ca-certificates` when the tree has no native bundle, using
+  a dedicated temporary bundle inside the tree (`/tmp/systui-ca-XXXXXX.crt`,
+  created with mktemp) passed to apt as `Acquire::https::CaInfo` for the
+  bootstrap commands only. It never writes into `/etc/ssl/certs`, never disables
+  verification, and fails strictly when no native bundle arrives. The temporary
+  file is removed on every outcome. The systemd install (063) now goes through
+  `rootfs_apt_install_required` (codes 10/11/12) with the refresh output in
+  the build log.
+- **Ubuntu deb822 pockets.** `rootfs_prepare_ubuntu_apt` writes a deb822
+  `*.sources` file with base, `-updates` (not for development series) and
+  `-security`, carries `Signed-By` only when the keyring is in the tree, and
+  keeps a native `ubuntu.sources` (retargeting its URIs) instead of replacing
+  it with a legacy one-line `sources.list`.
+- **Devuan and openSUSE source defaults.** `deb.devuan.org` fails HTTPS
+  hostname checks, so Devuan defaults to `devuan.bio.lmu.de`. The openSUSE
+  Leap 16 ARM64 path, which returned 404, is corrected.
+- **Forced IPv4 is no longer imposed on every build.** `SYSTUI_APT_FORCE_IPV4=1`
+  opts back in where needed.
+- **Network auto is the default. `rootfs_apt_force_ipv4` no longer forces
+  `Acquire::ForceIPv4` on every tree; the default leaves apt's address-family
+  selection alone (and removes the old file systui wrote). `SYSTUI_APT_FORCE_IPV4=1`
+  opts back in. The forced `-o Acquire::ForceIPv4=true` apt option is gone from
+  the package installer script.
+- **Tests:** new `tests/test-rootfs-repositories.sh`; `tests/test-rootfs-ca-bootstrap.sh`
+  updated for the module; `tests/test-rootfs-ubuntu-systemd.sh` checks the
+  temporary `Acquire::https::CaInfo` bundle (never `Apt::https::CaInfo`),
+  no insecure option, native bundle present, temporary file removed, and the
+  refresh output in the build log; `tests/test-rootfs-final-hardening.sh`
+  points at the shared installer.
+
 ## 1.23.4 — 2026-12-25
 
 ### Rootfs — Ubuntu and Devuan builds had no CA certificates

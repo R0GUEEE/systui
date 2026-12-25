@@ -52,7 +52,8 @@ rootfs_wb_init_install_apt() { # <target> <init>
         rootfs_mount_chroot_fs "$t" || true
     fi
     rc=0
-    systui_rootfs_exec "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update && (apt-get install -y busybox-static || apt-get install -y busybox)' || rc=$?
+    rootfs_apt_install_required "$t" busybox-static ||
+        rootfs_apt_install_required "$t" busybox || rc=$?
     if declare -F rootfs_wb_init_unmount_required >/dev/null 2>&1; then rootfs_wb_init_unmount_required; fi
     [ "$rc" -eq 0 ] || return "$rc"
     rootfs_wb_busybox_prepare "$t"
@@ -70,7 +71,7 @@ rootfs_wb_init_wire() { # <target> <init>
     rootfs_wb_busybox_prepare "$t" || return 1
     if [ -x "$t/bin/busybox" ]; then busy=/bin/busybox; else busy=/usr/bin/busybox; fi
     rm -f "$t/sbin/init"
-    ln -s "$busy" "$t/sbin/init" || return 1
+    ln -s "..$busy" "$t/sbin/init" || return 1
 }
 
 # Final rootfs init manager includes BusyBox as a selectable provider.

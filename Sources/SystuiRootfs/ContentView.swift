@@ -75,7 +75,19 @@ struct ContentView: View {
     @State private var errorMessage: String?
     @State private var showError = false
 
-    private let distributions = ["Debian", "Devuan", "Ubuntu", "Alpine", "Arch Linux ARM", "Fedora", "Kali Linux", "openSUSE Leap", "openSUSE Tumbleweed", "Gentoo", "Void Linux"]
+    private static let catalog: [(name: String, versions: [String])] = {
+        guard let url = Bundle.main.url(forResource: "rootfs-distributions", withExtension: "tsv"),
+              let data = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return data.split(separator: "\n").compactMap { line in
+            let fields = line.split(separator: "|", omittingEmptySubsequences: false)
+            guard !line.hasPrefix("#"), fields.count == 5, fields[4] != "-" else { return nil }
+            let versions = fields[4].split(separator: " ").compactMap { pair in
+                pair.split(separator: "=", maxSplits: 1).first.map { String($0) }
+            }
+            return (String(fields[1]), versions)
+        }
+    }()
+    private var distributions: [String] { Self.catalog.map { $0.name } }
     private let compressionTypes = ["gzip", "xz"]
     private let profiles: [PackageProfile] = [
         PackageProfile(key: "core", title: "Core CLI", detail: "bash, curl, wget, network and process tools"),
@@ -91,16 +103,7 @@ struct ContentView: View {
     ]
 
     private var releases: [String] {
-        switch recipe.distribution {
-        case "Debian": ["trixie", "bookworm"]
-        case "Devuan": ["excalibur", "daedalus"]
-        case "Ubuntu": ["24.04", "22.04"]
-        case "Alpine": ["v3.24", "v3.23", "v3.22", "edge"]
-        case "Arch Linux ARM", "Void Linux", "openSUSE Tumbleweed", "Gentoo", "Kali Linux": ["rolling"]
-        case "Fedora": ["45", "44"]
-        case "openSUSE Leap": ["16.0", "15.6"]
-        default: []
-        }
+        Self.catalog.first { $0.name == recipe.distribution }?.versions ?? []
     }
 
     private var initSystems: [String] {

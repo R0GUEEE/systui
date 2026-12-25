@@ -78,30 +78,7 @@ systui_rootfs_archive_missing_tool() { # <gz|xz|zst>
     esac
 }
 
-systui_rootfs_fetch_text() { # <url>
-    local url="${1:-}"
-    case "$url" in https://*|http://*) ;; *) return 64 ;; esac
-    if command -v curl >/dev/null 2>&1; then
-        curl -4 -LfsS --connect-timeout 10 --max-time 120 "$url"
-    elif command -v wget >/dev/null 2>&1; then
-        wget -4 -qO- -T 120 "$url"
-    else
-        return 127
-    fi
-}
 
-systui_rootfs_fetch_file() { # <url> <destination>
-    local url="${1:-}" dest="${2:-}"
-    case "$url" in https://*|http://*) ;; *) return 64 ;; esac
-    [ -n "$dest" ] || return 64
-    if command -v curl >/dev/null 2>&1; then
-        curl -4 -fL --retry 3 --connect-timeout 10 --max-time 600 -o "$dest" "$url"
-    elif command -v wget >/dev/null 2>&1; then
-        wget -4 -q -T 600 -O "$dest" "$url"
-    else
-        return 127
-    fi
-}
 
 # Compatibility names used by the existing rootfs feature stack. These wrappers
 # are deliberately tiny so old callers can migrate incrementally.
@@ -111,8 +88,6 @@ rootfs_du_summary() { systui_rootfs_du_summary "$@"; }
 rootfs_tar_supports() { systui_rootfs_tar_supports "$@"; }
 rootfs_tar_create() { systui_rootfs_tar_create "$@"; }
 rootfs_archive_missing_tool() { systui_rootfs_archive_missing_tool "$@"; }
-rootfs_fetch_text() { systui_rootfs_fetch_text "$@"; }
-rootfs_fetch_file() { systui_rootfs_fetch_file "$@"; }
 
 ###############################################################################
 # IN-TREE PATH RESOLUTION AND SHELL INSPECTION

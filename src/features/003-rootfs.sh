@@ -1,4 +1,10 @@
 # shellcheck shell=bash
+if ! declare -F systui_alias_function >/dev/null 2>&1; then
+    _systui_rootfs_alias_mod="${SYSTUI_LIBDIR:-$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)}/src/core/alias.sh"
+    # shellcheck disable=SC1090
+    [ -r "$_systui_rootfs_alias_mod" ] && . "$_systui_rootfs_alias_mod"
+    unset _systui_rootfs_alias_mod
+fi
 # ROOTFS BUILDER — expanded
 #
 # Distros: Debian/Devuan/Ubuntu/Kali (mmdebstrap, debootstrap, cdebootstrap,
@@ -11,6 +17,8 @@
 #          (enter chroot, inspect, compress, delete).
 ###############################################################################
 
+# shellcheck source=../rootfs/distributions.sh
+. "${BASH_SOURCE[0]%/*}/../rootfs/distributions.sh" || return 1
 ROOTFS_BASE="/opt/rootfs"
 
 # Reports are written into the private 0700 workspace, never into a shared
@@ -107,25 +115,10 @@ rootfs_archive_missing_tool() { # <format:gz|xz|zst>
     esac
 }
 
-rootfs_fetch_text() { # <url>
-    if command -v curl >/dev/null 2>&1; then
-        curl -4 -LfsS --connect-timeout 10 --max-time 120 "$1"
-    elif command -v wget >/dev/null 2>&1; then
-        wget -4 -qO- -T 120 "$1"
-    else
-        return 127
-    fi
-}
-
-rootfs_fetch_file() { # <url> <destination>
-    if command -v curl >/dev/null 2>&1; then
-        curl -4 -fL --retry 3 --connect-timeout 10 --max-time 600 -o "$2" "$1"
-    elif command -v wget >/dev/null 2>&1; then
-        wget -4 -q -T 600 -O "$2" "$1"
-    else
-        return 127
-    fi
-}
+if ! declare -F systui_dl_fetch_any >/dev/null; then
+    # shellcheck source=../rootfs/downloads.sh
+    . "${BASH_SOURCE[0]%/*}/../rootfs/downloads.sh" || return 1
+fi
 
 rootfs_backend_available() { # <backend>
     case "$1" in
@@ -212,13 +205,16 @@ rootfs_devuan_release_supports_arch() { # <release> <arch>
 rootfs_backend_release_supported() { # <distro> <backend> <release> [arch]
     local distro="$1" backend="$2" release="${3:-}" arch="${4:-}"
     [ -n "$release" ] || return 0
+    if [ -n "$arch" ]; then
+        rootfs_release_compatible "$distro" "$arch" "$release" || return 1
+    fi
     case "$backend" in
         debootstrap|qemu-debootstrap)
             # Bedrock's selected release names the hijack installer; its
             # bootstrap backend always builds a Debian trixie base first.
             local suite="$release"
             [ "$distro" = bedrock ] && suite=trixie
-            rootfs_validate_debootstrap_suite "$suite"
+            rootfs_validate_debootstrap_suite "$suite" || return 1
             ;;
         rinse)
             case "$arch" in amd64|i386|'') ;; *) return 1 ;; esac
@@ -232,7 +228,7 @@ rootfs_backend_release_supported() { # <distro> <backend> <release> [arch]
                 tumbleweed) return 1 ;;
                 *) return 1 ;;
             esac
-            rinse --list-distributions 2>/dev/null | awk '{print $1}' | grep -qx -- "$dist"
+            rinse --list-distributions 2>/dev/null | awk '{print $1}' | grep -qx -- "$dist" || return 1
             ;;
         *) return 0 ;;
     esac
@@ -366,6 +362,8 @@ rootfs_backend_catalog() { # <distro> [arch] [release]
             ;;
         *) return 1 ;;
     esac
+    # A missing optional backend must not invalidate the other entries.
+    return 0
 }
 
 rootfs_backend_supported() { # <distro> <backend> [arch] [release]
@@ -1175,26 +1173,6 @@ rootfs_validate_debootstrap_suite() { # <suite>
     [ -r "$d/scripts/$suite" ]
 }
 
-# Enable a systemd unit inside a rootfs that is not running. `systemctl enable`
-# inside a chroot needs a live manager, which a fresh image or the iSH-AOK
-# compatibility launcher does not provide, so the call silently did nothing.
-# `--root` edits the unit symlinks directly. Tries each candidate name in turn
-# and succeeds on the first that enables.
-rootfs_systemd_enable() { # <target> <unit-name>...
-    local target="$1" unit found; shift
-    [ -d "$target" ] || return 1
-    for unit in "$@"; do
-        found=''
-        for d in usr/lib/systemd/system lib/systemd/system etc/systemd/system; do
-            [ -e "$target/$d/$unit.service" ] && { found=1; break; }
-        done
-        [ -n "$found" ] || continue
-        systemctl --root="$target" enable "$unit.service" >/dev/null 2>&1 && return 0
-        return 1
-    done
-    return 1
-}
-
 # Run a command inside the rootfs, best effort. Usage: in_chroot <target> <cmd...>
 in_chroot() {
     local target="$1"; shift
@@ -1203,150 +1181,8 @@ in_chroot() {
 
 # Discover releases directly from distribution repositories. Falls back to
 # maintained defaults when a mirror is unavailable or directory indexing is off.
-rootfs_release_candidates() { # <distro> <arch>
-    local distro="$1" arch="$2" url="" html="" names=""
-    case "$distro" in
-        debian) url="http://deb.debian.org/debian/dists/" ;;
-        devuan) url="http://deb.devuan.org/merged/dists/" ;;
-        ubuntu)
-            case "$arch" in arm64|armhf|riscv64) url="http://ports.ubuntu.com/ubuntu-ports/dists/" ;; *) url="http://archive.ubuntu.com/ubuntu/dists/" ;; esac ;;
-        alpine) url="https://dl-cdn.alpinelinux.org/alpine/" ;;
-        fedora) url="https://download.fedoraproject.org/pub/fedora/linux/releases/" ;;
-        kali) printf '%s\n' kali-rolling kali-last-snapshot; return 0 ;;
-        opensuse) url="https://download.opensuse.org/distribution/leap/" ;;
-        tumbleweed) printf '%s\n' current; return 0 ;;
-        gentoo) printf '%s\n' openrc systemd; return 0 ;;
-        arch) printf '%s\n' rolling; return 0 ;;
-        void) printf '%s\n' current; return 0 ;;
-        bedrock) printf '%s\n' current 0.7.31 0.7.30; return 0 ;;
-    esac
-    if command -v curl >/dev/null 2>&1; then
-        html=$(curl -4 -LfsS --connect-timeout 4 --max-time 10 "$url" 2>/dev/null || true)
-    elif command -v wget >/dev/null 2>&1; then
-        html=$(wget -4 -qO- -T 10 "$url" 2>/dev/null || true)
-    fi
-    names=$(printf '%s' "$html" | sed -nE 's/.*href="([^"/]+)\/?".*/\1/p' | sed 's:/$::' | sort -Vu)
-    case "$distro" in
-        debian) printf '%s\n' "$names" | grep -E '^(stable|testing|unstable|oldstable|bookworm|trixie|forky|sid)$' ;;
-        devuan)
-            if [ "$arch" = riscv64 ]; then
-                # Devuan ships riscv64 binaries only in ceres (unstable).
-                printf '%s\n' "$names" | grep -E '^ceres$'
-            else
-                printf '%s\n' "$names" | grep -E '^(daedalus|excalibur|freia|ceres|stable|testing|unstable)$'
-            fi
-            ;;
-        ubuntu) printf '%s\n' "$names" | grep -E '^[a-z]+$' | grep -Ev '(backports|updates|security|proposed)$' ;;
-        alpine)
-            if [ "$arch" = riscv64 ]; then
-                # riscv64 only became an Alpine architecture in v3.21.
-                printf '%s\n' "$names" | grep -E '^(v[0-9]+\.[0-9]+|edge)$' \
-                    | while IFS= read -r r; do rootfs_alpine_release_supports_arch "$r" riscv64 && printf '%s\n' "$r"; done
-            else
-                printf '%s\n' "$names" | grep -E '^(v[0-9]+\.[0-9]+|edge)$'
-            fi
-            ;;
-        fedora) printf '%s\n' "$names" | grep -E '^[0-9]+$' ;;
-        opensuse) printf '%s\n' "$names" | grep -E '^[0-9]+\.[0-9]+$' ;;
-    esac
-}
-
-rootfs_release_menu() { # <distro> <arch>
-    local distro="$1" arch="$2" candidates="" discovered="" tags=() r def release_retries=0
-    # Keep the interactive path offline-safe. Repository discovery used to run
-    # synchronously before this dialog appeared; on iSH a stalled downloader or
-    # an incompatible BusyBox parser made the wizard look broken immediately
-    # after architecture selection. Maintained defaults render instantly, while
-    # an explicit refresh below still provides live repository data on demand.
-    case "$distro" in
-        debian) def=trixie; candidates=$'trixie\nbookworm\nforky\nsid' ;;
-        devuan)
-            if [ "$arch" = riscv64 ]; then
-                # Only ceres carries riscv64 packages.
-                def=ceres
-                candidates=ceres
-            else
-                def=excalibur
-                candidates=$'excalibur\ndaedalus\nfreia\nceres'
-            fi ;;
-        ubuntu) def=noble; candidates=$'noble\njammy\noracular\nplucky\nquesting' ;;
-        alpine)
-            if [ "$arch" = riscv64 ]; then
-                # riscv64 only became an Alpine architecture in v3.21.
-                def=v3.21
-                candidates=$'v3.21\nv3.22\nedge'
-            else
-                def=v3.20
-                candidates=$'v3.20\nv3.19\nv3.21\nedge'
-            fi ;;
-        fedora) def=42; candidates=$'42\n41\n43' ;;
-        kali) def=kali-rolling; candidates=$'kali-rolling\nkali-last-snapshot' ;;
-        opensuse) def=15.6; candidates=$'15.6\n15.5' ;;
-        tumbleweed) def=current; candidates=current ;;
-        gentoo) def=openrc; candidates=$'openrc\nsystemd' ;;
-        bedrock) def=current; candidates=$'current\n0.7.31\n0.7.30' ;;
-        arch) def=rolling; candidates=rolling ;;
-        void) def=current; candidates=current ;;
-    esac
-    while true; do
-        tags=()
-        while IFS= read -r r; do
-            [ -n "$r" ] || continue
-            tags+=("$r" "$distro $r")
-        done <<< "$candidates"
-        # Use a plain menu here instead of a dynamically-built radiolist. Some
-        # iSH dialog/whiptail builds mishandle radiolists when control entries
-        # are appended, which leaves the wizard stuck after architecture.
-        # A menu also needs no synthetic on/off state and always returns one
-        # tag, including for the refresh/custom actions below.
-        tags+=(refresh "Refresh releases from the repository (network)" \
-               custom "Enter a release manually")
-        # A menu returns the selected tag, or nothing when dismissed. Dialog
-        # builds on iSH can also return an empty result with status 0, or an
-        # unexpected status, after a perfectly good key press because the
-        # 3>&1 1>&2 2>&3 capture lost the answer. Do not turn that into "the
-        # user cancelled": a misread yes/no prompt used to answer itself and
-        # drop the whole wizard back to the Rootfs menu right after the user
-        # picked a release. Retry the menu first for capture hiccups, and only
-        # honour a genuine Cancel (status 1/255).
-        local menu_rc=0
-        r=$(tui_menu "Rootfs Builder 3/13" "Release (ENTER selects; refresh is optional):" "${tags[@]}") || menu_rc=$?
-        if [ "$menu_rc" -eq 0 ] && [ -n "$r" ]; then
-            : # usable selection, handled below
-        elif [ "$menu_rc" -eq 1 ] || [ "$menu_rc" -eq 255 ]; then
-            return 1
-        else
-            release_retries=$((release_retries + 1))
-            if [ "$release_retries" -le 2 ]; then
-                tui_msg "Release menu needs another try" \
-                    "The release chooser did not return a selection (dialog exit $menu_rc).\n\nReopening it with the same list. Nothing was created."
-                continue
-            fi
-            tui_msg "Release selection failed" \
-                "The release chooser kept returning no selection (dialog exit $menu_rc).\n\nNo rootfs was created. Check that 'dialog' works in this terminal, or pick the release again from the local rootfs builder."
-            return 1
-        fi
-        case "$r" in
-            refresh)
-                discovered=$(rootfs_release_candidates "$distro" "$arch" 2>>"${LOGFILE:-/dev/null}" | tail -n 12)
-                if [ -n "$discovered" ]; then
-                    candidates="$discovered"
-                else
-                    tui_msg "Release refresh failed" "Could not discover releases from the repository.\n\nThe maintained offline list is still available."
-                fi
-                continue
-                ;;
-            custom)
-                r=$(tui_input "Custom release" "Release/branch name:" "$def") || return 1
-                rootfs_valid_release "$r" || { tui_msg "Invalid release" "Use only letters, digits, and . _ + - characters."; return 1; }
-                ;;
-        esac
-        [ -n "$r" ] || return 1
-        printf '%s\n' "$r"
-        return 0
-    done
-}
-
+# shellcheck source=../rootfs/releases.sh
+. "${BASH_SOURCE[0]%/*}/../rootfs/releases.sh" || return 1
 
 # Interactive additional-package catalogue for RootFS builds.
 # Package tags use Debian-style canonical names; map_packages() translates
@@ -4189,92 +4025,10 @@ rootfs_set_build_stage() { # <target> <stage>
     fi
 }
 
-rootfs_fetch_ubuntu_keyring() {
-    local existing=/usr/share/keyrings/ubuntu-archive-keyring.gpg tmp page deb
-    [ -r "$existing" ] && { printf '%s\n' "$existing"; return 0; }
-    tmp=$(mktemp -d "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-ukr.XXXXXX") || return 1
-    if command -v apt-get >/dev/null 2>&1; then
-        (cd "$tmp" && apt-get -o Acquire::ForceIPv4=true update >/dev/null 2>&1 && apt-get -o Acquire::ForceIPv4=true download ubuntu-keyring >/dev/null 2>&1) || true
-    fi
-    if ! find "$tmp" -name 'ubuntu-keyring_*.deb' -print -quit | grep -q .; then
-        page=$(curl -4 -LfsS --connect-timeout 5 --max-time 20 \
-            https://archive.ubuntu.com/ubuntu/pool/main/u/ubuntu-keyring/ 2>/dev/null || true)
-        deb=$(printf '%s' "$page" | grep -Eo 'ubuntu-keyring_[^" ]+_all\.deb' | sort -V | tail -n1)
-        [ -n "$deb" ] && curl -4 -LfsS -o "$tmp/$deb" \
-            "https://archive.ubuntu.com/ubuntu/pool/main/u/ubuntu-keyring/$deb" 2>/dev/null || true
-    fi
-    deb=$(find "$tmp" -name 'ubuntu-keyring_*.deb' -print -quit)
-    [ -n "$deb" ] && command -v dpkg-deb >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
-    dpkg-deb -x "$deb" "$tmp/extract" >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
-    [ -r "$tmp/extract/usr/share/keyrings/ubuntu-archive-keyring.gpg" ] || { rm -rf "$tmp"; return 1; }
-    mkdir -p /usr/share/keyrings
-    cp "$tmp/extract/usr/share/keyrings/ubuntu-archive-keyring.gpg" "$existing" || { rm -rf "$tmp"; return 1; }
-    rm -rf "$tmp"
-    printf '%s\n' "$existing"
-}
+# shellcheck source=../rootfs/keyrings.sh
+. "${BASH_SOURCE[0]%/*}/../rootfs/keyrings.sh" || return 1
 
-rootfs_continue_generation() { # <target>
-    local t="$1" distro release arch mirror pkgs use_qemu backend stage action
-    distro=$(rootfs_state_get "$t" DISTRO || true)
-    release=$(rootfs_state_get "$t" RELEASE || true)
-    arch=$(rootfs_state_get "$t" ARCH || true)
-    mirror=$(rootfs_state_get "$t" MIRROR || true)
-    pkgs=$(rootfs_state_get "$t" PACKAGES || true)
-    use_qemu=$(rootfs_state_get "$t" USE_QEMU || true)
-    backend=$(rootfs_state_get "$t" BACKEND || true)
-    stage=$(rootfs_state_get "$t" STAGE || true)
 
-    [ -n "$distro" ] || distro=$(sed -n 's/^ID=//p' "$t/etc/os-release" 2>/dev/null | tr -d '"' | head -n1)
-    [ -n "$release" ] || release=$(sed -n 's/^VERSION_CODENAME=//p' "$t/etc/os-release" 2>/dev/null | tr -d '"' | head -n1)
-    [ -n "$arch" ] || arch=$(host_debarch)
-    [ -n "$use_qemu" ] || { needs_qemu "$arch" && use_qemu=1 || use_qemu=0; }
-    backend=$(rootfs_resolve_backend "$distro" "${backend:-auto}" "$arch" 2>/dev/null || true)
-
-    action=$(tui_check "Continue generation" \
-        "Detected: ${distro:-unknown} ${release:-unknown} ($arch), backend: ${backend:-unknown}, stage: ${stage:-unknown}\nSPACE selects recovery steps:" \
-        second "Complete interrupted debootstrap second stage" on \
-        repair "Repair dpkg/APT package configuration" on \
-        packages "Install remaining packages from build state" on \
-        config "Open in-rootfs configuration after recovery" on) || return 0
-    action=${action//\"/}
-
-    if [ ! -x "$t/bin/sh" ] && [ -n "$distro" ] && [ -n "$release" ] && [ -n "$mirror" ]; then
-        case "$distro" in
-            debian|devuan|ubuntu|kali)
-                tui_yesno "Resume bootstrap" "The base system is incomplete. Re-run ${backend:-the selected backend} into this existing target?" || return 0
-                [ -n "$backend" ] || { tui_msg "Backend unavailable" "Install mmdebstrap, debootstrap, cdebootstrap, or multistrap before resuming this build."; return 0; }
-                build_debfamily "$distro" "$release" "$arch" "$mirror" "$t" "$pkgs" "$use_qemu" "$backend" || {
-                    tui_msg "Resume failed" "Bootstrap recovery failed. See $LOGFILE."; return 0; }
-                ;;
-            *) tui_msg "Unsupported state" "Automatic pre-bootstrap resume currently supports Debian, Devuan, Ubuntu and Kali roots."; return 0 ;;
-        esac
-    fi
-
-    case " $action " in *" second "*)
-        if [ -x "$t/debootstrap/debootstrap" ]; then
-            if run_cmd "Complete debootstrap second stage" rootfs_run_second_stage "$t" "$arch" "$use_qemu"; then
-                rootfs_set_build_stage "$t" bootstrap-complete
-            else
-                rootfs_set_build_stage "$t" bootstrap-second-stage-failed
-                return 0
-            fi
-        fi ;;
-    esac
-    case " $action " in *" repair "*)
-        if [ "$(rootfs_detect_pm "$t")" = apt ]; then
-            rootfs_chroot_exec "$t" "Repair package configuration" \
-                "export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a; apt-get -f install -y; apt-get update" || true
-        fi ;;
-    esac
-    case " $action " in *" packages "*)
-        if [ -n "${pkgs//[[:space:]]/}" ] && [ "$(rootfs_detect_pm "$t")" = apt ]; then
-            rootfs_install_deb_packages "$t" "$pkgs" || true
-        fi ;;
-    esac
-    rootfs_set_build_stage "$t" recovered
-    case " $action " in *" config "*) rootfs_cfg_menu "$t" ;; esac
-    tui_msg "Recovery complete" "Generation recovery finished for:\n$t\n\nReview the log for any package-specific warnings: $LOGFILE"
-}
 
 # ---------------------------------------------------------------------------
 # Host dependency management for rootfs builds.
@@ -4416,60 +4170,7 @@ rootfs_check_host_deps() { # <distro> <backend> [arch] [compression]
 # offers combinations that have a real repository / backend behind them
 # (for example Arch ARM via Arch Linux ARM, or Fedora aarch64 via the
 # fedora-secondary mirror). Emits "<debarch>|<label>" per line.
-rootfs_distro_archs() { # <distro>
-    case "$1" in
-        debian|ubuntu|gentoo)
-            # Debian trixie+/sid, Ubuntu (ports) and Gentoo all publish
-            # official riscv64 binaries.
-            printf 'amd64|x86_64 / amd64\narm64|aarch64 / arm64\narmhf|ARM 32-bit hard-float\ni386|x86 32-bit\nriscv64|riscv64 (RISC-V 64-bit)\n'
-            ;;
-        devuan)
-            # riscv64 exists in Devuan only in ceres (the unstable suite).
-            printf 'amd64|x86_64 / amd64\narm64|aarch64 / arm64\narmhf|ARM 32-bit hard-float\ni386|x86 32-bit\nriscv64|riscv64 (RISC-V 64-bit, ceres only)\n'
-            ;;
-        kali)
-            # Kali's apt repositories do not publish riscv64 packages.
-            printf 'amd64|x86_64 / amd64\narm64|aarch64 / arm64\narmhf|ARM 32-bit hard-float\ni386|x86 32-bit\n'
-            ;;
-        void)
-            # Void does not publish riscv64 rootfs tarballs on its mirrors.
-            printf 'amd64|x86_64 / amd64\narm64|aarch64 / arm64\narmhf|ARM 32-bit hard-float\ni386|x86 32-bit\n'
-            ;;
-        alpine)
-            # apk.static --arch covers every Alpine architecture (riscv64
-            # since v3.21).
-            printf 'amd64|x86_64 / amd64\narm64|aarch64 / arm64\narmhf|ARM 32-bit hard-float\ni386|x86 32-bit\nriscv64|riscv64 (RISC-V 64-bit)\n'
-            ;;
-        arch)
-            # x86_64 (official Arch) plus aarch64/armv7 via Arch Linux ARM
-            # and riscv64 via the archriscv port.
-            printf 'amd64|x86_64 / amd64\narm64|aarch64 (Arch Linux ARM)\narmhf|armv7 32-bit (Arch Linux ARM)\nriscv64|riscv64 (Arch Linux RISC-V port)\n'
-            ;;
-        fedora)
-            # x86_64 + aarch64/armhfp from the secondary mirror. Fedora i386
-            # is EOL, and riscv64 is not an officially supported Fedora
-            # architecture (no dnf repository is published for it).
-            printf 'amd64|x86_64 / amd64\narm64|aarch64 / arm64\narmhf|armhfp (ARM 32-bit)\n'
-            ;;
-        opensuse)
-            # Leap ships x86_64 and aarch64; i586 is retired and Leap does
-            # not publish riscv64 (only Tumbleweed does, via ports).
-            printf 'amd64|x86_64 / amd64\narm64|aarch64 / arm64\n'
-            ;;
-        tumbleweed)
-            # Tumbleweed ships x86_64 and aarch64, plus riscv64 from the
-            # openSUSE ports tree.
-            printf 'amd64|x86_64 / amd64\narm64|aarch64 / arm64\nriscv64|riscv64 (RISC-V 64-bit)\n'
-            ;;
-        bedrock)
-            # Bedrock ships hijack installers for x86_64, aarch64, armv7, i386
-            # (i686) and more; map those onto our debarch set. No riscv64
-            # installer is published.
-            printf 'amd64|x86_64 / amd64\narm64|aarch64 / arm64\narmhf|armv7 (32-bit ARM)\ni386|x86 32-bit\n'
-            ;;
-        *) return 1 ;;
-    esac
-}
+
 
 # Entry point kept thin: the build itself runs fail-fast inside run_strict so a
 # mid-build failure aborts the build rather than the whole TUI.
@@ -4745,17 +4446,17 @@ user creation). Install on the host first if you haven't:
     # Browse a full, categorized package catalogue for every preset. The
     # selected canonical names are translated by each distro backend where a
     # mapping exists; the manual entry remains available for native names.
-    pkgs=$(rootfs_package_catalog "$distro" "$pkgs")
+    pkgs=$(rootfs_package_catalog "$distro" "$pkgs" "$init_choice")
     pkgs="$pkgs $init_pkgs"
 
     # ---- 6: mirror ----
     local def_mirror
     case "$distro" in
-        debian) def_mirror="http://deb.debian.org/debian" ;;
-        devuan) def_mirror="http://deb.devuan.org/merged" ;;
+        debian) def_mirror="https://deb.debian.org/debian" ;;
+        devuan) def_mirror="https://devuan.bio.lmu.de/merged" ;;
         ubuntu)
             case "$arch" in arm64|armhf|riscv64) def_mirror="https://ports.ubuntu.com/ubuntu-ports" ;; *) def_mirror="https://archive.ubuntu.com/ubuntu" ;; esac ;;
-        alpine) def_mirror="http://dl-cdn.alpinelinux.org/alpine" ;;
+        alpine) def_mirror="https://dl-cdn.alpinelinux.org/alpine" ;;
         arch)
             case "$arch" in
                 riscv64) def_mirror="https://archriscv.felixc.at" ;;
@@ -4763,10 +4464,10 @@ user creation). Install on the host first if you haven't:
                 *) def_mirror="https://geo.mirror.pkgbuild.com" ;;
             esac ;;
         fedora) def_mirror="https://dl.fedoraproject.org/pub/fedora/linux" ;;
-        kali) def_mirror="http://http.kali.org/kali" ;;
+        kali) def_mirror="https://http.kali.org/kali" ;;
         opensuse)
             case "$arch" in
-                arm64|aarch64) def_mirror="https://download.opensuse.org/ports/aarch64/distribution/leap" ;;
+                arm64|aarch64) def_mirror="https://download.opensuse.org/distribution/leap" ;;
                 *) def_mirror="https://download.opensuse.org/distribution/leap" ;;
             esac ;;
         tumbleweed)
@@ -4780,7 +4481,7 @@ user creation). Install on the host first if you haven't:
         bedrock)
             # Bedrock has no standalone repository; the mirror configures the
             # Debian-family base it hijacks. The release feeds the mirror path.
-            def_mirror="http://deb.debian.org/debian" ;;
+            def_mirror="https://deb.debian.org/debian" ;;
     esac
     mirror=$(tui_input "Rootfs Builder 7/13" "Mirror URL:" "$def_mirror") || return 0
     rootfs_valid_mirror "$mirror" || { tui_msg "Invalid mirror" "Enter an http(s) URL without spaces or quotes."; return 0; }
@@ -4902,165 +4603,8 @@ Proceed?" || return 0
 }
 
 # ---------------------------------------------------------------------------
-# Build execution and failure recovery.
-#
-# The actual per-distro bootstrap runs inside rootfs_build_and_finish, which
-# returns a staged status rather than just pass/fail:
-#   0  everything (bootstrap + postconfig + validation + archive) succeeded
-#   1  the bootstrap/first-stage step failed (nothing usable produced)
-#   2  bootstrap succeeded but in-rootfs post-configuration failed
-#   3  bootstrap+config succeeded but the final integrity check failed
-#   4  archive/compression failed (rootfs itself is fine)
-# rootfs_build_recovery loops on these codes, letting the user fix the cause
-# (install a tool, adjust a mirror/backend configuration, re-seed keys) and
-# resume the interrupted step instead of starting from scratch.
-# ---------------------------------------------------------------------------
-
-# One pass: check host deps (with chosen compression), bootstrap, configure,
-# validate, archive. Emits the staged exit code described above.
-rootfs_build_and_finish() { # <target> <distro> <release> <arch> <alpine_arch> <fedora_arch> <void_arch> <mirror> <pkgs> <use_qemu> <backend> <init> <preset> <hostname> <rootpw> <mkuser> <userpw> <usersudo> <postcfg> <tz> <locale> <shellv> <editorv> <sshport> <comp>
-    local target="$1" distro="$2" release="$3" arch="$4" alpine_arch="$5" fedora_arch="$6" void_arch="$7" mirror="$8" pkgs="$9"
-    local use_qemu="${10}" backend="${11}" init_choice="${12}" preset="${13}" hostname_v="${14}"
-    local rootpw="${15}" mkuser="${16}" userpw="${17}" usersudo="${18}"
-    local postcfg="${19}" tz="${20}" locale_v="${21}" shell_v="${22}" editor_v="${23}" ssh_port="${24}" comp="${25}"
-
-    # Everything this pass needs on the HOST (backends + chosen compression).
-    if ! rootfs_check_host_deps "$distro" "$backend" "$arch" "$comp"; then
-        rootfs_set_build_stage "$target" host-deps-missing
-        return 1
-    fi
-
-    local rc=0
-    case "$distro" in
-        debian|devuan|ubuntu|kali) build_debfamily "$distro" "$release" "$arch" "$mirror" "$target" "$pkgs" "$use_qemu" "$backend" ;;
-        alpine)
-            if [ "$backend" = alpine-chroot-install ]; then
-                build_alpine_chroot_install "$release" "$alpine_arch" "$mirror" "$target" "$pkgs"
-            else
-                build_alpine "$release" "$alpine_arch" "$mirror" "$target" "$pkgs"
-            fi ;;
-        arch)                 build_arch "$mirror" "$target" "$pkgs" "$backend" "$arch" ;;
-        fedora)
-            if [ "$backend" = rinse ]; then
-                build_rinse "$distro" "$release" "$arch" "$target" "$pkgs"
-            else
-                build_fedora "$release" "$fedora_arch" "$mirror" "$target" "$pkgs"
-            fi ;;
-        opensuse|tumbleweed)
-            if [ "$backend" = rinse ]; then
-                build_rinse "$distro" "$release" "$arch" "$target" "$pkgs"
-            else
-                build_opensuse "$distro" "$release" "$arch" "$mirror" "$target" "$pkgs"
-            fi ;;
-        gentoo)               build_gentoo "$release" "$arch" "$mirror" "$target" "$pkgs" ;;
-        void)                 build_void "$void_arch" "$mirror" "$target" "$pkgs" "$use_qemu" ;;
-        bedrock)              build_bedrock "$release" "$arch" "$mirror" "$target" "$pkgs" "$use_qemu" "$backend" ;;
-    esac || {
-        rootfs_set_build_stage "$target" bootstrap-failed
-        return 1
-    }
-    rootfs_set_build_stage "$target" bootstrap-complete
-
-    if ! rootfs_postconfig "$target" "$distro" "$release" "$arch" "$init_choice" "$preset" \
-        "$hostname_v" "$rootpw" "$mkuser" "$userpw" "$usersudo" "$postcfg" "$tz" "$pkgs" "$use_qemu" \
-        "$locale_v" "$shell_v" "$editor_v" "$ssh_port"; then
-        rootfs_set_build_stage "$target" postconfig-failed
-        return 2
-    fi
-    rootfs_set_build_stage "$target" postconfig-complete
-
-    if ! rootfs_validate_integrity "$target"; then
-        rootfs_set_build_stage "$target" validation-failed
-        return 3
-    fi
-    rootfs_set_build_stage "$target" complete
-
-    # ---- archive ----
-    if [ "$comp" != none ]; then
-        local ext archive missing_tool
-        case "$comp" in zst) ext="tar.zst" ;; gz) ext="tar.gz" ;; xz) ext="tar.xz" ;; esac
-        archive="${target%/}.$ext"
-        missing_tool=$(rootfs_archive_missing_tool "$comp")
-        if [ -n "$missing_tool" ]; then
-            warn "$missing_tool not installed — skipping compression."
-            show_warnings
-        else
-            case "$comp" in
-                gz)  run_cmd "Compressing rootfs -> $archive" rootfs_tar_create gz  "$target" "$archive" || rc=4 ;;
-                xz)  run_cmd "Compressing rootfs -> $archive" rootfs_tar_create xz  "$target" "$archive" || rc=4 ;;
-                zst) run_cmd "Compressing rootfs -> $archive" rootfs_tar_create zst "$target" "$archive" || rc=4 ;;
-            esac
-            if [ "$rc" = 0 ]; then tui_msg "Done" "Archive written:\n$archive"; fi
-        fi
-    fi
-    [ "$rc" = 0 ] && tui_msg "Rootfs complete" "Rootfs built at:\n$target\nInit: $init_choice\n\nEnter it via Rootfs -> Manage (mounts /proc,/sys,/dev),\nor manually: chroot $target /bin/sh"
-    return "$rc"
-}
-
-# Recovery loop. Builds, and on any non-zero staged status presents corrective
-# actions and retries until the user quits or the build succeeds.
-rootfs_build_recovery() {
-    local target="$1" distro="$2" release="$3" arch="$4" alpine_arch="$5" fedora_arch="$6" void_arch="$7"
-    local mirror="$8" pkgs="$9" use_qemu="${10}" backend="${11}"
-    local init_choice="${12}" preset="${13}" hostname_v="${14}" rootpw="${15}"
-    local mkuser="${16}" userpw="${17}" usersudo="${18}"
-    local postcfg="${19}" tz="${20}" locale_v="${21}" shell_v="${22}" editor_v="${23}"
-    local ssh_port="${24}" comp="${25}"
-    local rc action attempts=0
-    while true; do
-        attempts=$((attempts + 1))
-        rootfs_build_and_finish "$target" "$distro" "$release" "$arch" "$alpine_arch" "$fedora_arch" "$void_arch" \
-            "$mirror" "$pkgs" "$use_qemu" "$backend" "$init_choice" "$preset" "$hostname_v" "$rootpw" "$mkuser" "$userpw" "$usersudo" \
-            "$postcfg" "$tz" "$locale_v" "$shell_v" "$editor_v" "$ssh_port" "$comp"
-        rc=$?
-        [ "$rc" = 0 ] && return 0
-
-        # Map the staged failure to a prompt.
-        local heading detail
-        case "$rc" in
-            1) heading="Build step failed"; detail="The bootstrap step did not complete.\nReview $LOGFILE for the exact error." ;;
-            2) heading="Post-configuration failed"; detail="The base rootfs was created, but in-rootfs configuration failed.\nReview $LOGFILE." ;;
-            3) heading="Validation failed"; detail="The rootfs did not pass final integrity checks.\nReview $LOGFILE." ;;
-            4) heading="Compression failed"; detail="The rootfs is fine, but writing the archive failed.\nReview $LOGFILE." ;;
-        esac
-        action=$(tui_menu "$heading  (attempt $attempts)" "$detail" \
-            retry "Retry the failed step" \
-            deps "Run dependency installer again" \
-            config "Fix build configuration" \
-            resume "Continue an existing/partial build" \
-            abort "Abort this build") || return 1
-        case "$action" in
-            abort) return 1 ;;
-            retry) rootfs_cleanup_failed_target "$target" "$rc"; continue ;;
-            deps)  rootfs_check_host_deps "$distro" "$backend" "$arch" "$comp" || return 1; continue ;;
-            config)
-                # Re-run backend config for Debian-family; others just recurse deps.
-                if [ "$distro" = debian ] || [ "$distro" = devuan ] || [ "$distro" = ubuntu ] || [ "$distro" = kali ]; then
-                    rootfs_backend_auto_optimize "$distro" "$backend"
-                    rootfs_backend_config_menu "$distro" "$backend" preserve || return 1
-                    rootfs_backend_config_write "$target"
-                fi
-                continue ;;
-            resume) rootfs_continue_generation "$target"; return 0 ;;
-        esac
-    done
-}
-
-# Before a retry, drop any half-written internals that would make the backend
-# refuse to (re)run — but never the user's target directory itself.
-rootfs_cleanup_failed_target() { # <target> <status>
-    local t="$1" rc="$2"
-    case "$rc" in
-        1)
-            # A failed bootstrap leaves partial DB/state under the target.
-            rm -rf "$t/var/lib/apk" "$t/etc/apk/world" "$t/var/lib/dpkg" "$t/debootstrap" "$t/etc/apk/repositories" 2>/dev/null
-            ;;
-        2) rootfs_unmount_chroot_fs "$t" 2>/dev/null || true ;;
-        4) rm -f "${t%/}.tar.gz" "${t%/}.tar.xz" "${t%/}.tar.zst" 2>/dev/null ;;
-    esac
-    return 0
-}
-
+# shellcheck source=../rootfs/pipeline.sh
+. "${BASH_SOURCE[0]%/*}/../rootfs/pipeline.sh" || return 1
 
 # ---- Post-build configuration inside the rootfs -----------------------------
 rootfs_postconfig() {
@@ -5218,164 +4762,95 @@ EOF
 }
 
 # ---- Per-distro bootstrap backends ------------------------------------------
+#
+# The Debian-family repository, mirror and APT-trust helpers that used to live
+# here (rootfs_probe_deb_mirror … rootfs_backend_require_ca_include) now live
+# in src/rootfs/repositories.sh, sourced by feature 000 and, for standalone
+# sourcing of this file, by the guard below. Do not define them again here:
+# the module is the single definition and the functions below only forward so
+# that a reduced build which loads this feature without 000 still works.
 
-# Test a repository path over IPv4. iSH-AOK environments may expose IPv6
-# DNS records even when no usable IPv6 route exists, producing "No route to host".
-rootfs_probe_deb_mirror() { # mirror release
-    local mirror release probe
-    mirror="${1%/}"
-    release="$2"
-    probe="$mirror/dists/$release/InRelease"
-    if command -v curl >/dev/null 2>&1; then
-        curl -4 -LfsS --connect-timeout 8 --max-time 20 --range 0-1023 "$probe" -o /dev/null 2>>"$LOGFILE"
-    elif command -v wget >/dev/null 2>&1; then
-        wget -4 -q --spider --timeout=20 --tries=1 "$probe" 2>>"$LOGFILE"
-    else
-        return 2
-    fi
-}
+# Load the shared repository/trust module and the shared package installer
+# for reduced builds that source this feature without feature 000.
+_systui_rootfs_shared_dir="${BASH_SOURCE[0]%/*}/../rootfs"
+if ! declare -F rootfs_apt_prepare_trust >/dev/null 2>&1 && [ -r "$_systui_rootfs_shared_dir/repositories.sh" ]; then
+    # shellcheck disable=SC1090
+    . "$_systui_rootfs_shared_dir/repositories.sh"
+fi
+if ! declare -F rootfs_install_deb_packages >/dev/null 2>&1 && [ -r "$_systui_rootfs_shared_dir/packages.sh" ]; then
+    # shellcheck disable=SC1090
+    . "$_systui_rootfs_shared_dir/packages.sh"
+fi
+unset _systui_rootfs_shared_dir
 
-# Select a reachable Ubuntu endpoint. The selected architecture determines
-# whether the regular archive or Ubuntu Ports archive is valid.
-rootfs_select_ubuntu_mirror() { # requested arch release
-    local requested="${1%/}" arch="$2" release="$3" candidate
-    local candidates=()
-    [ -n "$requested" ] && candidates+=("$requested")
-    case "$arch" in
-        arm64|armhf|riscv64)
-            candidates+=(
-                "https://ports.ubuntu.com/ubuntu-ports"
-                "http://ports.ubuntu.com/ubuntu-ports"
-            ) ;;
-        *)
-            candidates+=(
-                "https://archive.ubuntu.com/ubuntu"
-                "https://us.archive.ubuntu.com/ubuntu"
-                "http://archive.ubuntu.com/ubuntu"
-                "http://us.archive.ubuntu.com/ubuntu"
-            ) ;;
-    esac
-    local seen=" "
-    for candidate in "${candidates[@]}"; do
-        candidate=${candidate%/}
-        case "$seen" in *" $candidate "*) continue ;; esac
-        seen+="$candidate "
-        log "rootfs: probing Ubuntu mirror over IPv4: $candidate"
-        if rootfs_probe_deb_mirror "$candidate" "$release"; then
-            printf '%s\n' "$candidate"
+# ---------------------------------------------------------------------------
+# Non-deb architecture gate.
+#
+# dnf --installroot, zypper --root and the tarball bootstraps all accept a
+# target architecture that their repositories do not publish: dnf creates an
+# installroot for an arch it has no packages for, and zypper records an arch no
+# repository serves. The build then "succeeds" with an unusable tree. Check the
+# requested arch against what the family actually publishes before downloading
+# anything, and verify the built tree's recorded arch afterwards.
+#
+# The registry lives in src/rootfs/verification.sh (sourced by feature 000).
+# These wrappers keep the builder readable and let a reduced build without 000
+# fall back to the plain per-family mapping.
+# ---------------------------------------------------------------------------
+rootfs_arch_gate() { # <family> <release> <arch>
+    local family="${1:-}" release="${2:-}" arch="${3:-}" native reason
+    if declare -F sysver_preflight >/dev/null 2>&1; then
+        SYSVER_SUITE="$release"
+        if native=$(sysver_preflight "$family" "$arch" "$release"); then
+            printf '%s\n' "$native"
             return 0
         fi
-    done
+        reason=$(sysver_error)
+        tui_msg "Unsupported architecture" \
+"$arch is not a target $family publishes for '$release'.
+
+$reason
+
+Pick a supported architecture in the builder, or select another backend."
+        return 1
+    fi
+    case "$family" in
+        fedora) case "$arch" in
+                    amd64|x86_64) printf 'x86_64\n' ;;
+                    arm64|aarch64) printf 'aarch64\n' ;;
+                    armhf|armv7|armv7l|armhfp) printf 'armhfp\n' ;;
+                    i386|i686) printf 'i386\n' ;;
+                    *) tui_msg "Unsupported architecture" "dnf cannot bootstrap $arch."; return 1 ;;
+                esac ;;
+        suse|opensuse|tumbleweed|sles) case "$arch" in
+                    amd64|x86_64) printf 'x86_64\n' ;;
+                    arm64|aarch64) printf 'aarch64\n' ;;
+                    armhf|armv7hl) printf 'armv7hl\n' ;;
+                    i386) printf 'i586\n' ;;
+                    riscv64) printf 'riscv64\n' ;;
+                    *) tui_msg "Unsupported architecture" "zypper cannot bootstrap $arch."; return 1 ;;
+                esac ;;
+        *) printf '%s\n' "$arch" ;;
+    esac
+}
+
+rootfs_arch_confirm() { # <target> <family> <arch> -> 0 ok, 1 mismatch (warned)
+    local t="${1:-}" family="${2:-}" arch="${3:-}" reason
+    declare -F sysver_verify_target >/dev/null 2>&1 || return 0
+    if sysver_verify_target "$t" "$family" "$arch"; then
+        log "rootfs: tree architecture matches requested $arch"
+        return 0
+    fi
+    reason=$(sysver_error)
+    warn "Architecture check ($family): ${reason:-unknown mismatch}"
     return 1
 }
 
-# Create a temporary wget configuration that prevents debootstrap's downloader
-# from choosing an unusable IPv6 route. GNU wget reads this through WGETRC.
-rootfs_ipv4_wgetrc() {
-    local f
-    f=$(mktemp "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-wgetrc.XXXXXX") || return 1
-    cat >"$f" <<'EOF'
-inet4_only = on
-timeout = 30
-tries = 3
-retry_connrefused = on
-EOF
-    printf '%s\n' "$f"
-}
-
-# Force apt to resolve/connect over IPv4 only and retry transient failures.
-# iSH-AOK frequently resolves mirror hostnames to an IPv6 address without
-# actually having an IPv6 route, which makes `apt-get update` hang/time out
-# and leave the package lists empty or stale — the rootfs then looks fine but
-# every install fails with "Unable to locate package". This must be applied
-# to every apt-based rootfs (Debian/Devuan/Ubuntu/Kali), not just Ubuntu.
-rootfs_apt_force_ipv4() { # <target>
-    local target="$1"
-    mkdir -p "$target/etc/apt/apt.conf.d"
-    cat >"$target/etc/apt/apt.conf.d/99systui-force-ipv4" <<'EOF'
-// iSH-AOK may resolve IPv6 addresses without providing an IPv6 route.
-Acquire::ForceIPv4 "true";
-Acquire::Retries "3";
-Dpkg::Use-Pty "0";
-EOF
-}
-
-rootfs_prepare_ubuntu_apt() { # target release arch mirror
-    local target="$1" release="$2" arch="$3" mirror="${4%/}"
-    mkdir -p "$target/etc/apt/apt.conf.d" "$target/etc/apt/sources.list.d"
-    rootfs_apt_force_ipv4 "$target"
-    # Ensure selected catalogue packages from universe/multiverse are visible.
-    # Keep initial package installation on the base pocket. Update/security
-    # pockets can be enabled later and may not exist for development/EOL suites.
-    cat >"$target/etc/apt/sources.list" <<EOF
-deb $mirror $release main restricted universe multiverse
-EOF
-}
-
-rootfs_install_deb_packages() { # target "space separated packages"
-    local target pkgs script
-    target="$1"
-    pkgs="$2"
-    script="$target/tmp/systui-install-packages.sh"
-    [ -n "${pkgs//[[:space:]]/}" ] || return 0
-    mkdir -p "$target/tmp" "$target/usr/sbin"
-    cat >"$target/usr/sbin/policy-rc.d" <<'EOF'
-#!/bin/sh
-exit 101
-EOF
-    chmod 755 "$target/usr/sbin/policy-rc.d"
-    cat >"$script" <<'EOF'
-#!/bin/sh
-set -eu
-export DEBIAN_FRONTEND=noninteractive
-export NEEDRESTART_MODE=a
-apt-get -o Acquire::ForceIPv4=true update
-available=""
-skipped=""
-for pkg in "$@"; do
-    [ -n "$pkg" ] || continue
-    if apt-cache show "$pkg" >/dev/null 2>&1; then
-        available="$available $pkg"
-    else
-        skipped="$skipped $pkg"
-    fi
-done
-if [ -n "$skipped" ]; then
-    printf '%s\n' "$skipped" > /var/log/systui-skipped-packages.log
-fi
-if [ -n "$available" ]; then
-    apt-get -o Acquire::ForceIPv4=true \
-        -o Dpkg::Options::=--force-confold \
-        --no-install-recommends install -y $available
-fi
-dpkg --configure -a
-apt-get -f install -y
-EOF
-    chmod 755 "$script"
-    pkgs=$(rootfs_sanitize_packages "$pkgs") || return 1
-    local pkg_args=() pkg
-    for pkg in $pkgs; do pkg_args+=("$pkg"); done
-    rootfs_chroot_exec_args "$target" "Install selected Debian-family packages" \
-        /tmp/systui-install-packages.sh "${pkg_args[@]}"
-    local rc=$?
-    rm -f "$script" "$target/usr/sbin/policy-rc.d"
-    if [ -s "$target/var/log/systui-skipped-packages.log" ]; then
-        warn "Some packages are unavailable for this release/architecture: $(xargs < "$target/var/log/systui-skipped-packages.log")"
-    fi
-    return $rc
-}
-
-# A minbase bootstrap ships no CA bundle, so the first HTTPS apt index fetch
-# fails certificate verification and apt reports stale or missing indexes.
-# Every debfamily backend gets ca-certificates in its include list, whatever the
-# saved configuration says.
-rootfs_backend_require_ca_include() {
-    case " $ROOTFS_BACKEND_INCLUDE " in
-        *" ca-certificates "*) ;;
-        *) ROOTFS_BACKEND_INCLUDE="${ROOTFS_BACKEND_INCLUDE:+$ROOTFS_BACKEND_INCLUDE }ca-certificates" ;;
-    esac
-}
-
+# Build a Debian-family rootfs with the selected backend. This stays here
+# (rather than in src/rootfs/packages.sh) because 039, 041 and 042 wrap it
+# with systui_alias_function to add per-release exclusions and init fallbacks;
+# everything about repositories, trust and package installation it calls lives
+# in the shared modules.
 build_debfamily() { # distro release arch mirror target pkgs use_qemu backend
     local distro="$1" release="$2" arch="$3" mirror="$4" target="$5" pkgs="$6" use_qemu="$7"
     local backend="${8:-debootstrap}" wgetrc="" selected_mirror=""
@@ -5439,7 +4914,7 @@ build_debfamily() { # distro release arch mirror target pkgs use_qemu backend
     if [ "$distro" = ubuntu ]; then
         selected_mirror=$(rootfs_select_ubuntu_mirror "$mirror" "$arch" "$release" 2>/dev/null || true)
         if [ -z "$selected_mirror" ]; then
-            tui_msg "Ubuntu mirror unreachable" "No Ubuntu mirror could be reached over IPv4 for $release/$arch.
+            tui_msg "Ubuntu mirror unreachable" "No Ubuntu mirror could be reached for $release/$arch.
 
 Check that iSH-AOK has network access and DNS resolution, then retry. The builder tested the selected mirror plus Ubuntu's official fallback endpoints."
             return 1
@@ -5488,8 +4963,8 @@ Check that iSH-AOK has network access and DNS resolution, then retry. The builde
 
     if [ -z "$keyring" ] && [ -n "$keyring_pkg" ] && command -v apt-get >/dev/null 2>&1; then
         log "rootfs: attempting to install missing keyring package $keyring_pkg"
-        DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true update >>"$LOGFILE" 2>&1 || true
-        DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends "$keyring_pkg" >>"$LOGFILE" 2>&1 || true
+        DEBIAN_FRONTEND=noninteractive apt-get update >>"$LOGFILE" 2>&1 || true
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$keyring_pkg" >>"$LOGFILE" 2>&1 || true
         case "$distro" in
             debian) [ -r /usr/share/keyrings/debian-archive-keyring.gpg ] && keyring=/usr/share/keyrings/debian-archive-keyring.gpg ;;
             devuan)
@@ -5632,12 +5107,17 @@ Install ubuntu-keyring on the host or use System Configuration > Packages > Repo
     fi
     if [ "$distro" = ubuntu ]; then
         rootfs_prepare_ubuntu_apt "$target" "$release" "$arch" "$mirror"
-    else
-        # Debian/Devuan/Kali don't need the sources.list rewrite (debootstrap/
-        # mmdebstrap/multistrap already wrote a correct one for the requested
-        # components), but they need the same IPv4 fix or apt-get update can
-        # silently fail on iSH and leave the package lists empty.
-        rootfs_apt_force_ipv4 "$target"
+    fi
+    # Trust after bootstrap for every backend: a minbase tree has no CA
+    # bundle, so whatever apt work follows (the package install below, the
+    # systemd install, workbench use) would fail certificate verification.
+    # rootfs_apt_prepare_trust arranges a real native bundle (temporary
+    # CaInfo bootstrap, never insecure options) and is a no-op when the tree
+    # already has one.
+    if declare -F rootfs_apt_prepare_trust >/dev/null 2>&1; then
+        rootfs_apt_prepare_trust "$target" || \
+            warn "rootfs: ca-certificates could not be installed in $target; HTTPS repositories will fail verification"
+        rootfs_apt_release_trust "$target"
     fi
 
     rm -f "$wgetrc"
@@ -5653,6 +5133,7 @@ Install ubuntu-keyring on the host or use System Configuration > Packages > Repo
     fi
     return 0
 }
+
 
 # alpine-chroot-install is upstream's own installer: it fetches apk.static,
 # initialises the database and wires up the virtual filesystems in one step.
@@ -5699,65 +5180,105 @@ Use the apk.static backend for cross-architecture Alpine roots."
 }
 
 # ---------------------------------------------------------------------------
-# Alpine signing-key seeding.
-#
-# apk.static is very picky: with `--root <dir>` and a `-X` repository the
-# trusted-key database is read from <dir>/etc/apk/keys. `--initdb` starts with
-# that directory EMPTY, so the freshly-downloaded APKINDEX.tar.gz is judged
-# UNTRUSTED and apk refuses to resolve a single package ("no such package:
-# alpine-base") — the bootstrap then appears to fail for an unrelated reason.
-# This bit every host, but was loudest on Kali/Debian where there is no
-# /etc/apk/keys on the host to lean on.
-#
-# The reliable, host-agnostic source of trust material is the `alpine-keys`
-# package that every mirror carries for every release/arch (available even
-# though alpinelinux.org/keys's *directory listing* is 403 — the individual
-# /keys/<name>.pub files and the mirror's alpine-keys APK are both fetchable).
-# We extract from that package directly (just tar/curl/wget — no apk needed),
-# which sidesteps the chicken-and-egg of needing a trusted key to install the
-# package that contains the trusted keys.
-# ---------------------------------------------------------------------------
+# Map any recognised architecture spelling onto the Alpine repositories'
+# architecture basename (the directory under <mirror>/<release>/main/).
 rootfs_apk_arch() { # <debarch|alpine-arch> -> alpine repos basename
     case "$1" in
-        amd64|x86_64) echo x86_64 ;;
-        arm64|aarch64) echo aarch64 ;;
-        armhf|armv7|armv7l|armv6l) echo armv7 ;;
-        i386|x86|i686|i586) echo x86 ;;
-        riscv64) echo riscv64 ;;
+        amd64|x86_64|x86-64)   echo x86_64 ;;
+        arm64|aarch64|armv8)   echo aarch64 ;;
+        armhf|armv7|armv7l|armv6l|armv7hl) echo armv7 ;;
+        i386|x86|i686|i586)    echo x86 ;;
+        riscv64|rv64gc)        echo riscv64 ;;
         *) echo "$1" ;;
     esac
 }
 
-# Populate <target>/etc/apk/keys so a fresh `apk.static --initdb` bootstrap
-# (and later in-rootfs `apk add`) can verify repository signatures.
-rootfs_seed_alpine_keys() { # <target> <mirror> <release> <apk-arch>
+rootfs_key_file_valid() { # <path> -> 0 when it is a PEM public key
+    local f="$1"
+    [ -s "$f" ] || return 1
+    # Reject an HTML error page served for a missing key filename.
+    if head -c 64 "$f" 2>/dev/null | grep -qi '<!doctype\|<html'; then return 1; fi
+    grep -q -- '-----BEGIN PUBLIC KEY-----' "$f" 2>/dev/null
+}
+
+rootfs_keys_install() { # <source-file> <key-directory> -> 0 when installed
+    local src="$1" dir="$2" name
+    [ -s "$src" ] || return 1
+    mkdir -p "$dir" || return 1
+    rootfs_key_file_valid "$src" || return 1
+    name=$(basename -- "$src")
+    case "$name" in *.pub) ;; *) name="$name.pub" ;; esac
+    install -m 644 "$src" "$dir/$name" 2>/dev/null || cp -f "$src" "$dir/$name" || return 1
+    return 0
+}
+
+# Does the repository index publish a digest for this package file?
+# APKINDEX (and its APKINDEX.tar.gz) records `C:` checksums per package, but the
+# directory listing used here is plain HTML; a 64-hex token adjacent to the
+# filename is the only reliable signal, and its absence just means "no digest
+# advertised", not "reject".
+rootfs_alpine_index_digest() { # <index-text> <filename> -> sha256 hex or empty
+    local text="$1" name="$2" line rest hex
+    [ -n "$text" ] && [ -n "$name" ] || return 1
+    while IFS= read -r line; do
+        case "$line" in *"$name"*) ;; *) continue ;; esac
+        rest="$line"
+        while [ -n "$rest" ]; do
+            hex="${rest%%[^0-9a-fA-F]*}"
+            hex="${hex#}"
+            rest="${rest#*[0-9a-fA-F]}"
+            case "${#hex}" in 64) printf '%s\n' "$hex"; return 0 ;; esac
+            [ -n "$rest" ] || break
+        done
+    done <<EOF
+$text
+EOF
+    return 1
+}
+
+# Seed <target>/etc/apk/keys with the release's signing keys.
+#   1. host keyring (iSH/AOK ship one) — copied, then verified as PEM
+#   2. the mirror's alpine-keys package — digest-checked against the index
+#   3. individual key files from alpinelinux.org — verified as PEM
+rootfs_seed_alpine_keys() { # <target> <mirror> <release> <apkarch>
     local target="$1" mirror="${2%/}" release="$3" apkarch="$4"
-    local seeded=0 keydir="$target/etc/apk/keys" work tmp
-    mkdir -p "$keydir"
+    local seeded=0 keydir="$target/etc/apk/keys" work idx digest k
+    mkdir -p "$keydir" || return 1
 
     # 1) Fast path: the host already carries an Alpine keyring (iSH/AOK). Reuse.
-    if [ -d /etc/apk/keys ] && [ -n "$(ls -A /etc/apk/keys 2>/dev/null)" ]; then
-        cp -n /etc/apk/keys/*.pub "$keydir"/ 2>/dev/null && seeded=1
+    if [ -d /etc/apk/keys ]; then
+        for k in /etc/apk/keys/*.pub; do
+            [ -f "$k" ] || continue
+            rootfs_keys_install "$k" "$keydir" && seeded=1
+        done
     fi
 
     # 2) Robust path: pull the keys out of the mirror's own `alpine-keys`
     #    package. Works on any host (Kali included) with just curl/wget + tar.
     if [ "$seeded" = 0 ]; then
         work=$(mktemp -d "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-apkkeys.XXXXXX") || return 1
-        # Find the alpine-keys APK name via the repo index, then fetch+extract.
-        local idx k
-        idx=$(rootfs_fetch_text "$mirror/$release/main/$apkarch/" 2>>"$LOGFILE" | grep -o 'alpine-keys-[0-9][^"]*\.apk' | head -n1)
+        idx=""
+        digest=""
+        systui_dl_fetch_text_any "$mirror/$release/main/$apkarch/" > "$work/index.html" 2>>"$LOGFILE" || true
+        idx=$(systui_dl_pick_latest 'alpine-keys-[0-9][^"<>]*\.apk' "$(cat "$work/index.html" 2>/dev/null)" 2>/dev/null || true)
         if [ -n "$idx" ]; then
-            rootfs_fetch_file "$mirror/$release/main/$apkarch/$idx" "$work/alpine-keys.apk" 2>>"$LOGFILE" \
-                && tar -xzf "$work/alpine-keys.apk" -C "$work" 2>>"$LOGFILE" \
-                && {
-                    cp -n "$work/etc/apk/keys/"*.pub "$keydir"/ 2>/dev/null
-                    # The arch-specific keys live under usr/share/apk/keys/<arch>.
-                    for k in "$work"/usr/share/apk/keys/{"$apkarch",}/*.pub; do
-                        [ -e "$k" ] && cp -n "$k" "$keydir"/
-                    done
-                    [ -n "$(ls -A "$keydir" 2>/dev/null)" ] && seeded=1
-                }
+            rootfs_fetch_file "$mirror/$release/main/$apkarch/$idx" "$work/alpine-keys.apk" 2>>"$LOGFILE"
+            digest=$(rootfs_alpine_index_digest "$(cat "$work/index.html" 2>/dev/null)" "$idx" 2>/dev/null || true)
+            if [ -n "$digest" ]; then
+                if ! rootfs_verify_file "$work/alpine-keys.apk" \
+                        "$(printf 'SHA256 (%s) = %s\n' "$idx" "$digest")" >/dev/null 2>&1; then
+                    warn "The alpine-keys package from $mirror failed its published SHA256 check — refusing to trust it."
+                    rm -rf "$work"
+                    return 1
+                fi
+            fi
+            if rootfs_verify_archive "$work/alpine-keys.apk" 2>>"$LOGFILE"; then
+                tar -xzf "$work/alpine-keys.apk" -C "$work" 2>>"$LOGFILE" || true
+                for k in "$work"/etc/apk/keys/*.pub "$work"/usr/share/apk/keys/*/*.pub; do
+                    [ -f "$k" ] || continue
+                    rootfs_keys_install "$k" "$keydir" && seeded=1
+                done
+            fi
         fi
         rm -rf "$work"
     fi
@@ -5766,13 +5287,16 @@ rootfs_seed_alpine_keys() { # <target> <mirror> <release> <apk-arch>
     #    is 403 but the files themselves are served). Covers edge/later
     #    releases whose alpine-keys hash differs from the one we mis-pick.
     if [ "$seeded" = 0 ]; then
+        work=$(mktemp -d "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-apkkeys.XXXXXX") || return 1
         for k in alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub \
                  alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub \
                  alpine-devel@lists.alpinelinux.org-4a6a0840.rsa.pub \
                  alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub; do
-            rootfs_fetch_file "https://alpinelinux.org/keys/$k" "$keydir/$k" 2>>"$LOGFILE" \
-                && [ -s "$keydir/$k" ] && seeded=1
+            rootfs_fetch_file "https://alpinelinux.org/keys/$k" "$work/$k" 2>>"$LOGFILE" || continue
+            rootfs_key_file_valid "$work/$k" || continue
+            rootfs_keys_install "$work/$k" "$keydir" && seeded=1
         done
+        rm -rf "$work"
     fi
 
     if [ "$seeded" = 0 ]; then
@@ -5780,11 +5304,11 @@ rootfs_seed_alpine_keys() { # <target> <mirror> <release> <apk-arch>
         return 1
     fi
     log "rootfs: seeded Alpine signing keys into $keydir"
-    # Ship plain names (apk on some releases expects keys with a digest suffix
-    # only when read from the signed package); all of our files are plain .pub.
     return 0
 }
 
+# The apk.static backend: fetch apk-tools-static from the mirror, verify it,
+# seed the signing keys and let apk build the root with --initdb.
 build_alpine() { # release arch mirror target pkgs
     local release="$1" arch="$2" mirror="$3" target="$4" pkgs="$5"
     local mapped; mapped=$(map_packages alpine $pkgs)
@@ -5811,12 +5335,18 @@ build_alpine() { # release arch mirror target pkgs
 
     log "Fetching apk.static index from $apkdir"
     local tools_apk
-    tools_apk=$(rootfs_fetch_text "$apkdir/" 2>>"$LOGFILE" | grep -o 'apk-tools-static-[^"]*\.apk' | head -n1)
+    systui_dl_fetch_text_any "$apkdir/" > "$workdir/index.html" 2>>"$LOGFILE" || true
+    tools_apk=$(systui_dl_pick_latest 'apk-tools-static-[0-9][^"<>]*\.apk' "$(cat "$workdir/index.html" 2>/dev/null)" 2>/dev/null || true)
     if [ -z "$tools_apk" ]; then
         warn "Could not locate apk-tools-static at $apkdir"
         rm -rf "$workdir"; return 1
     fi
     rootfs_fetch_file "$apkdir/$tools_apk" "$workdir/apk-tools.apk" || { rm -rf "$workdir"; return 1; }
+    # The binary is executed, so refuse a corrupt download before unpacking it.
+    rootfs_verify_archive "$workdir/apk-tools.apk" 2>>"$LOGFILE" || {
+        warn "apk-tools-static from $apkdir failed its archive integrity check"
+        rm -rf "$workdir"; return 1
+    }
     tar -xzf "$workdir/apk-tools.apk" -C "$workdir" 2>>"$LOGFILE" || { warn "Failed to extract apk-tools-static package"; rm -rf "$workdir"; return 1; }
     [ -x "$workdir/sbin/apk.static" ] || { warn "apk.static missing after extraction"; rm -rf "$workdir"; return 1; }
 
@@ -5829,7 +5359,7 @@ build_alpine() { # release arch mirror target pkgs
 
     run_cmd "apk.static bootstrap (alpine $release/$arch)" \
         "$workdir/sbin/apk.static" \
-            -X "$mirror/$release/main" --arch "$arch" \
+            -X "$mirror/$release/main" --arch "$(rootfs_apk_arch "$arch")" \
             --root "$target" --initdb add alpine-base $mapped \
         || { warn "apk.static bootstrap failed"; rm -rf "$workdir"; return 1; }
     printf '%s/%s/main\n%s/%s/community\n' "$mirror" "$release" "$mirror" "$release" \
@@ -5847,12 +5377,45 @@ build_arch() { # mirror target pkgs backend [arch]
         run_cmd "pacstrap (Arch)" pacstrap -c "$target" base $mapped
     elif [ "$backend" = arch-bootstrap ]; then
         rootfs_backend_available arch-bootstrap || { tui_msg "Missing tools" "The Arch bootstrap tarball backend requires tar, zstd, and curl or wget."; return 1; }
-        local tarball="archlinux-bootstrap-x86_64.tar.zst" workdir; workdir=$(mktemp -d "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-arch.XXXXXX") || return 1
-        run_cmd "Downloading Arch bootstrap tarball" \
-            rootfs_fetch_file "$mirror/iso/latest/$tarball" "$workdir/$tarball" || { rm -rf "$workdir"; return 1; }
+        # Arch publishes the bootstrap by mirror, and its file name follows the
+        # architecture. Discover it from the mirror's index instead of assuming
+        # the x86_64 name: an aarch64/riscv64 mock rootfs (or any mirror that
+        # renames the file) has no "archlinux-bootstrap-x86_64.tar.zst".
+        local tarball workdir listing zstd_ok=""
+        workdir=$(mktemp -d "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-arch.XXXXXX") || return 1
+        systui_dl_fetch_text_any "${mirror%/}/iso/latest/" > "$workdir/index.html" 2>>"$LOGFILE" || true
+        listing=$(cat "$workdir/index.html" 2>/dev/null || true)
+        tarball=$(systui_dl_pick_latest 'archlinux-bootstrap(-[a-z0-9_]+)?\.tar\.[a-z0-9]+' "$listing" 2>/dev/null || true)
+        if [ -z "$tarball" ]; then
+            # No index (mirrors often disable listing): fall back to the
+            # canonical name for the requested architecture.
+            case "$(printf '%s' "$arch" | tr 'A-Z' 'a-z')" in
+                amd64|x86_64|'') tarball="archlinux-bootstrap-x86_64.tar.zst" ;;
+                arm64|aarch64)   tarball="archlinux-bootstrap-aarch64.tar.zst" ;;
+                riscv64)         tarball="archlinux-bootstrap-riscv64.tar.zst" ;;
+                *)
+                    tui_msg "Unsupported architecture" "Arch Linux publishes no bootstrap tarball for '$arch'.\nUse the Arch Linux ARM or RISC-V backend for this architecture."
+                    rm -rf "$workdir"; return 1 ;;
+            esac
+        fi
+        run_cmd "Downloading Arch bootstrap tarball ($tarball)" \
+            rootfs_fetch_file "${mirror%/}/iso/latest/$tarball" "$workdir/$tarball" || { rm -rf "$workdir"; return 1; }
+    rootfs_require_checksum "$workdir/$tarball" "${mirror%/}/iso/latest/$tarball" || { rm -rf "$workdir"; return 1; }
+        rootfs_verify_archive "$workdir/$tarball" 2>>"$LOGFILE" || {
+            warn "The Arch bootstrap tarball failed its integrity check — refusing to extract it."
+            rm -rf "$workdir"; return 1
+        }
+        # `tar -xf` picks the decompressor from the COMPRESSED file's magic, so
+        # a mirror that switched to .tar.xz or plain .tar keeps working.
+        if ! command -v zstd >/dev/null 2>&1; then
+            case "$tarball" in *.zst|*.tzst)
+                tui_msg "Missing tools" "The Arch bootstrap tarball is zstd-compressed; install zstd and retry."; rm -rf "$workdir"; return 1 ;;
+            esac
+        fi
+        zstd_ok=$tarball
         run_cmd "Extracting bootstrap tarball" \
             tar -C "$target" --strip-components=1 --numeric-owner \
-                -xf "$workdir/$tarball" || { rm -rf "$workdir"; return 1; }
+                -xf "$workdir/$zstd_ok" || { rm -rf "$workdir"; return 1; }
         rm -rf "$workdir"
         # Must not be the last statement: a false test would become this
         # function's exit status and report a successful build as a failure.
@@ -5860,20 +5423,30 @@ build_arch() { # mirror target pkgs backend [arch]
         return 0
     elif [ "$backend" = alarm-tarball ]; then
         # Arch Linux ARM publishes a complete rebootstrapping rootfs per arch.
-        # $mirror here is expected to be the mirror.archlinuxarm.org root.
+        # $mirror here is expected to be the mirror.archlinuxarm.org root (or a
+        # mirror that carries the same /os/ tree).
         rootfs_backend_available alarm-tarball || { tui_msg "Missing tools" "The Arch Linux ARM backend requires tar, gzip, and curl or wget."; return 1; }
-        local alarm_arch tarball workdir
+        local alarm_arch tarball workdir listing
         case "${arch:=$(host_debarch)}" in
             arm64|aarch64)         alarm_arch=aarch64 ;;
             armhf|armv7|armv7l)    alarm_arch=armv7 ;;
             *) tui_msg "Unsupported architecture" "Arch Linux ARM provides aarch64 and armv7 rootfs tarballs; $arch was requested."; return 1 ;;
         esac
-        tarball="ArchLinuxARM-${alarm_arch}-latest.tar.gz"
         workdir=$(mktemp -d "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-alarm.XXXXXX") || return 1
+        # The 'latest' tarball is republished with a dated name on some
+        # mirrors. Prefer the architecture match the mirror actually serves.
+        systui_dl_fetch_text_any "${mirror%/}/os/" > "$workdir/index.html" 2>>"$LOGFILE" || true
+        listing=$(cat "$workdir/index.html" 2>/dev/null || true)
+        tarball=$(systui_dl_pick_latest "ArchLinuxARM-${alarm_arch}-[^\"]*\.tar\.[a-z0-9]+" "$listing" 2>/dev/null || true)
+        [ -n "$tarball" ] || tarball="ArchLinuxARM-${alarm_arch}-latest.tar.gz"
         run_cmd "Downloading Arch Linux ARM tarball ($alarm_arch)" \
             rootfs_fetch_file "${mirror%/}/os/$tarball" "$workdir/$tarball" || { rm -rf "$workdir"; return 1; }
+        rootfs_verify_archive "$workdir/$tarball" 2>>"$LOGFILE" || {
+            warn "The Arch Linux ARM rootfs tarball failed its integrity check — refusing to extract it."
+            rm -rf "$workdir"; return 1
+        }
         run_cmd "Extracting Arch Linux ARM rootfs" \
-            tar -C "$target" --numeric-owner -xzf "$workdir/$tarball" || { rm -rf "$workdir"; return 1; }
+            tar -C "$target" --numeric-owner -xpf "$workdir/$tarball" || { rm -rf "$workdir"; return 1; }
         rm -rf "$workdir"
         [ -n "${mapped// }" ] && warn "Install these inside the chroot: pacman -S $mapped"
         return 0
@@ -5883,9 +5456,18 @@ build_arch() { # mirror target pkgs backend [arch]
         # The image ships pacman already configured for the archriscv
         # binary repositories ([core]/[extra]/[unsupported]).
         rootfs_backend_available archriscv-tarball || { tui_msg "Missing tools" "The Arch Linux RISC-V backend requires tar, zstd, and curl or wget."; return 1; }
-        local tarball="archriscv-latest.tar.zst" workdir; workdir=$(mktemp -d "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-archriscv.XXXXXX") || return 1
-        run_cmd "Downloading Arch Linux RISC-V rootfs" \
+        local tarball workdir listing
+        workdir=$(mktemp -d "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-archriscv.XXXXXX") || return 1
+        systui_dl_fetch_text_any "${mirror%/}/images/" > "$workdir/index.html" 2>>"$LOGFILE" || true
+        listing=$(cat "$workdir/index.html" 2>/dev/null || true)
+        tarball=$(systui_dl_pick_latest 'archriscv[^"<>]*\.tar\.[a-z0-9]+' "$listing" 2>/dev/null || true)
+        [ -n "$tarball" ] || tarball="archriscv-latest.tar.zst"
+        run_cmd "Downloading Arch Linux RISC-V rootfs ($tarball)" \
             rootfs_fetch_file "${mirror%/}/images/$tarball" "$workdir/$tarball" || { rm -rf "$workdir"; return 1; }
+        rootfs_verify_archive "$workdir/$tarball" 2>>"$LOGFILE" || {
+            warn "The Arch Linux RISC-V rootfs tarball failed its integrity check — refusing to extract it."
+            rm -rf "$workdir"; return 1
+        }
         run_cmd "Extracting Arch Linux RISC-V rootfs" \
             tar -C "$target" --numeric-owner -I zstd -xf "$workdir/$tarball" 2>/dev/null \
             || tar -C "$target" --numeric-owner -xf "$workdir/$tarball" \
@@ -5901,6 +5483,9 @@ build_arch() { # mirror target pkgs backend [arch]
 
 build_fedora() { # release arch mirror target pkgs
     local release="$1" arch="$2" mirror="$3" target="$4" pkgs="$5"
+    local native_arch
+    native_arch=$(rootfs_arch_gate fedora "$release" "$arch") || return 1
+    [ -n "$native_arch" ] || native_arch="$arch"
     if ! command -v dnf >/dev/null; then
         tui_msg "Missing tool" \
 "Fedora bootstrapping needs 'dnf' on the host.
@@ -5909,14 +5494,25 @@ Then retry."
         return 1
     fi
     local mapped; mapped=$(map_packages fedora $pkgs)
-    local repo="$mirror/releases/$release/Everything/$arch/os/"
+    local repo="$mirror/releases/$release/Everything/$native_arch/os/"
     # --repofrompath makes this work on non-Fedora hosts (no fedora repo files).
-    run_cmd "dnf --installroot (fedora $release/$arch)" \
+    # --forcearch pins the payload to the requested architecture: without it
+    # dnf silently resolves the host's arch when --releasever is the only
+    # input, and a host-arch tree was reported as a successful foreign build.
+    local rc=0
+    run_cmd "dnf --installroot (fedora $release/$native_arch)" \
         dnf -y --installroot="$target" --releasever="$release" \
+            --forcearch="$native_arch" \
             --repofrompath="systui-fedora,$repo" \
             --disablerepo='*' --enablerepo=systui-fedora \
             --setopt=install_weak_deps=False \
-            install fedora-release dnf bash $mapped
+            install fedora-release dnf bash $mapped || rc=$?
+    [ "$rc" -eq 0 ] || return "$rc"
+    rootfs_arch_confirm "$target" fedora "$arch" || {
+        warn "The dnf installroot does not contain $arch packages — inspect $target before using it."
+        return 1
+    }
+    return 0
 }
 
 
@@ -5968,20 +5564,50 @@ build_opensuse() { # distro release debarch mirror target pkgs
     # through unchanged and are handed to zypper as-is.
     local mapped; mapped=$(map_packages opensuse $pkgs)
     [ -z "${mapped// }" ] || warn "openSUSE has no package-name mapping — names are passed to zypper as entered; verify they exist in the $distro repos."
+    local suse_arch
+    suse_arch=$(rootfs_arch_gate "$distro" "$release" "$arch") || return 1
+    if [ -z "$suse_arch" ]; then
+        warn "Unsupported architecture '$arch' for $distro — zypper cannot bootstrap it."
+        return 1
+    fi
     command -v zypper >/dev/null 2>&1 || {
         tui_msg "Missing tool" "openSUSE bootstrapping requires zypper on the host."; return 1; }
-    local suse_arch repo
-    case "$arch" in amd64) suse_arch=x86_64 ;; arm64) suse_arch=aarch64 ;; armhf) suse_arch=armv7hl ;; i386) suse_arch=i586 ;; riscv64) suse_arch=riscv64 ;; esac
+    local repo
     if [ "$distro" = tumbleweed ]; then
         repo="$mirror"
     else
         repo="$mirror/$release/repo/oss/"
     fi
+    # The repository path for a port lives under /ports/<arch>/, not under the
+    # x86_64 tree: zypper happily adds the x86_64 repo to an aarch64 rootfs and
+    # then fails to install anything (or installs nothing and reports success).
+    case "$suse_arch" in
+        aarch64|armv7hl|riscv64)
+            case "$repo" in
+                */ports/*) ;;
+                https://download.opensuse.org/*|http://download.opensuse.org/*)
+                    repo="${repo/download.opensuse.org\//download.opensuse.org/ports/$suse_arch/}" ;;
+            esac ;;
+    esac
+    if [ "$repo" = "$mirror" ]; then
+        log "rootfs: openSUSE $distro repository: $repo"
+    fi
+    local rc=0
     run_cmd "zypper --root ($distro $release/$suse_arch)" \
         zypper --root "$target" --non-interactive ar -f "$repo" systui-oss || return 1
     run_cmd "Installing openSUSE base" \
         zypper --root "$target" --non-interactive --gpg-auto-import-keys install \
-        filesystem bash coreutils rpm zypper ca-certificates iproute2 $mapped
+        filesystem bash coreutils rpm zypper ca-certificates iproute2 $mapped || rc=$?
+    [ "$rc" -eq 0 ] || return "$rc"
+    # A root whose zypp configuration names another architecture was fed the
+    # wrong repository: the package database cannot satisfy anything later.
+    if declare -F sysver_verify_target >/dev/null 2>&1; then
+        rootfs_arch_confirm "$target" "$distro" "$arch" || {
+            warn "The zypper root does not contain $arch packages — the repository ($repo) probably serves another architecture."
+            return 1
+        }
+    fi
+    return 0
 }
 
 build_gentoo() { # flavor debarch mirror target pkgs
@@ -5997,11 +5623,29 @@ build_gentoo() { # flavor debarch mirror target pkgs
     esac
     url="$mirror/$garch/autobuilds/current-$stage"
     meta="latest-$stage.txt"
-    tarball=$(rootfs_fetch_text "$url/$meta" 2>>"$LOGFILE" | awk '!/^#/ && /tar\.(xz|bz2)/ {print $1; exit}')
+    local mtxt=""
+    systui_dl_fetch_text_any "$url/$meta" > "$workdir/meta" 2>>"$LOGFILE" || true
+    mtxt=$(cat "$workdir/meta" 2>/dev/null || true)
+    tarball=$(printf '%s\n' "$mtxt" | awk '!/^#/ && /tar\.(xz|bz2)/ {print $1; exit}')
+    if [ -z "$tarball" ]; then
+        # The manifest may be behind a redirect or absent on a mirror; fall
+        # back to the directory index so the build still finds the stage3.
+        systui_dl_fetch_text_any "$url/" > "$workdir/index.html" 2>>"$LOGFILE" || true
+        tarball=$(systui_dl_pick_latest "stage3[^\"]*\.tar\.[a-z0-9]+" "$(cat "$workdir/index.html" 2>/dev/null || true)" 2>/dev/null || true)
+    fi
     [ -n "$tarball" ] || { warn "Could not discover Gentoo stage3 at $url/$meta"; rm -rf "$workdir"; return 1; }
-    run_cmd "Downloading Gentoo stage3" rootfs_fetch_file "$mirror/$garch/autobuilds/$tarball" "$workdir/$(basename "$tarball")" || { rm -rf "$workdir"; return 1; }
-    run_cmd "Extracting Gentoo stage3" tar -C "$target" --numeric-owner -xpf "$workdir/$(basename "$tarball")" || { rm -rf "$workdir"; return 1; }; rm -rf "$workdir"
-    printf 'GENTOO_MIRRORS="%s"\n' "$mirror" >> "$target/etc/portage/make.conf"
+    # The top-level manifest lists dated paths; current-* lists bare names.
+    local stage_url="$url/$tarball" file="$workdir/${tarball##*/}"
+    case "$tarball" in */*) stage_url="$mirror/$garch/autobuilds/$tarball" ;; esac
+    run_cmd "Downloading Gentoo stage3" rootfs_fetch_file "$stage_url" "$file" || { rm -rf "$workdir"; return 1; }
+    rootfs_require_checksum "$file" "$stage_url" || { rm -rf "$workdir"; return 1; }
+    rootfs_verify_archive "$workdir/$(basename "$tarball")" 2>>"$LOGFILE" || {
+        warn "The Gentoo stage3 failed its archive integrity check — refusing to extract it."
+        rm -rf "$workdir"; return 1
+    }
+    run_cmd "Extracting Gentoo stage3" tar -C "$target" --numeric-owner -xpf "$workdir/$(basename "$tarball")" || { rm -rf "$workdir"; return 1; }
+    rm -rf "$workdir"
+    printf 'GENTOO_MIRRORS="%s"\n' "${mirror%/releases}" >> "$target/etc/portage/make.conf"
     # Must not be the last statement: a false test would become this function's
     # exit status and report a successful build as a failure.
     [ -n "${pkgs// }" ] && warn "Gentoo extras were not installed automatically. Use Rootfs > Manage > Packages after entering the rootfs."
@@ -6012,16 +5656,26 @@ build_void() { # arch mirror target pkgs use_qemu
     local arch="$1" mirror="$2" target="$3" pkgs="$4" use_qemu="$5"
     local mapped; mapped=$(map_packages void $pkgs)
     local listing tarball workdir; workdir=$(mktemp -d "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-void.XXXXXX") || return 1
-    listing=$(rootfs_fetch_text "$mirror/live/current/" 2>>"$LOGFILE")
-    tarball=$(grep -o "void-${arch}-ROOTFS-[0-9]*\.tar\.xz" <<<"$listing" | sort -u | tail -n1)
+    systui_dl_fetch_text_any "$mirror/live/current/" > "$workdir/index.html" 2>>"$LOGFILE" || true
+    listing=$(cat "$workdir/index.html" 2>/dev/null || true)
+    # Void names its tarballs void-<arch>-ROOTFS-<date>.tar.xz but also
+    # publishes .tar.zst and dated variants; pick the newest matching entry
+    # instead of spelling one name.
+    tarball=$(systui_dl_pick_latest "void-${arch}-ROOTFS[^\"]*\.tar\.[a-z0-9]+" "$listing" 2>/dev/null || true)
     if [ -z "$tarball" ]; then
         warn "Could not find a void-${arch}-ROOTFS tarball at $mirror/live/current/"
         rm -rf "$workdir"; return 1
     fi
     run_cmd "Downloading Void rootfs ($tarball)" \
         rootfs_fetch_file "$mirror/live/current/$tarball" "$workdir/$tarball" || { rm -rf "$workdir"; return 1; }
+    rootfs_require_checksum "$workdir/$tarball" "$mirror/live/current/$tarball" || { rm -rf "$workdir"; return 1; }
+    rootfs_verify_archive "$workdir/$tarball" 2>>"$LOGFILE" || {
+        warn "The Void rootfs tarball failed its integrity check — refusing to extract it."
+        rm -rf "$workdir"; return 1
+    }
     run_cmd "Extracting Void rootfs" \
-        tar -C "$target" --numeric-owner -xJf "$workdir/$tarball" || { rm -rf "$workdir"; return 1; }; rm -rf "$workdir"
+        tar -C "$target" --numeric-owner -xpf "$workdir/$tarball" || { rm -rf "$workdir"; return 1; }
+    rm -rf "$workdir"
     if [ -n "${mapped// }" ]; then
         # Try installing extra packages via xbps inside the (possibly qemu) chroot.
         if [ "$use_qemu" = 1 ]; then
@@ -6133,7 +5787,7 @@ Bedrock rootfs on a real Linux host or VM instead."
 build_bedrock() { # release arch mirror target pkgs use_qemu backend
     local release="$1" arch="$2" mirror="$3" target="$4" pkgs="$5" use_qemu="$6" backend="$7"
     local base_suite="trixie"
-    local asset_arch ver installer_url workdir name
+    local asset_arch ver installer_url workdir name listing
 
     # ---- 0. Resolve arch + version before building anything ----
     asset_arch=$(rootfs_bedrock_asset_arch "$arch")
@@ -6142,27 +5796,80 @@ build_bedrock() { # release arch mirror target pkgs use_qemu backend
         return 1
     fi
     ver=$(rootfs_bedrock_release_version "$release")
-    installer_url="https://github.com/bedrocklinux/bedrocklinux-userland/releases/download/${ver}/bedrock-linux-${ver}-${asset_arch}.sh"
-    name="bedrock-linux-${ver}-${asset_arch}.sh"
+    if ! rootfs_valid_release "$ver"; then
+        tui_msg "Invalid Bedrock release" "The release tag '$release' is not a valid version (letters, digits, . _ + - only)."
+        return 1
+    fi
+    # Discover the installer name from the release's asset list rather than
+    # hard-coding it: Bedrock has renamed the artefact between releases
+    # (bedrock-linux-<ver>-<arch>.sh, ...-<arch>-<ver>.sh, ...-static.sh), and a
+    # 404 on the guessed name used to surface as a confusing "download failed".
+    workdir=$(mktemp -d "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-bedrock.XXXXXX") || return 1
+    name=""
+    installer_url=""
+    # GitHub's API answers for tags that exist; a rate-limited or offline API
+    # leaves the fallback name in place.
+    listing=$(systui_dl_fetch_text "https://api.github.com/repos/bedrocklinux/bedrocklinux-userland/releases/tags/${ver}" 30 2>/dev/null || true)
+    if [ -n "$listing" ]; then
+        name=$(printf '%s\n' "$listing" \
+            | grep -o '"name"[[:space:]]*:[[:space:]]*"bedrock-linux-[^"]*'"$asset_arch"'[^"]*\.sh"' \
+            | sed -n 's/.*"\(bedrock-linux[^"]*\.sh\)"$/\1/p' | head -n1)
+    fi
+    [ -n "$name" ] || name="bedrock-linux-${ver}-${asset_arch}.sh"
+    installer_url="https://github.com/bedrocklinux/bedrocklinux-userland/releases/download/${ver}/${name}"
 
     # ---- 0.5 Fail fast on FUSE before spending time building the Debian base.
     # Bedrock's hijack installer aborts without the host kernel's FUSE, which
     # cannot be created from inside a chroot.
     if ! rootfs_bedrock_preflight_fuse; then
         rootfs_set_build_stage "$target" bedrock-fuse-unavailable
+        rm -rf "$workdir"
         return 1
     fi
 
     # ---- 1. Build the Debian base that Bedrock will hijack ----
     if ! build_debfamily debian "$base_suite" "$arch" "$mirror" "$target" "$pkgs" "$use_qemu" "$backend"; then
         warn "Bedrock base (Debian $base_suite) bootstrap failed."
+        rm -rf "$workdir"
         return 1
     fi
 
-    workdir=$(mktemp -d "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-bedrock.XXXXXX") || return 1
     if ! rootfs_fetch_file "$installer_url" "$workdir/$name"; then
-        tui_msg "Download failed" "Could not fetch the Bedrock hijack installer:\n$installer_url\n\nCheck the release tag and connectivity."
+        # One retry against the release's "latest" asset name before giving up:
+        # GitHub occasionally re-publishes an asset under a different suffix.
+        if [ "$name" != "bedrock-linux-${ver}-${asset_arch}.sh" ]; then
+            name="bedrock-linux-${ver}-${asset_arch}.sh"
+            installer_url="https://github.com/bedrocklinux/bedrocklinux-userland/releases/download/${ver}/${name}"
+            rootfs_fetch_file "$installer_url" "$workdir/$name" || name=""
+        else
+            name=""
+        fi
+        if [ -z "$name" ]; then
+            tui_msg "Download failed" "Could not fetch the Bedrock hijack installer:\n$installer_url\n\nCheck the release tag and connectivity."
+            rm -rf "$workdir"; return 1
+        fi
+    fi
+
+    # The installer is executed as root inside the new rootfs, so verify it
+    # before it ever runs. Upstream publishes a checksum next to the asset
+    # (SHA1SUMS / <asset>.sha256 / the release API digest) — a mismatch is
+    # fatal, an absent checksum is logged.
+    local vsrc=""
+    rootfs_verify_sibling "$workdir/$name" "$installer_url" || {
+        warn "The Bedrock installer ($name) does not match its published checksum — refusing to run it."
         rm -rf "$workdir"; return 1
+    }
+    if [ -n "$listing" ]; then
+        # The release API embeds a sha256 per asset; prefer it when present.
+        local api_digest
+        api_digest=$(printf '%s\n' "$listing" | tr ',' '\n' | grep -A2 "\"name\":\"$name\"" 2>/dev/null | sed -n 's/.*"digest"[[:space:]]*:[[:space:]]*"sha256:\([0-9a-fA-F]*\)".*/\1/p' | head -n1)
+        if [ -n "$api_digest" ]; then
+            vsrc=$(printf 'SHA256 (%s) = %s\n' "$name" "$api_digest")
+            rootfs_verify_file "$workdir/$name" "$vsrc" || {
+                warn "The Bedrock installer hash does not match GitHub's published digest — refusing to run it."
+                rm -rf "$workdir"; return 1
+            }
+        fi
     fi
 
     # ---- 4. Run the hijack inside the chroot ----
@@ -6173,7 +5880,7 @@ build_bedrock() { # release arch mirror target pkgs use_qemu backend
     # surfaces inside the chroot. Belt-and-braces: create the node if absent.
     if ! [ -e "$target/dev/fuse" ]; then
         in_chroot "$target" mknod -m 666 /dev/fuse c 10 229 2>/dev/null || \
-            { rootfs_bedrock_preflight_fuse; rootfs_set_build_stage "$target" bedrock-fuse-unavailable; return 1; }
+            { rootfs_bedrock_preflight_fuse; rootfs_set_build_stage "$target" bedrock-fuse-unavailable; rm -rf "$workdir"; return 1; }
     fi
     cp "$workdir/$name" "$target/tmp/bedrock-installer.sh" || { rm -rf "$workdir"; return 1; }
 
@@ -6191,6 +5898,15 @@ build_bedrock() { # release arch mirror target pkgs use_qemu backend
     rootfs_unmount_chroot_fs "$target" >/dev/null 2>&1 || true
     rm -f "$target/tmp/bedrock-installer.sh"
     rm -rf "$workdir"
+
+    # The hijack must leave a Bedrock layout behind. If it did not, the build
+    # did not fail but the tree is not a Bedrock system either — say so rather
+    # than reporting success and letting the next stratum step mystify the user.
+    if ! rootfs_is_bedrock "$target"; then
+        warn "The Bedrock installer completed but $target has no /bedrock layout — the rootfs is a plain Debian $base_suite tree."
+        rootfs_set_build_stage "$target" bedrock-hijack-incomplete
+        return 1
+    fi
 
     # Select and fetch extra strata (if the user asked for any). Selections were
     # captured by the wizard into the build-state file, so recovery/re-runs
@@ -6415,20 +6131,7 @@ rootfs_bedrock_world_menu() { # <target>
 }
 
 
-rootfs_validate_integrity() { # <target>
-    local t="$1" failed=0 pm
-    [ -x "$t/bin/sh" ] || { warn "Integrity: missing executable /bin/sh"; failed=1; }
-    [ -r "$t/etc/os-release" ] || { warn "Integrity: missing /etc/os-release"; failed=1; }
-    pm=$(rootfs_detect_pm "$t")
-    [ "$pm" != unknown ] || { warn "Integrity: package manager database not detected"; failed=1; }
-    if [ -x "$t/debootstrap/debootstrap" ] && [ "$(rootfs_state_get "$t" STAGE 2>/dev/null || true)" = bootstrap-second-stage-failed ]; then
-        warn "Integrity: debootstrap second stage is incomplete"; failed=1
-    fi
-    if [ "$pm" = apt ] && [ -x "$t/usr/bin/dpkg" ]; then
-        rootfs_exec_raw "$t" dpkg --audit >>"$LOGFILE" 2>&1 || failed=1
-    fi
-    [ "$failed" = 0 ]
-}
+
 
 # ---- Rootfs management -------------------------------------------------------
 enter_chroot() { # enter_chroot <target>
@@ -6533,95 +6236,7 @@ rootfs_chroot_exec_args() { # <target> <description> <command> [args...]
 # archlinux-keyring, etc.) frequently lack these, which makes the very first
 # in-chroot install fail with "NO_PUBKEY"/"signature could not be verified"
 # errors that look unrelated to keyrings. Called once before install/upgrade.
-rootfs_ensure_keyrings() { # <target> <pm>
-    local t="$1" pm="$2"
-    case "$pm" in
-        apt)
-            # Retroactively apply the IPv4 fix to rootfs trees built before
-            # systui added it (idempotent). This is the most common cause of
-            # "Unable to locate package" on iSH: apt-get update silently
-            # times out/fails resolving a mirror over IPv6 with no route,
-            # leaving the package lists empty or stale, so every install
-            # after that looks like the package doesn't exist.
-            rootfs_apt_force_ipv4 "$t"
 
-            # Surface a clear reason up front if there are no active
-            # repositories at all, instead of a confusing "not found" later.
-            if ! grep -hEq '^[[:space:]]*deb(-src)?[[:space:]]' \
-                "$t/etc/apt/sources.list" "$t"/etc/apt/sources.list.d/*.list 2>/dev/null; then
-                tui_msg "No apt sources configured" "No active 'deb' lines were found in\n$t/etc/apt/sources.list (or sources.list.d/*.list).\n\nEvery install will fail with \"Unable to locate package\"\nuntil at least one repository is configured there."
-            fi
-
-            # Pick the right archive-keyring package for the flavor of this
-            # rootfs. Falls back to debian-archive-keyring for unknown
-            # derivatives since apt/dpkg tooling is shared across the family.
-            local osid keyring_pkg
-            osid=$(grep -m1 '^ID=' "$t/etc/os-release" 2>/dev/null | cut -d= -f2- | tr -d '"')
-            case "$osid" in
-                ubuntu) keyring_pkg="ubuntu-keyring" ;;
-                kali)   keyring_pkg="kali-archive-keyring" ;;
-                devuan) keyring_pkg="devuan-keyring" ;;
-                *)      keyring_pkg="debian-archive-keyring" ;;
-            esac
-            # Already trusted? Nothing to do.
-            if rootfs_exec_raw "$t" sh -c "dpkg -s '$keyring_pkg' >/dev/null 2>&1 && dpkg -s gnupg >/dev/null 2>&1"; then
-                return 0
-            fi
-            # apt can't verify the keyring package's own signature the very
-            # first time (chicken-and-egg), so this one bootstrap install is
-            # allowed unauthenticated; every install after this is verified
-            # normally against the now-installed keyring + gpgv.
-            rootfs_chroot_exec "$t" "Installing $keyring_pkg + gnupg (trust setup)" \
-                "apt-get update -o Acquire::AllowInsecureRepositories=true >/dev/null 2>&1; apt-get install -y --allow-unauthenticated $keyring_pkg gnupg ca-certificates gpgv 2>&1 || true"
-            ;;
-        pacman)
-            # pacman refuses to install anything until its keyring is
-            # initialized and populated with the archlinux (or derivative)
-            # master keys.
-            if [ -z "$(rootfs_exec_raw "$t" sh -c 'ls -A /etc/pacman.d/gnupg 2>/dev/null')" ]; then
-                rootfs_chroot_exec "$t" "Initializing pacman keyring" \
-                    "pacman-key --init && pacman-key --populate archlinux 2>/dev/null || pacman-key --populate 2>/dev/null; pacman -Syu --noconfirm archlinux-keyring 2>/dev/null || true"
-            fi
-            ;;
-        dnf|yum)
-            # dnf/yum normally prompt-import the repo's GPG key on first use;
-            # in a non-interactive chroot there's no prompt, so pre-import any
-            # keys already shipped in the rootfs and trust the repo metadata.
-            rootfs_exec_raw "$t" sh -c 'for k in /etc/pki/rpm-gpg/RPM-GPG-KEY-*; do [ -f "$k" ] && rpm --import "$k" 2>/dev/null; done' >/dev/null 2>&1 || true
-            ;;
-        zypper)
-            rootfs_exec_raw "$t" sh -c 'for k in /etc/pki/rpm-gpg/*; do [ -f "$k" ] && rpm --import "$k" 2>/dev/null; done' >/dev/null 2>&1 || true
-            rootfs_chroot_exec "$t" "Refreshing zypper keys" "zypper --gpg-auto-import-keys refresh 2>&1 || true" ;;
-        apk)
-            # Alpine's apk needs /etc/apk/keys populated; if the rootfs was
-            # built without them (e.g. a stripped-down tarball), seed the keys
-            # so `apk add` doesn't fail signature verification on every
-            # package. We reuse the same robust seed helper the build uses
-            # (host keyring first, then the mirror's alpine-keys package, then
-            # known individual key URLs) — the old directory-listing scrape of
-            # alpinelinux.org/keys no longer works (403 on the listing).
-            if [ -z "$(rootfs_exec_raw "$t" sh -c 'ls -A /etc/apk/keys 2>/dev/null')" ]; then
-                local _rf_mirror _rf_rel _rf_arch
-                _rf_mirror=$(rootfs_state_get "$t" MIRROR 2>/dev/null || true)
-                [ -n "$_rf_mirror" ] || _rf_mirror="https://dl-cdn.alpinelinux.org/alpine"
-                _rf_rel=$(rootfs_state_get "$t" RELEASE 2>/dev/null || true)
-                _rf_arch=$(rootfs_target_arch "$t")
-                case "$_rf_arch" in aarch64|arm64) _rf_arch=aarch64;; armhf|armv7*) _rf_arch=armv7;; x86|i386|i686) _rf_arch=x86;; amd64|x86_64) _rf_arch=x86_64;; esac
-                rootfs_seed_alpine_keys "$t" "$_rf_mirror" "${_rf_rel:-edge}" "$_rf_arch" >/dev/null 2>&1 || true
-                if [ -z "$(rootfs_exec_raw "$t" sh -c 'ls -A /etc/apk/keys 2>/dev/null')" ]; then
-                    tui_msg "Missing Alpine keys" "No APK signing keys found in /etc/apk/keys and none\ncould be fetched — package installs inside this rootfs\nmay fail signature verification. Copy keys from the host\n(/etc/apk/keys) into $t/etc/apk/keys if this happens."
-                fi
-            fi
-            ;;
-        xbps)
-            # Void's xbps-keys are normally baked into the base tarball; warn
-            # if they're missing rather than silently failing installs later.
-            if [ -z "$(rootfs_exec_raw "$t" sh -c 'ls -A /var/db/xbps/keys 2>/dev/null')" ]; then
-                tui_msg "Missing Void keys" "No xbps signing keys found in /var/db/xbps/keys —\npackage installs may fail signature verification."
-            fi
-            ;;
-    esac
-}
 
 # In-rootfs package management with the rootfs's own package manager.
 rootfs_pkg_menu() { # <target>
@@ -6650,11 +6265,11 @@ rootfs_pkg_menu() { # <target>
         # Installing/upgrading is what actually needs network trust material
         # (fetching + verifying package indexes and .debs/.rpms/etc. from a
         # remote repo); removal and listing only touch what's already local.
-        case "$c" in install|upgrade) rootfs_ensure_keyrings "$t" "$rpm_" ;; esac
+        case "$c" in install|upgrade) rootfs_ensure_keyrings "$t" "$rpm_" || continue ;; esac
         case "$rpm_:$c" in
-            apt:install)    rootfs_chroot_exec "$t" "apt install $p" "apt-get update && apt-get install -y $p" ;;
+            apt:install)    rootfs_chroot_exec "$t" "apt install $p" "apt-get -o APT::Update::Error-Mode=any update && apt-get install -y $p" ;;
             apt:remove)     rootfs_chroot_exec "$t" "apt remove $p" "apt-get remove -y $p" ;;
-            apt:upgrade)    rootfs_chroot_exec "$t" "apt upgrade" "apt-get update && apt-get upgrade -y" ;;
+            apt:upgrade)    rootfs_chroot_exec "$t" "apt upgrade" "apt-get -o APT::Update::Error-Mode=any update && apt-get upgrade -y" ;;
             apt:list)       rootfs_exec_raw "$t" dpkg-query -W -f='${Package} ${Version}\n' > "$(rootfs_report_file)" 2>&1 ;;
             apk:install)    rootfs_chroot_exec "$t" "apk add $p" "apk update && apk add $p" ;;
             apk:remove)     rootfs_chroot_exec "$t" "apk del $p" "apk del $p" ;;

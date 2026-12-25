@@ -9,7 +9,13 @@ for _systui_core_module in \
     "$SYSTUI_LIBDIR/src/core/strict-exec.sh" \
     "$SYSTUI_LIBDIR/src/core/package-map-data.sh" \
     "$SYSTUI_LIBDIR/src/rootfs/metadata.sh" \
-    "$SYSTUI_LIBDIR/src/rootfs/api.sh"
+    "$SYSTUI_LIBDIR/src/rootfs/api.sh" \
+    "$SYSTUI_LIBDIR/src/rootfs/verification.sh" \
+    "$SYSTUI_LIBDIR/src/rootfs/downloads.sh" \
+    "$SYSTUI_LIBDIR/src/rootfs/repositories.sh" \
+    "$SYSTUI_LIBDIR/src/rootfs/keyrings.sh" \
+    "$SYSTUI_LIBDIR/src/rootfs/packages.sh" \
+    "$SYSTUI_LIBDIR/src/rootfs/init.sh"
 do
     [ -r "$_systui_core_module" ] || {
         echo "systui: missing core module: $_systui_core_module" >&2

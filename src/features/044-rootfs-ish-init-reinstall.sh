@@ -29,23 +29,36 @@ rootfs_wb_init_mount_required() { # <target>
         case "$mp" in
             proc)
                 mount -t proc proc "$t/proc" 2>>"$LOGFILE" || \
-                    mount --bind /proc "$t/proc" 2>>"$LOGFILE" || return 1
+                    mount --bind /proc "$t/proc" 2>>"$LOGFILE" || break
                 ;;
             sys)
                 mount -t sysfs sysfs "$t/sys" 2>>"$LOGFILE" || \
-                    mount --bind /sys "$t/sys" 2>>"$LOGFILE" || return 1
+                    mount --bind /sys "$t/sys" 2>>"$LOGFILE" || {
+                        # Package scripts do not need sysfs, and some iSH
+                        # builds cannot mount it.
+                        log "rootfs: /sys is not mountable here; continuing without it"
+                        continue
+                    }
                 ;;
             dev|dev/pts)
-                [ -e "$src" ] || return 1
-                mount --bind "$src" "$t/$mp" 2>>"$LOGFILE" || return 1
+                if ! { [ -e "$src" ] && mount --bind "$src" "$t/$mp" 2>>"$LOGFILE"; }; then
+                    log "rootfs: $src could not be bound; using the image's own /$mp"
+                    continue
+                fi
                 ;;
         esac
         ROOTFS_INIT_TEMP_MOUNTS="$t/$mp $ROOTFS_INIT_TEMP_MOUNTS"
     done
 
+    if ! { [ -c "$t/dev/null" ] && : > "$t/dev/null"; } 2>/dev/null; then
+        warn "Init repair requires a working /dev/null inside $t"
+        rootfs_wb_init_unmount_required
+        return 1
+    fi
+
     # Do not trust mount(8)'s exit status alone. systemd checks procfs semantics,
     # so verify a proc-only path that must exist when /proc is usable.
-    [ -r "$t/proc/self/status" ] || {
+    [ -r "$t/proc/self/stat" ] || {   # plain iSH has no /proc/self/status
         warn "Init repair requires a mounted procfs, but $t/proc is not usable"
         rootfs_wb_init_unmount_required
         return 1
@@ -73,61 +86,15 @@ rootfs_wb_ish_systemd_target() { # <target>
 }
 
 rootfs_wb_ish_reinstall_systemd_init() { # <target>
-    local t="$1" rc=0
-    [ -r "$t/var/lib/dpkg/status" ] || return 1
-    rootfs_wb_ish_fix_dirs "$t" || return 1
-    rootfs_wb_init_mount_required "$t" || return 1
-
-    declare -F rootfs_ish_activate_gnu_coreutils >/dev/null 2>&1 && \
-        rootfs_ish_activate_gnu_coreutils "$t" >/dev/null 2>&1 || true
-    declare -F rootfs_apt_force_ipv4 >/dev/null 2>&1 && rootfs_apt_force_ipv4 "$t" >/dev/null 2>&1 || true
-
-    in_chroot "$t" sh -c '
-        set -e
-        export DEBIAN_FRONTEND=noninteractive
-        apt-get update
-        dpkg --configure -a || true
-        apt-get -f install -y
-        if apt-cache show init >/dev/null 2>&1; then
-            apt-get install --reinstall -y systemd systemd-sysv init
-        else
-            apt-get install --reinstall -y systemd systemd-sysv
-        fi
-    ' || rc=$?
-    rootfs_wb_init_unmount_required
-    [ "$rc" -eq 0 ] || return "$rc"
-
-    if declare -F rootfs_install_ish_systemd_compat >/dev/null 2>&1; then
-        SYSTUI_ISH_COMPAT_SKIP_COREUTILS_MIGRATION=1 rootfs_install_ish_systemd_compat "$t" || return 1
-    fi
-    [ -x "$t/sbin/init" ] || return 1
-    log "rootfs: reinstalled systemd/init and repaired /sbin/init in $t"
+    rootfs_wb_init_install_apt "$1" systemd && rootfs_wb_init_wire "$1" systemd
 }
 
 rootfs_wb_ish_reinstall_runit_init() { # <target>
-    local t="$1" rc=0
-    [ -r "$t/var/lib/dpkg/status" ] || return 1
-    rootfs_wb_ish_fix_dirs "$t" || return 1
-    rootfs_wb_init_mount_required "$t" || return 1
-    in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get -f install -y && apt-get install --reinstall -y runit runit-services' || rc=$?
-    rootfs_wb_init_unmount_required
-    [ "$rc" -eq 0 ] || return "$rc"
-    [ -x "$t/usr/sbin/runit" ] || return 1
-    rm -f "$t/sbin/init"
-    ln -s ../usr/sbin/runit "$t/sbin/init"
+    rootfs_wb_init_install_apt "$1" runit && rootfs_wb_init_wire "$1" runit
 }
 
 rootfs_wb_ish_reinstall_openrc_init() { # <target>
-    local t="$1" rc=0
-    [ -r "$t/var/lib/dpkg/status" ] || return 1
-    rootfs_wb_ish_fix_dirs "$t" || return 1
-    rootfs_wb_init_mount_required "$t" || return 1
-    in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get -f install -y && apt-get install --reinstall -y openrc' || rc=$?
-    rootfs_wb_init_unmount_required
-    [ "$rc" -eq 0 ] || return "$rc"
-    [ -x "$t/sbin/openrc-init" ] || return 1
-    rm -f "$t/sbin/init"
-    ln -s openrc-init "$t/sbin/init"
+    rootfs_wb_init_install_apt "$1" openrc && rootfs_wb_init_wire "$1" openrc
 }
 
 if declare -F rootfs_wb_ish_repair_choices >/dev/null 2>&1 && \

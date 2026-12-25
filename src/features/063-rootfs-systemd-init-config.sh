@@ -10,174 +10,22 @@
 # by rootfs_install_ish_systemd_compat(), which remains transparent on normal
 # Linux and becomes the PID 1 supervisor on iSH-AOK.
 
-# standalone safety: pull in the alias helper when this feature is sourced
-# without core/common.sh (tests, reduced builds).
-if ! declare -F systui_alias_function >/dev/null 2>&1; then
-    _systui_alias_mod="${SYSTUI_LIBDIR:-$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)}/src/core/alias.sh"
-    # shellcheck disable=SC1090
-    [ -r "$_systui_alias_mod" ] && . "$_systui_alias_mod"
-    unset _systui_alias_mod
-fi
 # Read ID= from an os-release file without a regex: the old sed pattern did not
 # parse under every sed, which left the ID empty and sent every distro down the
 # apt branch.
-systui_rootfs_os_id() { # <target>
-    local line value=""
-    [ -r "$1/etc/os-release" ] || return 0
-    while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in
-            ID=*) value=${line#ID=}; break ;;
-        esac
-    done < "$1/etc/os-release"
-    value=${value#\"}; value=${value%\"}
-    value=${value#\'}; value=${value%\'}
-    printf '%s\n' "$value"
-}
 
 # Installs a systemd manager only when the requested init is systemd. Any other
 # choice (openrc, runit, sysvinit, custom) returns 2 and leaves the image alone.
-# Install systemd with apt inside a Debian-family rootfs. Used by the systemd
-# manager and by the build path, so both behave the same on Debian, Ubuntu and
-# Kali. Return codes name the failing step:
-#   10  apt index refresh failed     (no network, bad mirror, ports unreachable)
-#   11  policy guard could not be set (rootfs not writable)
-#   12  systemd package install failed (apt output is in the build log)
-rootfs_systemd_apt_install() { # <target>
-    local t="$1" log_file="${LOGFILE:-/dev/null}" pol="$1/usr/sbin/policy-rc.d" created=0
-    rootfs_apt_force_ipv4 "$t" >/dev/null 2>&1 || true
-
-    # A guard only if none exists: never remove a policy the user set up.
-    if [ ! -e "$pol" ]; then
-        mkdir -p "$t/usr/sbin" 2>/dev/null || return 11
-        printf '#!/bin/sh\n# systui: keep postinst from starting units in the build chroot\nexit 101\n' > "$pol" \
-            || return 11
-        chmod 0755 "$pol" || return 11
-        created=1
-    fi
-
-    # apt exits 0 when some indexes fail to download ("W: ... ignored, or old
-    # ones used instead"), so the exit status alone is not a refresh. Read the
-    # output back and stop if any index was not fetched.
-    # A rootfs built without ca-certificates cannot verify any HTTPS mirror.
-    # Put the bundle in first, from the cache if present, so the refresh below
-    # is checked against real certificates.
-    if [ ! -d "$t/etc/ssl/certs" ] || [ -z "$(ls -A "$t/etc/ssl/certs" 2>/dev/null)" ]; then
-        in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get install -y --no-install-recommends ca-certificates' \
-            >>"$log_file" 2>&1 || true
-    fi
-    local refresh_out="$t/tmp/systui-apt-update.log" refresh_rc=0
-    mkdir -p "$t/tmp" 2>/dev/null || true
-    in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update' >"$refresh_out" 2>&1 || refresh_rc=$?
-    cat "$refresh_out" >>"$log_file" 2>/dev/null || true
-    if [ "$refresh_rc" -ne 0 ] || grep -Eq '^(Err:|E: |W: Failed to fetch|W: Some index files failed)' "$refresh_out" 2>/dev/null; then
-        warn "apt could not refresh the package index in $t (certificate, mirror or network). Stale lists would install an old systemd; stopping. See $log_file."
-        rm -f -- "$refresh_out"
-        [ "$created" = 1 ] && rm -f -- "$pol"
-        return 10
-    fi
-    rm -f -- "$refresh_out"
-    # Finish any half-configured packages first; a stale dpkg state is the most
-    # common reason the install below fails on a reused rootfs.
-    in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a' >>"$log_file" 2>&1 || true
-    in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get -y -f install' >>"$log_file" 2>&1 || true
-
-    local rc=0
-    in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get install -y --no-install-recommends systemd systemd-sysv dbus' \
-        >>"$log_file" 2>&1 || rc=12
-    [ "$created" = 1 ] && rm -f -- "$pol"
-    return "$rc"
-}
-
-rootfs_ensure_systemd_manager() { # <target> [init-choice; default systemd]
-    local t="$1" want="${2:-systemd}" id="" rc=0
-    [ -d "$t" ] || return 1
-    [ "$want" = systemd ] || {
-        log "rootfs: init '$want' requested; systemd is not installed"
-        return 2
-    }
-
-    id=$(systui_rootfs_os_id "$t")
-
-    if [ -x "$t/lib/systemd/systemd" ] || [ -x "$t/usr/lib/systemd/systemd" ]; then
-        :
-    else
-        case "$id" in
-            alpine|void|devuan)
-                log "rootfs: $id uses a native non-systemd init; skipping forced systemd package installation"
-                return 2
-                ;;
-            debian|ubuntu|kali|'')
-                if [ -x "$t/usr/bin/apt-get" ]; then
-                    # Same path as the Debian package installer: a policy guard
-                    # keeps postinst from starting units, and apt's output goes
-                    # to the build log instead of /dev/null, so a failure is
-                    # visible. Ubuntu ships no /sbin/init until systemd is in.
-                    rootfs_systemd_apt_install "$t" || rc=$?
-                else rc=127; fi
-                ;;
-            fedora|rhel|centos|rocky|almalinux)
-                if [ -x "$t/usr/bin/dnf" ]; then
-                    in_chroot "$t" dnf install -y systemd systemd-libs dbus >/dev/null 2>&1 || rc=$?
-                elif [ -x "$t/usr/bin/yum" ]; then
-                    in_chroot "$t" yum install -y systemd systemd-libs dbus >/dev/null 2>&1 || rc=$?
-                else rc=127; fi
-                ;;
-            arch|archlinux)
-                [ -x "$t/usr/bin/pacman" ] && in_chroot "$t" pacman -S --noconfirm --needed systemd dbus >/dev/null 2>&1 || rc=$?
-                ;;
-            opensuse*|sles)
-                [ -x "$t/usr/bin/zypper" ] && in_chroot "$t" zypper --non-interactive install systemd dbus-1 >/dev/null 2>&1 || rc=$?
-                ;;
-            gentoo)
-                return 2
-                ;;
-            *)
-                return 2
-                ;;
-        esac
-    fi
-
-    if [ "$rc" -ne 0 ]; then
-        # A real install failure, named by its step. Ubuntu has no /sbin/init
-        # before systemd, so "keep the native init" would leave no init at all.
-        warn "systemd could not be installed in $t (apt step code $rc). The apt output is in ${LOGFILE:-the build log}."
-        return "$rc"
-    fi
-    if [ ! -x "$t/lib/systemd/systemd" ] && [ ! -x "$t/usr/lib/systemd/systemd" ]; then
-        warn "systemd packages reported success but no systemd binary exists in $t."
-        return 12
-    fi
-
-    if declare -F rootfs_install_ish_systemd_compat >/dev/null 2>&1; then
-        SYSTUI_ISH_COMPAT_SKIP_COREUTILS_MIGRATION=1 rootfs_install_ish_systemd_compat "$t" || return 1
-    fi
-
-    mkdir -p "$t/etc/systui"
-    cat > "$t/etc/systui/systemd-manager.conf" <<'EOF'
-SYSTEMD_MANAGER=installed
-ISH_AOK_COMPAT=enabled
-MODE=automatic
-NORMAL_LINUX=real-systemd
-ISH_AOK=systui-compat-supervisor
-EOF
-    return 0
-}
-
-if declare -F rootfs_postconfig >/dev/null 2>&1 && ! declare -F _systui_systemd_default_rootfs_postconfig >/dev/null 2>&1; then
-    systui_alias_function rootfs_postconfig _systui_systemd_default_rootfs_postconfig
+if ! declare -F rootfs_init_prepare >/dev/null 2>&1; then
+    # shellcheck source=../rootfs/init.sh
+    . "${BASH_SOURCE[0]%/*}/../rootfs/init.sh" || return 1
 fi
-rootfs_postconfig() {
-    local target="$1" rc=0 ensure_rc=0 init_choice="${5:-systemd}"
-    _systui_systemd_default_rootfs_postconfig "$@" || rc=$?
-    [ "$rc" -eq 0 ] || return "$rc"
 
-    rootfs_ensure_systemd_manager "$target" "$init_choice" || ensure_rc=$?
-    case "$ensure_rc" in
-        0) log "rootfs: systemd manager + iSH-AOK compatibility layer verified in $target" ;;
-        2) log "rootfs: init '$init_choice' kept; no systemd manager installed in $target" ;;
-        *) return "$ensure_rc" ;;
-    esac
-}
+# Install systemd into a Debian-family rootfs with apt. Kept as a named
+# compatibility entry point (documented step codes 10/11/12); the work is done
+# by rootfs_apt_install_required in src/rootfs/packages.sh, which the systemd
+# install path in src/rootfs/init.sh also calls directly.
+
 
 sysconfig_init_detect_all() {
     {
@@ -348,7 +196,6 @@ sysconfig_init_manager_menu() {
 # not exported: serialized Bash function bodies can exhaust iSH-AOK's small
 # execve ARG_MAX and make ordinary commands fail with "Argument list too long".
 for _systui_local_fn in \
-    rootfs_ensure_systemd_manager rootfs_postconfig \
     sysconfig_init_detect_all sysconfig_init_service_list sysconfig_init_service_action \
     sysconfig_init_logs sysconfig_init_edit_config sysconfig_systemd_controls \
     sysconfig_init_install_manager sysconfig_init_manager_menu

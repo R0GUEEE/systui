@@ -20,6 +20,20 @@ The installed wrapper loads:
 - `src/core/package-map-data.sh`
 - `src/rootfs/metadata.sh`
 - `src/rootfs/api.sh`
+- `src/rootfs/verification.sh` — target architecture checks
+- `src/rootfs/downloads.sh` — downloads, checksums, archive checks
+- `src/rootfs/repositories.sh` — APT sources and certificate trust
+- `src/rootfs/keyrings.sh` — repository signing keys
+- `src/rootfs/packages.sh` — Debian-family package installation
+- `src/rootfs/init.sh` — init install, wiring, readiness, unit enabling
+
+`003-rootfs.sh` loads `distributions.sh`, `releases.sh` and `pipeline.sh`;
+`118-rootfs-repair-hardening.sh` loads `recovery.sh`. The build order lives only
+in `pipeline.sh`: bootstrap, install init, configure, finalize init, verify,
+archive. Do not wrap `rootfs_postconfig`.
+
+`share/rootfs-distributions.tsv` is the one list of distributions, architectures
+and releases for the local builder, `scripts/build_rootfs.py` and the iOS app.
 
 ## Naming
 

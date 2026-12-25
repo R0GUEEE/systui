@@ -1,0 +1,13 @@
+# key|ARM64 recipe label|local architectures|local release suggestions|ARM64 recipe release=image
+debian|Debian|amd64 arm64 armhf i386 riscv64|trixie bookworm forky sid|trixie=debian:trixie-slim bookworm=debian:bookworm-slim
+devuan|Devuan|amd64 arm64 armhf i386 riscv64|excalibur daedalus freia ceres|excalibur=lxc daedalus=lxc
+ubuntu|Ubuntu|amd64 arm64 armhf riscv64|resolute noble jammy|26.04=ubuntu:26.04 24.04=ubuntu:24.04 22.04=ubuntu:22.04
+alpine|Alpine|amd64 arm64 armhf i386 riscv64|v3.24 v3.23 v3.22 edge|v3.24=alpine:3.24 v3.23=alpine:3.23 v3.22=alpine:3.22 edge=alpine:edge
+arch|Arch Linux ARM|amd64 arm64 armhf riscv64|rolling|rolling=menci/archlinuxarm:latest
+fedora|Fedora|amd64 arm64|45 44|45=fedora:45 44=fedora:44
+kali|Kali Linux|amd64 arm64 armhf|kali-rolling kali-last-snapshot|rolling=kalilinux/kali-rolling:latest
+opensuse|openSUSE Leap|amd64 arm64|16.0 15.6|16.0=opensuse/leap:16.0 15.6=opensuse/leap:15.6
+tumbleweed|openSUSE Tumbleweed|amd64 arm64 riscv64|current|rolling=opensuse/tumbleweed:latest
+gentoo|Gentoo|amd64 arm64 armhf i386 riscv64|openrc systemd|rolling=gentoo/stage3:latest
+void|Void Linux|amd64 arm64 armhf i386|current|rolling=ghcr.io/void-linux/void-glibc:latest
+bedrock|Bedrock|amd64 arm64 armhf i386|current 0.7.31 0.7.30|-

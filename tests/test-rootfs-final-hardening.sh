@@ -3,13 +3,21 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 # Phase 73 must preserve the failed apt status in the else branch, not read $?
-# after the if compound command has completed.
-F="$ROOT/src/features/077-rootfs-deb-install.sh"
-bash -n "$F"
+# after the if compound command has completed. The implementation moved to
+# src/rootfs/packages.sh; 077 is now the compatibility shim that loads it.
+F="$ROOT/src/rootfs/packages.sh"
+SHIM="$ROOT/src/features/077-rootfs-deb-install.sh"
+bash -n "$F" && bash -n "$SHIM"
 grep -Fq 'else' "$F"
 grep -Fq 'rc=$?' "$F"
+grep -Fq 'return "$rc"' "$F"
 if grep -Pzo 'fi\s*\n\s*rc=\$\?' "$F" >/dev/null 2>&1; then
     echo 'not ok - apt status is captured after the if compound command' >&2
+    exit 1
+fi
+# The shim must not define its own competing installer.
+if grep -Eq '^rootfs_install_deb_packages\(\)' "$SHIM"; then
+    echo 'not ok - 077 defines a second installer instead of forwarding' >&2
     exit 1
 fi
 printf 'ok - Debian installer preserves the original apt failure status\n'

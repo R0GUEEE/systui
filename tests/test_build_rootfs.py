@@ -19,6 +19,14 @@ class BuilderMatrixTests(unittest.TestCase):
         self.assertEqual(builder.OCI["Void Linux"]["rolling"], "ghcr.io/void-linux/void-glibc:latest")
         self.assertEqual(builder.OCI["Arch Linux ARM"]["rolling"], "menci/archlinuxarm:latest")
 
+    def test_registry_sources(self):
+        for path in (ROOT / "recipes").glob("*-aarch64.json"):
+            recipe = __import__("json").loads(path.read_text())
+            self.assertIn(recipe["release"], builder.OCI[recipe["distribution"]])
+        self.assertEqual(builder.resolve_base({"distribution":"Ubuntu", "release":"26.04"}, None), "ubuntu:26.04")
+        with self.assertRaises(SystemExit):
+            builder.resolve_base({"distribution":"Ubuntu", "release":"rolling"}, None)
+
     def test_native_package_manager_adapters(self):
         cases = {
             "Debian": "apt-get update",

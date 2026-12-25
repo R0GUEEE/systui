@@ -33,18 +33,18 @@ PACKAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+:/-]{0,127}$")
 HOST = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$")
 USERNAME = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 TIMEZONE = re.compile(r"^[A-Za-z0-9_+./-]{1,64}$")
-OCI = {
-    "Debian": {"trixie": "debian:trixie-slim", "bookworm": "debian:bookworm-slim"},
-    "Ubuntu": {"24.04": "ubuntu:24.04", "22.04": "ubuntu:22.04"},
-    "Kali Linux": {"rolling": "kalilinux/kali-rolling:latest"},
-    "Alpine": {"v3.24": "alpine:3.24", "v3.23": "alpine:3.23", "v3.22": "alpine:3.22", "edge": "alpine:edge"},
-    "Fedora": {"45": "fedora:45", "44": "fedora:44"},
-    "openSUSE Leap": {"16.0": "opensuse/leap:16.0", "15.6": "opensuse/leap:15.6"},
-    "openSUSE Tumbleweed": {"rolling": "opensuse/tumbleweed:latest"},
-    "Gentoo": {"rolling": "gentoo/stage3:latest"},
-    "Arch Linux ARM": {"rolling": "menci/archlinuxarm:latest"},
-    "Void Linux": {"rolling": "ghcr.io/void-linux/void-glibc:latest"},
-}
+def load_images():
+    registry = pathlib.Path(__file__).resolve().parents[1] / "share/rootfs-distributions.tsv"
+    images = {}
+    for line in registry.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        _, label, _, _, refs = line.split("|")
+        if refs != "-":
+            images[label] = dict(pair.split("=", 1) for pair in refs.split())
+    return images
+
+OCI = load_images()
 INIT_PACKAGE = {
     ("Debian", "systemd"): "systemd-sysv", ("Debian", "SysVinit"): "sysvinit-core",
     ("Ubuntu", "systemd"): "systemd-sysv", ("Ubuntu", "SysVinit"): "sysvinit-core",
@@ -86,9 +86,9 @@ def import_tarball(path, tag):
 def lxc_rootfs(distro, release, work):
     base = f"https://images.linuxcontainers.org/images/{distro}/{release}/arm64/default/"
     html = get(base).decode("utf-8", "replace")
-    stamps = re.findall(r'href="(20[0-9]{6}_[0-9]{2}%3A[0-9]{2})/"', html, re.I)
+    stamps = re.findall(r'href="(20[0-9]{6}_[0-9]{2}(?:%3A|:)[0-9]{2})/"', html, re.I)
     if not stamps: raise SystemExit(f"No ARM64 rootfs snapshots at {base}")
-    stamp = stamps[-1]; folder = base + stamp + "/"
+    stamp = max(stamps); folder = base + stamp + "/"
     archive = work / "rootfs.tar.xz"
     archive.write_bytes(get(folder + "rootfs.tar.xz", 240))
     sums = get(folder + "SHA256SUMS").decode("ascii", "replace")
@@ -104,14 +104,11 @@ def lxc_rootfs(distro, release, work):
 
 def resolve_base(recipe, work):
     distro, release = recipe["distribution"], recipe["release"]
-    if distro == "Devuan":
-        if release not in ("excalibur", "daedalus"): raise SystemExit("Devuan release must be excalibur or daedalus")
-        return lxc_rootfs("devuan", release, work)
-    if distro == "Arch Linux ARM":
-        if release != "rolling": raise SystemExit("Arch Linux ARM release must be rolling")
-        return OCI[distro][release]
-    try: return OCI[distro][release]
-    except KeyError: raise SystemExit(f"Unsupported distribution/release: {distro} {release}")
+    try:
+        ref = OCI[distro][release]
+    except KeyError:
+        raise SystemExit(f"Unsupported distribution/release: {distro} {release}")
+    return lxc_rootfs("devuan", release, work) if ref == "lxc" else ref
 
 def expand_packages(distro, packages, profiles, user_shell, editor):
     aliases = DISTRO_ALIASES[distro]
@@ -141,7 +138,7 @@ def package_command(distro, packages, profiles, include_ssh, services, init, use
     if locale != "C.UTF-8": names.append(LOCALE_PACKAGE[distro])
     names = list(dict.fromkeys(names)); p = " ".join(names)
     if distro in ("Debian", "Ubuntu", "Devuan", "Kali Linux"):
-        return f"export DEBIAN_FRONTEND=noninteractive; apt-get update; apt-get install -y --no-install-recommends {p}; apt-get clean; rm -rf /var/lib/apt/lists/*"
+        return f"export DEBIAN_FRONTEND=noninteractive; apt-get update -o APT::Update::Error-Mode=any; apt-get install -y --no-install-recommends {p}; apt-get clean; rm -rf /var/lib/apt/lists/*"
     if distro == "Alpine": return f"apk update; apk add --no-cache {p}; rm -rf /var/cache/apk/*"
     if distro == "Fedora": return f"dnf install -y {p}; dnf clean all"
     if distro.startswith("openSUSE"): return f"zypper --non-interactive refresh; zypper --non-interactive install --no-recommends {p}; zypper clean --all"
