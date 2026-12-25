@@ -5,6 +5,18 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.28.0 — 2026-12-25
+
+### Python dialogs — clickable footer buttons
+
+- **Explicit `[ OK ]` and `[ Cancel ]` buttons** in the footer of list and
+  input dialogs, and `[ Yes ]`/`[ No ]` for confirmations; message boxes get
+  an `[ OK ]` button. Clicking a button accepts or dismisses the widget.
+- The footer hint is truncated on narrow terminals so it never overlaps the
+  buttons.
+- **Tests:** OK/Cancel/Yes/No button clicks added to
+  `tests/test-systui-python-dialog.py`.
+
 ## 1.27.0 — 2026-12-25
 
 ### Python front door — mouse and filtering

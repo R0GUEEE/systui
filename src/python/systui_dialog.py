@@ -120,7 +120,8 @@ class Screen:
     def highlight(self) -> int:
         return curses.color_pair(2) if curses.has_colors() else curses.A_REVERSE
 
-    def frame(self, title: str, backtitle: str, footer: str) -> tuple[int, int, int, int]:
+    def frame(self, title: str, backtitle: str, footer: str,
+              buttons: tuple[str | None, str | None] | None = None) -> tuple[int, int, int, int]:
         self.scr.erase()
         h, w = self.size
         if backtitle:
@@ -134,9 +135,45 @@ class Screen:
         if footer:
             self.put(h - 2, 1, footer)
             bottom = h - 3
+        if buttons:
+            ok_label, cancel_label = buttons
+            y = h - 2
+            self.layout["buttons"] = {"y": y}
+            cancel_text = f"[ {cancel_label} ]" if cancel_label else ""
+            ok_text = f"[ {ok_label} ]" if ok_label else ""
+            right = w - 2
+            if cancel_text:
+                cx = max(1, right - len(cancel_text))
+                self.put(y, cx, cancel_text, self.accent())
+                self.layout["buttons"]["cancel"] = (cx, cx + len(cancel_text))
+                right = cx - 2
+            if ok_text:
+                ox = max(1, right - len(ok_text))
+                self.put(y, ox, ok_text, self.highlight() if ok_label else 0)
+                self.layout["buttons"]["ok"] = (ox, ox + len(ok_text))
+            if footer:
+                left = min(v[0] for k, v in self.layout["buttons"].items() if k != "y")
+                self.put(y, 1, " " * max(0, left - 2))
+                self.put(y, 1, footer[: max(0, left - 3)])
         self.put(top, 1, "─" * max(0, w - 2))
         self.put(bottom, 1, "─" * max(0, w - 2))
         return top + 1, bottom - 1, 2, w - 4
+
+    def button_at(self, mx: int, my: int) -> str | None:
+        """Return 'ok', 'cancel' or None for a mouse position in the footer."""
+        info = self.layout.get("buttons", {})
+        if info.get("y") != my:
+            return None
+        for name in ("ok", "cancel"):
+            span = info.get(name)
+            if span and span[0] <= mx < span[1]:
+                return name
+        return None
+
+    def hit_button(self, bstate: int, mx: int, my: int) -> str | None:
+        if not bstate & (curses.BUTTON1_PRESSED | getattr(curses, "BUTTON1_DOUBLE_CLICKED", 0)):
+            return None
+        return self.button_at(mx, my)
 
     def refresh(self) -> None:
         self.scr.refresh()
@@ -267,7 +304,9 @@ def list_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
                 if needle in e[0].lower() or needle in e[1].lower()]
 
     while True:
-        body_top, body_bottom, x, width = screen.frame(opts["title"], opts["backtitle"], footer)
+        ok_label = "OK" if widget in ("checklist", "radiolist", "menu") else None
+        body_top, body_bottom, x, width = screen.frame(
+            opts["title"], opts["backtitle"], footer, (ok_label, "Cancel"))
         shown = matches()
         if selected >= len(shown):
             selected = max(0, len(shown) - 1)
@@ -295,9 +334,11 @@ def list_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
             label = entry[1] if opts["no_tags"] and widget == "menu" else f"{entry[0]:<14} {entry[1]}"
             screen.put(row, x, mark + label[: max(0, width - len(mark))],
                        screen.highlight() if top + n == selected else 0)
-        screen.layout = {"kind": "list", "rows": row_map, "x": x, "width": width,
-                         "footer_y": screen.size[0] - 2, "list_top": list_top,
-                         "visible": visible}
+        buttons = screen.layout.get("buttons", {})
+        screen.layout.update({"kind": "list", "rows": row_map, "x": x, "width": width,
+                              "footer_y": screen.size[0] - 2, "list_top": list_top,
+                              "visible": visible})
+        screen.layout["buttons"] = buttons
         screen.refresh()
         key = screen.getch()
         if key == curses.KEY_MOUSE:
@@ -305,6 +346,17 @@ def list_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
             if ev is None:
                 continue
             mx, my, bstate = ev
+            hit = screen.hit_button(bstate, mx, my)
+            if hit == "cancel":
+                return 255
+            if hit == "ok":
+                if not shown:
+                    return 1
+                if widget == "checklist":
+                    result(" ".join(f'"{e[0]}"' for e in entries if e[2]))
+                else:
+                    result(entries[shown[selected]][0])
+                return 0
             if screen.wheel_up(bstate):
                 selected = max(0, selected - 1)
                 continue
@@ -390,7 +442,9 @@ def text_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
         footer = " [y] Yes  [n/Esc] No"
     offset = 0
     while True:
-        body_top, body_bottom, x, width = screen.frame(opts["title"], opts["backtitle"], footer)
+        buttons = ("Yes", "No") if widget == "yesno" else ("OK", None)
+        body_top, body_bottom, x, width = screen.frame(
+            opts["title"], opts["backtitle"], footer, buttons)
         lines = wrap(content, width, max(1, (body_bottom - body_top + 1) * 4))
         visible = max(1, body_bottom - body_top + 1)
         offset = max(0, min(offset, max(0, len(lines) - visible)))
@@ -402,6 +456,11 @@ def text_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
             ev = screen.mouse()
             if ev is not None:
                 mx, my, bstate = ev
+                hit = screen.hit_button(bstate, mx, my)
+                if hit == "ok":
+                    return 0
+                if hit == "cancel":
+                    return 1
                 if screen.wheel_up(bstate):
                     offset = max(0, offset - 1)
                 elif screen.wheel_down(bstate):
@@ -436,7 +495,8 @@ def input_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> in
     cursor = len(buf)
     footer = " [Enter] OK  [Esc] cancel  [Ctrl-U] clear"
     while True:
-        body_top, body_bottom, x, width = screen.frame(opts["title"], opts["backtitle"], footer)
+        body_top, body_bottom, x, width = screen.frame(
+            opts["title"], opts["backtitle"], footer, ("OK", None))
         for n, line in enumerate(wrap(text, width, max(1, body_bottom - body_top))):
             screen.put(body_top + n, x, line)
         field_y = min(body_bottom, body_top + len(wrap(text, width, max(1, body_bottom - body_top))) + 1)
@@ -452,6 +512,17 @@ def input_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> in
             pass
         screen.refresh()
         key = screen.getch()
+        if key == curses.KEY_MOUSE:
+            ev = screen.mouse()
+            if ev is not None:
+                mx, my, bstate = ev
+                hit = screen.hit_button(bstate, mx, my)
+                if hit == "ok":
+                    result("".join(buf))
+                    return 0
+                if hit == "cancel":
+                    return 255
+            continue
         if key == 27:
             return 255
         if key in (10, 13, curses.KEY_ENTER):

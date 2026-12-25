@@ -128,4 +128,16 @@ with tempfile.TemporaryDirectory() as td:
     rc, err, _ = run_widget(menu, b"\x1b[<0;5;7M")
     check(rc == 0 and err == "alpha", "mouse click on a menu row selects it")
 
+    # Clickable OK / Cancel footer buttons (SGR mouse coords are 1-based)
+    rc, err, _ = run_widget(menu, b"\x1b[<0;63;23M")
+    check(rc == 0 and err == "alpha", "clicking OK accepts the menu")
+    rc, err, _ = run_widget(menu, b"\x1b[<0;73;23M")
+    check(rc == 255 and err == "", "clicking Cancel dismisses the menu")
+    rc, err, _ = run_widget(["--yesno", "Sure?", "8", "40"], b"\x1b[<0;65;23M")
+    check(rc == 0, "clicking Yes accepts")
+    rc, err, _ = run_widget(["--yesno", "Sure?", "8", "40"], b"\x1b[<0;74;23M")
+    check(rc == 1, "clicking No declines")
+    rc, err, _ = run_widget(["--msgbox", "Done", "8", "40"], b"\x1b[<0;75;23M")
+    check(rc == 0, "clicking OK closes msgbox")
+
 print("systui_dialog: all widgets passed")
