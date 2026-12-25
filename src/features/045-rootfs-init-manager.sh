@@ -31,7 +31,7 @@ rootfs_wb_init_install_apt() { # <target> <init>
     if [ "$rc" -eq 0 ]; then
         # apt update exits 0 when an index fails to download, so a plain && chain
         # reinstalls from stale lists. Refuse when the refresh reports a failed fetch.
-        systui_rootfs_exec "$t" sh -c "export DEBIAN_FRONTEND=noninteractive; apt-get update >/tmp/systui-apt-update.log 2>&1 && ! grep -Eq '^(Err:|E: |W: Failed to fetch|W: Some index files failed)' /tmp/systui-apt-update.log || { cat /tmp/systui-apt-update.log >&2; exit 10; }; $cmd_rest" || rc=$?
+        systui_rootfs_exec "$t" sh -c "export DEBIAN_FRONTEND=noninteractive; { [ -s /etc/ssl/certs/ca-certificates.crt ] || apt-get install -y --no-install-recommends ca-certificates >/dev/null 2>&1; }; apt-get update >/tmp/systui-apt-update.log 2>&1 && ! grep -Eq '^(Err:|E: |W: Failed to fetch|W: Some index files failed)' /tmp/systui-apt-update.log || { cat /tmp/systui-apt-update.log >&2; exit 10; }; $cmd_rest" || rc=$?
     fi
     if declare -F rootfs_wb_init_unmount_required >/dev/null 2>&1; then
         rootfs_wb_init_unmount_required

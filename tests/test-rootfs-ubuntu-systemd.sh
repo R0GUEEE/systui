@@ -131,4 +131,27 @@ set +e; rootfs_ensure_systemd_manager "$t" systemd; rc=$?; set -e
 grep -q 'installed from stale lists' "$CALLS" && fail 'systemd was installed from stale indexes'
 ok 'apt exit 0 with failed indexes stops the install (step 10)'
 
+# --- 8. a tree without a CA bundle gets ca-certificates before the refresh ---
+t="$tmp/ub-noca"; ubuntu "$t"; MODE=ok; : > "$CALLS"
+in_chroot() {
+    printf '%s\n' "$*" >> "$CALLS"
+    case "$*" in *"install -y --no-install-recommends ca-certificates"*) mkdir -p "$1/etc/ssl/certs"; : > "$1/etc/ssl/certs/ca-certificates.crt" ;; esac
+    case "$*" in *"apt-get update"*) mkdir -p "$1/tmp"; return 0 ;; esac
+    case "$*" in *"apt-get install"*systemd*) mkdir -p "$1/usr/lib/systemd"; : > "$1/usr/lib/systemd/systemd"; return 0 ;; esac
+    return 0
+}
+rootfs_exec_raw() { in_chroot "$@"; }
+rootfs_ensure_systemd_manager "$t" systemd || fail "install with no CA bundle failed"
+ca_line=$(grep -n 'install -y --no-install-recommends ca-certificates' "$CALLS" | head -1 | cut -d: -f1)
+up_line=$(grep -n 'apt-get update' "$CALLS" | head -1 | cut -d: -f1)
+[ -n "$ca_line" ] && [ -n "$up_line" ] && [ "$ca_line" -lt "$up_line" ] || fail 'ca-certificates not installed before the index refresh'
+ok 'a tree without a CA bundle gets ca-certificates before the refresh'
+
+# --- 9. an existing CA bundle is not reinstalled -----------------------------
+t="$tmp/ub-hasca"; ubuntu "$t"; mkdir -p "$t/etc/ssl/certs"; : > "$t/etc/ssl/certs/ca-certificates.crt"
+: > "$CALLS"
+rootfs_ensure_systemd_manager "$t" systemd || true
+grep -q 'install -y --no-install-recommends ca-certificates' "$CALLS" && fail 'CA bundle reinstalled when present'
+ok 'an existing CA bundle is left alone'
+
 printf 'Ubuntu systemd install and detection: all checks passed\n'

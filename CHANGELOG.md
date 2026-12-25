@@ -5,6 +5,33 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.23.4 — 2026-12-25
+
+### Rootfs — Ubuntu and Devuan builds had no CA certificates
+
+- **Every debfamily bootstrap includes `ca-certificates`.** A minbase bootstrap
+  ships no CA bundle, so the first HTTPS index fetch to `ports.ubuntu.com`
+  failed certificate verification. apt reported "Some index files failed to
+  download … old ones used instead" and the build carried on with no usable
+  package lists. `rootfs_backend_require_ca_include`, called from
+  `build_debfamily` after the backend config loads, adds the package to the
+  include list whatever the saved configuration says, once and without
+  duplicates.
+- **The systemd manager and the init-replace path install the bundle first.**
+  A tree switched to systemd after it was built (the Devuan case in the
+  screenshot) got no CA bundle from the earlier package list. Both now install
+  `ca-certificates` before the index refresh when `/etc/ssl/certs` is empty,
+  and leave an existing bundle alone.
+- **Tests:** `tests/test-rootfs-ca-bootstrap.sh` sources the shipped guard and
+  checks the empty, populated and already-present cases. The Ubuntu suite
+  checks the install order and that an existing bundle is not reinstalled.
+
+### Not changed
+
+- Clock and mirror reachability were not the cause on the reported device (the
+  clock was correct). Existing rootfs trees built before this release still lack
+  the bundle; install `ca-certificates` in them, or rebuild.
+
 ## 1.23.3 — 2026-12-25
 
 ### Rootfs — stale package indexes no longer install systemd

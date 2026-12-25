@@ -58,6 +58,13 @@ rootfs_systemd_apt_install() { # <target>
     # apt exits 0 when some indexes fail to download ("W: ... ignored, or old
     # ones used instead"), so the exit status alone is not a refresh. Read the
     # output back and stop if any index was not fetched.
+    # A rootfs built without ca-certificates cannot verify any HTTPS mirror.
+    # Put the bundle in first, from the cache if present, so the refresh below
+    # is checked against real certificates.
+    if [ ! -d "$t/etc/ssl/certs" ] || [ -z "$(ls -A "$t/etc/ssl/certs" 2>/dev/null)" ]; then
+        in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get install -y --no-install-recommends ca-certificates' \
+            >>"$log_file" 2>&1 || true
+    fi
     local refresh_out="$t/tmp/systui-apt-update.log" refresh_rc=0
     mkdir -p "$t/tmp" 2>/dev/null || true
     in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update' >"$refresh_out" 2>&1 || refresh_rc=$?

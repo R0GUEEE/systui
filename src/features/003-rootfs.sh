@@ -5365,6 +5365,17 @@ EOF
     return $rc
 }
 
+# A minbase bootstrap ships no CA bundle, so the first HTTPS apt index fetch
+# fails certificate verification and apt reports stale or missing indexes.
+# Every debfamily backend gets ca-certificates in its include list, whatever the
+# saved configuration says.
+rootfs_backend_require_ca_include() {
+    case " $ROOTFS_BACKEND_INCLUDE " in
+        *" ca-certificates "*) ;;
+        *) ROOTFS_BACKEND_INCLUDE="${ROOTFS_BACKEND_INCLUDE:+$ROOTFS_BACKEND_INCLUDE }ca-certificates" ;;
+    esac
+}
+
 build_debfamily() { # distro release arch mirror target pkgs use_qemu backend
     local distro="$1" release="$2" arch="$3" mirror="$4" target="$5" pkgs="$6" use_qemu="$7"
     local backend="${8:-debootstrap}" wgetrc="" selected_mirror=""
@@ -5378,6 +5389,7 @@ build_debfamily() { # distro release arch mirror target pkgs use_qemu backend
         use_qemu=0
     fi
     rootfs_backend_config_load "$target" "$distro" "$backend"
+    rootfs_backend_require_ca_include
     case "$backend" in
         debootstrap|qemu-debootstrap)
             command -v "$backend" >/dev/null 2>&1 || {
