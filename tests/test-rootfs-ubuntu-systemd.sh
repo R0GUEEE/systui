@@ -104,4 +104,31 @@ got=$(systui_rootfs_init_detect "$t" || true)
 [ "$got" != systemd ] || fail 'a tree with no init was detected as systemd'
 ok "detection: ubuntu without an init reads as '${got:-unknown}', not systemd"
 
+# --- 7. apt exits 0 but reports failed indexes: the install must stop --------
+# The screenshot case: TLS verification fails for every index, apt only warns,
+# and the exit status is 0. Installing then runs against stale lists.
+t="$tmp/ub-stale"; ubuntu "$t"; MODE=ok; : > "$CALLS"
+in_chroot() {
+    printf '%s\n' "$*" >> "$CALLS"
+    case "$*" in
+        *"apt-get update"*)
+            # write the output apt would print, then succeed like apt does
+            out="$1/tmp/systui-apt-update.log"; mkdir -p "$1/tmp"
+            cat > "$out" <<'APT'
+Err:1 https://ports.ubuntu.com/ubuntu-ports resolute InRelease
+  SSL connection failed: certificate verify failed
+W: Failed to fetch https://ports.ubuntu.com/ubuntu-ports/dists/resolute/InRelease
+W: Some index files failed to download. They have been ignored, or old ones used instead.
+APT
+            return 0 ;;
+        *"apt-get install"*systemd*) echo "installed from stale lists" >> "$CALLS"; return 0 ;;
+    esac
+    return 0
+}
+rootfs_exec_raw() { in_chroot "$@"; }
+set +e; rootfs_ensure_systemd_manager "$t" systemd; rc=$?; set -e
+[ "$rc" -eq 10 ] || fail "stale index returned $rc, expected 10 (refresh failed)"
+grep -q 'installed from stale lists' "$CALLS" && fail 'systemd was installed from stale indexes'
+ok 'apt exit 0 with failed indexes stops the install (step 10)'
+
 printf 'Ubuntu systemd install and detection: all checks passed\n'

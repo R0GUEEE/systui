@@ -13,7 +13,7 @@ rootfs_wb_init_detect() { # <target>
 }
 
 rootfs_wb_init_install_apt() { # <target> <init>
-    local t="$1" init="$2" cmd rc=0
+    local t="$1" init="$2"  rc=0
     rootfs_wb_ish_fix_dirs "$t" 2>/dev/null || mkdir -p "$t/proc" "$t/sys" "$t/dev" "$t/dev/pts" "$t/run" "$t/tmp"
     if declare -F rootfs_wb_init_mount_required >/dev/null 2>&1; then
         rootfs_wb_init_mount_required "$t" || return 1
@@ -22,14 +22,16 @@ rootfs_wb_init_install_apt() { # <target> <init>
         [ -r "$t/proc/self/status" ] || { tui_msg "Missing /proc" "The init package cannot be configured because /proc is not mounted inside the rootfs."; return 1; }
     fi
     case "$init" in
-        systemd) cmd='apt-get update && apt-get -f install -y && apt-get install --reinstall -y systemd systemd-sysv' ;;
-        runit) cmd='apt-get update && apt-get -f install -y && apt-get install -y runit runit-services' ;;
-        openrc) cmd='apt-get update && apt-get -f install -y && apt-get install -y openrc' ;;
-        sysvinit) cmd='apt-get update && apt-get -f install -y && apt-get install -y sysvinit-core sysvinit-utils' ;;
+        systemd) cmd_rest='apt-get -f install -y && apt-get install --reinstall -y systemd systemd-sysv' ;;
+        runit) cmd_rest='apt-get -f install -y && apt-get install -y runit runit-services' ;;
+        openrc) cmd_rest='apt-get -f install -y && apt-get install -y openrc' ;;
+        sysvinit) cmd_rest='apt-get -f install -y && apt-get install -y sysvinit-core sysvinit-utils' ;;
         *) rc=2 ;;
     esac
     if [ "$rc" -eq 0 ]; then
-        systui_rootfs_exec "$t" sh -c "export DEBIAN_FRONTEND=noninteractive; $cmd" || rc=$?
+        # apt update exits 0 when an index fails to download, so a plain && chain
+        # reinstalls from stale lists. Refuse when the refresh reports a failed fetch.
+        systui_rootfs_exec "$t" sh -c "export DEBIAN_FRONTEND=noninteractive; apt-get update >/tmp/systui-apt-update.log 2>&1 && ! grep -Eq '^(Err:|E: |W: Failed to fetch|W: Some index files failed)' /tmp/systui-apt-update.log || { cat /tmp/systui-apt-update.log >&2; exit 10; }; $cmd_rest" || rc=$?
     fi
     if declare -F rootfs_wb_init_unmount_required >/dev/null 2>&1; then
         rootfs_wb_init_unmount_required

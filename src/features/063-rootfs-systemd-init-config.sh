@@ -55,8 +55,20 @@ rootfs_systemd_apt_install() { # <target>
         created=1
     fi
 
-    in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update' >>"$log_file" 2>&1 \
-        || { [ "$created" = 1 ] && rm -f -- "$pol"; return 10; }
+    # apt exits 0 when some indexes fail to download ("W: ... ignored, or old
+    # ones used instead"), so the exit status alone is not a refresh. Read the
+    # output back and stop if any index was not fetched.
+    local refresh_out="$t/tmp/systui-apt-update.log" refresh_rc=0
+    mkdir -p "$t/tmp" 2>/dev/null || true
+    in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update' >"$refresh_out" 2>&1 || refresh_rc=$?
+    cat "$refresh_out" >>"$log_file" 2>/dev/null || true
+    if [ "$refresh_rc" -ne 0 ] || grep -Eq '^(Err:|E: |W: Failed to fetch|W: Some index files failed)' "$refresh_out" 2>/dev/null; then
+        warn "apt could not refresh the package index in $t (certificate, mirror or network). Stale lists would install an old systemd; stopping. See $log_file."
+        rm -f -- "$refresh_out"
+        [ "$created" = 1 ] && rm -f -- "$pol"
+        return 10
+    fi
+    rm -f -- "$refresh_out"
     # Finish any half-configured packages first; a stale dpkg state is the most
     # common reason the install below fails on a reused rootfs.
     in_chroot "$t" sh -c 'export DEBIAN_FRONTEND=noninteractive; dpkg --configure -a' >>"$log_file" 2>&1 || true

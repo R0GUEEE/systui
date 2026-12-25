@@ -5,6 +5,32 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.23.3 — 2026-12-25
+
+### Rootfs — stale package indexes no longer install systemd
+
+- **`apt-get update` exit status is not treated as a successful refresh.** apt
+  exits 0 when an index fails to download (`W: Some index files failed to
+  download. They have been ignored, or old ones used instead.`). The
+  init-replace path chained `apt-get update && ... install --reinstall
+  systemd`, so it reinstalled systemd from whatever lists were on disk. The
+  systemd manager had the same gap. Both now read the refresh output and stop
+  with step 10 on `Err:`, `E:`, `W: Failed to fetch` or `W: Some index files
+  failed`.
+- **The init-replace install has one refresh.** Its command strings were split
+  so the guarded refresh is the only one; the systemd, runit, OpenRC and SysV
+  commands all run after it.
+- **Test coverage.** `tests/test-rootfs-ubuntu-systemd.sh` reproduces the
+  exact output from the failing run: certificate verification failing for
+  every index while apt exits 0. The install must not run.
+
+### Not confirmed
+
+- The screenshot shows TLS certificate verification failing against
+  `ports.ubuntu.com`. The cause is outside systui (the rootfs CA bundle, a
+  clock, or a proxy). This release makes the failure stop the install and
+  name the step; it does not repair the certificate.
+
 ## 1.23.2 — 2026-12-25
 
 ### Rootfs — systemd on Ubuntu
