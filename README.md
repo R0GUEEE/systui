@@ -150,15 +150,46 @@ cmd_exists <command>            # Check if command exists
 
 ### iSH-AOK Tools
 
-The main menu’s **iSH-AOK Tools** entry contains Ultimate Provision and discovers
-runnable top-level files in `/AOK/tools` each time the menu opens or redraws.
+The main menu’s **iSH-AOK Tools** entry contains Ultimate Provision, Background
+services and discovers runnable top-level files in `/AOK/tools` each time the
+menu opens or redraws.
 Tools are grouped into task-based submenus with descriptive names; unrecognized
 new tools appear under Other. Provision scripts, data files, directories and
 symbolic links are excluded. Selecting a tool lets you supply literal arguments
 and review the command before
 running it interactively; tools can make system changes with your current
-privileges. If `/AOK/tools` is unavailable, Ultimate Provision remains accessible.
+privileges. If `/AOK/tools` is unavailable, Ultimate Provision and Background
+services remain accessible.
 `SYSTUI_AOK_TOOLS_DIR` overrides the directory, including for tests.
+
+#### Background services
+
+**iSH-AOK Tools → Background services** keeps the app running while it is in the
+background; iOS suspends an app that has no background mode running. Two methods
+are offered, each reached through a device node the app creates
+(`UIBackgroundModes`: `location` and `audio`):
+
+- **Location services** holds `/dev/location` open. An open read is what runs
+  background location updates — AOK ships the same idea as its `runbg` service.
+  iOS asks for location access the first time the node is read: allow it and
+  choose *Always Allow* so updates continue while the app is off screen. The
+  last fix is recorded in `/run/systui-aok-keepalive.fix`.
+- **Silent audio** (best effort) writes zeros into `/dev/dsp`; nothing is
+  audible, other audio keeps playing and no location access is needed. The
+  app's suspend guard only counts location updates and its own Music player as
+  keep-alives, so with this method it may still pause the guest filesystem in
+  the background. Prefer location services for long-running jobs.
+
+**Enable** installs the worker `/usr/local/lib/systui/ish-aok-keepalive.sh`,
+writes the service definition for the detected init — an OpenRC script, a
+systemd unit, a runit service directory, a SysVinit script, or (for the iSH
+systemd compatibility launcher) an init script hooked into `/etc/rc.local` —
+registers it for boot and starts it now. **Disable** stops the worker and
+removes the autostart entry and service definition. Without a recognised init
+system the worker still starts now and the menu says autostart is unavailable.
+The method and state live in `/etc/systui/ish-aok-background.conf`; `status`
+shows the worker, the device node, the last fix and the notes for the chosen
+method.
 
 [AOK-iSH build 566](https://github.com/emkey1/ish-AOK/releases/tag/builds/iSH-AOK_566)
 (2026-11-24, source `d28604d0c40873f98f18a452df718878073aedf9`) renamed the app;
@@ -392,7 +423,7 @@ install_docs=true
 
 1. Create the file in `src/features/` named `NNN-slug.sh`, where `NNN` is the
    load-order number (the next free ordinal, three digits) and `slug` says what
-   the module does — e.g. `136-battery-status.sh`.
+   the module does — e.g. `137-battery-status.sh`.
 2. Define its functions. Do not `export -f` them: features share one Bash
    process and exported function bodies consume iSH-AOK's small ARG_MAX.
 3. Add the filename to `src/features/.load-order` at the position it must load

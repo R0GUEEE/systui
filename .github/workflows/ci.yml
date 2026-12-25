@@ -122,7 +122,8 @@ jobs:
             src/features/130-unified-package-search.sh
             src/features/131-ish-aok-tools.sh
             src/features/132-ios-linuxkit-aot-utility.sh
-            src/features/135-rootfs-ish-argmax-cleanup.sh
+            src/features/135-ish-aok-background.sh
+            src/features/136-rootfs-ish-argmax-cleanup.sh
           )
           shellcheck -S warning -x \
             install.sh update.sh \
@@ -211,7 +212,8 @@ jobs:
             src/features/130-unified-package-search.sh
             src/features/131-ish-aok-tools.sh
             src/features/132-ios-linuxkit-aot-utility.sh
-            src/features/135-rootfs-ish-argmax-cleanup.sh
+            src/features/135-ish-aok-background.sh
+            src/features/136-rootfs-ish-argmax-cleanup.sh
           )
           modern=(
             src/core/tui-widgets.sh

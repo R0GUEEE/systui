@@ -5,6 +5,47 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.23.0 — 2026-12-25
+
+### iSH-AOK Tools — Background services
+
+- **New utility: iSH-AOK Tools → Background services.** iOS suspends an app
+  that has no background mode running, so the menu configures and enables a
+  keepalive worker that holds one of the app's background-mode device nodes
+  open. The method is chosen once and applied now and at boot:
+  - **Location services** keeps `/dev/location` open across reads (a read
+    returns `lat,lon` per fix); an open read is what runs background location
+    updates. AOK ships the same idea as its OpenRC `runbg` service. The last
+    fix is recorded in `/run/systui-aok-keepalive.fix`. iOS asks for location
+    access the first time the node is read — allow it and choose *Always
+    Allow* so updates continue while the app is off screen.
+  - **Silent audio** (best effort) writes zeros to `/dev/dsp`; it is inaudible
+    and mixes with other audio. The app's `SuspendGuard` only treats location
+    updates and its own Music player as keep-alives, so it may still pause the
+    guest filesystem in the background. Not verified on a device.
+- **Enable** installs the worker `/usr/local/lib/systui/ish-aok-keepalive.sh`,
+  writes the service definition for the detected init — OpenRC init script,
+  systemd unit, runit service directory, SysVinit script, or an init script
+  plus `/etc/rc.local` hook for the iSH systemd compatibility launcher —
+  registers it for boot and starts it now. **Disable** stops the worker and
+  removes the autostart entry and service definition. With no recognised init
+  system the worker still starts now and the menu reports that autostart is
+  unavailable instead of pretending otherwise.
+- **Method, autostart flag and state** live in
+  `/etc/systui/ish-aok-background.conf`. Changing the method while enabled
+  restarts the worker with the new mode; `status` reports the method, worker
+  pid, autostart state, detected init, the device node, the last fix and the
+  per-method notes.
+- The worker is a POSIX `sh` script: it writes its own pidfile, exits 0 when
+  the method is off or the node is absent,
+  holds the location descriptor open for the whole stream, and stops its
+  child cleanly on `SIGTERM`.
+- New module `135-ish-aok-background.sh` (registered in `.load-order`, the CI
+  graduated list and `tests/test-ish-aok-background.sh`); the ARG_MAX cleanup
+  module moves from `135` to `136` to keep the ordinals contiguous and the
+  cleanup last. `menu_ish_aok_tools` now offers the entry next to Ultimate
+  Provision even when `/AOK/tools` is unavailable.
+
 ## 1.22.0 — 2026-12-20
 
 ### Shadowed menu implementations removed

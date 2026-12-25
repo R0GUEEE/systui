@@ -183,7 +183,11 @@ menu_ish_aok_tools() {
     local -a entries
     local -A available
     while :; do
-        entries=(provision 'Ultimate Provision'); available=()
+        entries=(
+            provision  'Ultimate Provision'
+            background 'Background services — location or silent audio keepalive'
+        )
+        available=()
         for path in "$dir"/*; do
             systui_aok_tool_eligible "$path" || continue
             info=$(systui_aok_tool_info "${path##*/}")
@@ -196,7 +200,7 @@ menu_ish_aok_tools() {
         done
         entries+=(back 'Back')
         if [ ! -d "$dir" ] || [ ! -r "$dir" ]; then
-            message="Tool directory unavailable: $dir. Ultimate Provision remains available."
+            message="Tool directory unavailable: $dir. Ultimate Provision and Background services remain available."
         elif [ "${#available[@]}" -eq 0 ]; then
             message="No runnable tools found in $dir. Provision scripts are excluded."
         else
@@ -209,6 +213,7 @@ menu_ish_aok_tools() {
         tui_capture_menu choice tui_menu_no_tags 'iSH-AOK Tools' "$message" "${entries[@]}" || return $?
         case $choice in
             provision) if declare -F menu_ultimate_provision >/dev/null; then menu_ultimate_provision; else tui_msg 'Unavailable' 'Ultimate Provision menu is not loaded.'; fi ;;
+            background) if declare -F menu_ish_aok_background >/dev/null; then menu_ish_aok_background; else tui_msg 'Unavailable' 'Background services menu is not loaded.'; fi ;;
             desktop|graphics|roots|links|system|other) systui_aok_category_menu "$dir" "$choice" ;;
             back|'') return 0 ;;
         esac
