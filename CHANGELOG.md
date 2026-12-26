@@ -5,6 +5,17 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.30.0 — 2026-12-25
+
+### Python front door — help/legend screen
+
+- **`?` or `h` opens a scrollable help screen** listing every front-door key,
+  dialog key and mouse control. It uses the Python dialog renderer's text
+  widget, so it supports wheel scrolling, PageUp/PageDown and an OK button.
+- Footer hints now include `[?] help`.
+- **Tests:** a pty check opens the help screen, verifies the legend text and
+  returns cleanly.
+
 ## 1.29.0 — 2026-12-25
 
 ### Python dialogs — keyboard button focus

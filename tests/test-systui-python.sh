@@ -116,4 +116,51 @@ PYEOF
 grep -q 'Filter: root' "$tmp/front.out" || fail 'front door filter bar missing'
 ok 'front door filter and mouse'
 
+# Help / legend screen
+python3 - "$tmp/help.out" <<'PYEOF'
+import os, pty, re, select, subprocess, sys, time
+out = sys.argv[1]
+master, slave = pty.openpty()
+p = subprocess.Popen([sys.executable, '/root/systui/src/python/systui_python.py'],
+                     stdin=slave, stdout=slave, stderr=slave,
+                     env={**os.environ, 'TERM': 'xterm', 'SYSTUI_LIBDIR': '/root/systui'})
+os.close(slave)
+data, end = b'', time.time() + 200
+while time.time() < end and b'System Health' not in data:
+    if select.select([master], [], [], 0.3)[0]:
+        try: data += os.read(master, 65536)
+        except OSError: break
+    if p.poll() is not None: break
+if b'System Health' not in data:
+    open(out, 'wb').write(data); p.terminate(); p.wait(); sys.exit(1)
+os.write(master, b'?')
+end = time.time() + 20
+while time.time() < end and b'keys and mouse' not in data:
+    if select.select([master], [], [], 0.3)[0]:
+        try: data += os.read(master, 65536)
+        except OSError: break
+    if p.poll() is not None: break
+if b'keys and mouse' not in data:
+    open(out, 'wb').write(data); p.terminate(); p.wait(); sys.exit(2)
+plain = re.sub(rb'\x1b\[[0-9;?]*[A-Za-z]', b'', data).decode(errors='replace')
+assert 'Front door' in plain and 'keys and mouse' in plain
+os.write(master, b'\x1b')
+time.sleep(1.0)
+os.write(master, b'q')
+time.sleep(0.5)
+os.write(master, b'q')
+end = time.time() + 20
+while time.time() < end and p.poll() is None:
+    if select.select([master], [], [], 0.2)[0]:
+        try: data += os.read(master, 65536)
+        except OSError: break
+if p.poll() is None: p.terminate()
+rc = p.wait(timeout=5)
+open(out, 'wb').write(data)
+sys.exit(rc)
+PYEOF
+[ "$?" -eq 0 ] || fail 'help screen'
+grep -q 'keys and mouse' "$tmp/help.out" || fail 'help legend missing'
+ok 'help screen lists keys and mouse controls'
+
 printf 'systui-python: all checks passed\n'

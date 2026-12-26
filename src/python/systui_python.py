@@ -51,6 +51,42 @@ VERSION_FILE = LIBDIR / "src" / "VERSION"
 BRIDGE = LIBDIR / "src" / "python" / "systui_python_bridge.sh"
 REPLY_FD = 3
 
+HELP_TEXT = """systui-python — keys and mouse
+==============================
+
+Front door (this screen)
+  Up / Down / j / k   move between sections
+  Enter               open the selected section
+  /                   filter sections by name, tag or description
+  Esc                 clear the filter, or quit when empty
+  r                   refresh detected runtime status
+  ? or h              show this help screen
+  q / Esc             quit
+
+Dialog screens (all menus in the project)
+  Up / Down / j / k   move between entries
+  PageUp / PageDown   move a page at a time
+  Space               toggle (checklist) or select (radiolist)
+  /                   filter entries by tag or description
+  Tab / Shift-Tab     move focus between [ OK ] and [ Cancel ]
+  Enter               accept (or activate the focused button)
+  Esc                 cancel / clear filter
+  y / n               Yes / No in confirmation dialogs
+  Ctrl-U              clear an input field
+  Ctrl-S              save in an edit box
+
+Mouse
+  Wheel up / down     scroll or move the selection
+  Click a row         select that row (menu rows open on click)
+  Double-click a row  open that menu entry
+  Click [ OK ]        accept the dialog
+  Click [ Cancel ]    dismiss the dialog
+  Click [ Yes ]/[ No ] answer a confirmation
+
+All menus and widgets are rendered by systui_dialog.py in Python/curses.
+Set SYSTUI_PYTHON_USE_DIALOG=1 to use the system dialog binary instead.
+"""
+
 # tag, title, description, Bash menu function
 SECTIONS = (
     ("health", "System Health", "Diagnostics, reports, repairs and cleanup", "menu_health"),
@@ -238,8 +274,20 @@ class FrontDoor:
         if self.message:
             scr.put(height - 3, 1, " " + self.message[: width - 2])
         scr.put(height - 2, 1, "─" * (width - 2))
-        scr.put(height - 1, 1, " [/] filter  [Up/Down] move  [Enter] open  [r] refresh  [q/Esc] quit")
+        scr.put(height - 1, 1, " [/] filter  [?] help  [Up/Down] move  [Enter] open  [r] refresh  [q/Esc] quit")
         scr.refresh()
+
+    def show_help(self) -> None:
+        self.leave()
+        scr = systui_dialog.Screen()
+        try:
+            systui_dialog.text_widget(
+                scr, {"title": "systui-python — Help", "backtitle": f"systui {version()} · Python menu"},
+                "msgbox", [HELP_TEXT, "24", "80"],
+            )
+        finally:
+            scr.close()
+        self.enter()
 
     def run(self) -> int:
         self.enter()
@@ -278,6 +326,8 @@ class FrontDoor:
                     self.selected = (self.selected - 1) % max(1, len(shown))
                 elif key in (curses.KEY_DOWN, ord("j")):
                     self.selected = (self.selected + 1) % max(1, len(shown))
+                elif key in (ord("?"), ord("h")):
+                    self.show_help()
                 elif key in (ord("r"), ord("R")):
                     try:
                         self.bridge.refresh()
