@@ -60,9 +60,9 @@ browse_category test
 # Hot menu/startup implementations must not restore known expensive redraw patterns.
 ! grep -Fq '< <(tui_geometry' "$ROOT/src/core/tui-widgets.sh"
 ! grep -Fq 'declare -F > "$_tmp"' "$ROOT/src/features/059-ish-argmax-pre-runtime.sh"
-! grep -Fq 'declare -F > "$_tmp"' "$ROOT/src/features/136-rootfs-ish-argmax-cleanup.sh"
+! grep -Fq 'declare -F > "$_tmp"' "$ROOT/src/features/137-rootfs-ish-argmax-cleanup.sh"
 grep -Fq 'declare -Fx > "$_tmp"' "$ROOT/src/features/059-ish-argmax-pre-runtime.sh"
-grep -Fq 'declare -Fx > "$_tmp"' "$ROOT/src/features/136-rootfs-ish-argmax-cleanup.sh"
+grep -Fq 'declare -Fx > "$_tmp"' "$ROOT/src/features/137-rootfs-ish-argmax-cleanup.sh"
 ! grep -A25 '^menu_shell_hierarchy()' "$ROOT/src/features/108-tmux-shells-menu-integration.sh" \
     | grep -Fq 'detect_init 2>/dev/null || true'
 

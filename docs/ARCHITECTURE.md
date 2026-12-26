@@ -62,7 +62,7 @@ module does; historical spellings (`z`-padding, `-final`, `-overhaul`) are gone.
 - `001-health.sh` — the System Health scanner
 - `045-rootfs-init-manager.sh` — transactional init manager
 - `095-install-guard.sh` — install guard
-- `136-rootfs-ish-argmax-cleanup.sh` — ARG_MAX cleanup, loaded last
+- `137-rootfs-ish-argmax-cleanup.sh` — ARG_MAX cleanup, loaded last
 
 The manifest, not lexical filename sorting, is authoritative. When you insert,
 move or remove a module, update `.load-order`; renaming every later file is not

@@ -134,4 +134,5 @@
 133-rootfs-container-virt.sh
 134-rootfs-distro-managers-extended.sh
 135-ish-aok-background.sh
-136-rootfs-ish-argmax-cleanup.sh
+136-desktop-environments.sh
+137-rootfs-ish-argmax-cleanup.sh

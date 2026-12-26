@@ -193,6 +193,17 @@ pm_update                        # Update package lists
 cmd_exists <command>            # Check if command exists
 ```
 
+### Desktop environments
+
+System Configuration → Desktop environments installs, configures and manages
+desktop environments and their utilities. Eleven environments are available
+(GNOME, KDE Plasma, Xfce, LXQt, Cinnamon, MATE, Budgie, Deepin, COSMIC, i3 and
+Sway), with native package lists for APT, APK, Pacman, DNF, Zypper and XBPS.
+The menu also manages display servers (Xorg/Wayland), display managers
+(GDM, SDDM, LightDM, Ly), default sessions, and utility stacks (NetworkManager,
+BlueZ, PipeWire, CUPS, fonts, terminals, file managers, screenshots and power).
+Display-manager enable/disable uses the active init system via `svc`.
+
 ### iSH-AOK Tools
 
 The main menu’s **iSH-AOK Tools** entry contains Ultimate Provision, Background

@@ -5,6 +5,23 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.36.0 — 2026-12-26
+
+### System Configuration — Desktop environments
+
+- **New tool: System Configuration → Desktop environments** (`137-desktop-environments.sh`).
+  Installs, configures and manages GNOME, KDE Plasma, Xfce, LXQt, Cinnamon,
+  MATE, Budgie, Deepin, COSMIC, i3 and Sway with native package lists for all
+  six package-manager families.
+- **Display servers and login managers:** Xorg/Wayland settings, GDM, SDDM,
+  LightDM and Ly selection via `svc`, default session written to
+  `/etc/systui/desktop.conf` plus LightDM/SDDM session config.
+- **Desktop utilities:** NetworkManager, BlueZ, PipeWire, CUPS, fonts,
+  graphical file managers, terminals, screenshots and power management.
+- **Tests:** `tests/test-desktop-environments.sh` covers the catalogue,
+  mapping across all families, installation, session config, display-manager
+  selection and menu wiring. Menu audit clean.
+
 ## 1.35.0 — 2026-12-26
 
 ### Rootfs sources — verified download hosts
@@ -720,7 +737,7 @@ already had. Flattened:
 
 - **The gap left when `097-runtime-menu-cleanup.sh` was retired is closed.**
   The 39 modules that held ordinals 098–136 shifted down by one
-  (`098-runtime-routing-cleanup.sh` → `097-…`, …, `136-rootfs-ish-argmax-cleanup.sh`
+  (`098-runtime-routing-cleanup.sh` → `097-…`, …, `137-rootfs-ish-argmax-cleanup.sh`
   → `135-…`), so the 136 feature files are numbered 000–135 with no holes and
   `.load-order` keeps the same relative order. The manifest stays
   authoritative; the loader's stale-manifest resolver still maps an old
