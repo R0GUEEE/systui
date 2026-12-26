@@ -210,6 +210,18 @@ systui-python --status          # runtime state + rootfs preflight
 `rootfs_engine_doctor`, `rootfs_engine_status`, `rootfs_engine_build` and
 `rootfs_engine_resume` are the stable entry points for scripts and menus.
 
+### Build utilities
+
+System Configuration → Build utilities installs, configures and manages 13
+build tools: GNU Make, CMake, Ninja, Meson, GCC, Clang, pkg-config, Autotools,
+source/archive tools, ccache, sccache, xcross and xtool. Each tool has status,
+install/update/remove, dependency checks and installation (resolved per
+package-manager family), and persistent settings stored in
+`/etc/systui/build-tools.conf` and exported by
+`/etc/profile.d/systui-build-tools.sh` (jobs, `MAKEFLAGS`, `CMAKE_GENERATOR`,
+`CC`/`CXX`, `PKG_CONFIG_PATH`, `XCROSS_*`, `XTOOL_*`, cache sizes).
+`xtool` is macOS-hosted and `xcross` installs via `python3 -m pip`.
+
 ### Desktop environments
 
 System Configuration → Desktop environments installs, configures and manages

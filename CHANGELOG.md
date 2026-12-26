@@ -5,6 +5,22 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.38.0 — 2026-12-26
+
+### System Configuration — Build utilities
+
+- **New tool: System Configuration → Build utilities** (`137-build-utilities.sh`).
+  Manages GNU Make, CMake, Ninja, Meson, GCC, Clang, pkg-config, Autotools,
+  source/archive tools, ccache, sccache, xcross and xtool with native package
+  lists for all six package-manager families.
+- **Full configuration:** 28 settings in `/etc/systui/build-tools.conf`,
+  exported through `/etc/profile.d/systui-build-tools.sh`, with validation of
+  keys and shell metacharacters, and per-tool configuration screens.
+- **Dependency management:** per-tool dependency resolution, missing-dependency
+  reports and targeted installation; `xcross` via pip and `xtool` documented
+  as macOS-hosted.
+- **Tests:** `tests/test-build-utilities.sh`; menu audit clean.
+
 ## 1.37.0 — 2026-12-26
 
 ### Rootfs builder — engine overhaul

@@ -1,0 +1,540 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# System Configuration — Build utilities: install, configure and manage build
+# tools and their dependencies (make, cmake, ninja, meson, gcc/clang,
+# pkg-config, autotools, source tools, ccache/sccache, xcross and xtool).
+#
+# Settings persist in /etc/systui/build-tools.conf and are exported to shells
+# via /etc/profile.d/systui-build-tools.sh. Override paths with SYSTUI_BT_CONF
+# and SYSTUI_BT_PROFILE for testing.
+
+SYSTUI_BT_CONF="${SYSTUI_BT_CONF:-/etc/systui/build-tools.conf}"
+SYSTUI_BT_PROFILE="${SYSTUI_BT_PROFILE:-/etc/profile.d/systui-build-tools.sh}"
+
+# tag|title|description|apt|apk|pacman|dnf|zypper|xbps|bin|deps|config-keys
+SYSTUI_BT_CATALOG='
+make|GNU Make|Recursive make builds|make|make|make|make|make|make|make|gcc,pkg-config|MAKEFLAGS BT_JOBS
+cmake|CMake|Cross-platform build generator|cmake|cmake|cmake|cmake|cmake|cmake|cmake|make,ninja,gcc,pkg-config|CMAKE_GENERATOR CMAKE_BUILD_TYPE CMAKE_INSTALL_PREFIX
+ninja|Ninja|Fast incremental build tool|ninja-build|ninja-build|ninja|ninja-build|ninja-build|ninja-build|ninja|make|BUILDER_JOBS NINJAFLAGS NINJA_STATUS
+meson|Meson|Modern build system (uses Ninja)|meson|meson|meson|meson|meson|meson|meson|ninja,pkg-config,python3|MESON_BUILD_TYPE MESONFLAGS
+gcc|GCC toolchain|GNU C/C++ compiler|build-essential gcc g++|build-base gcc g++|base-devel gcc|gcc gcc-c++|gcc gcc-c++|gcc gcc-c++|gcc|make,binutils,pkg-config|CC CXX CFLAGS CXXFLAGS
+clang|Clang/LLVM|LLVM C/C++ compiler|clang lld|clang lld|clang lld|clang lld|clang lld|clang lld|clang|make,llvm,pkg-config|CC CXX CFLAGS CXXFLAGS
+pkg-config|pkg-config|Library metadata helper|pkg-config|pkgconf|pkgconf|pkgconf-pkg-config|pkg-config|pkg-config|pkg-config|gcc|PKG_CONFIG_PATH
+autotools|Autotools|autoconf, automake, libtool|autoconf automake libtool|autoconf automake libtool|autoconf automake libtool|autoconf automake libtool|autoconf automake libtool|autoconf automake libtool|autoreconf|make,gcc,pkg-config|ACLOCAL_PATH AUTOMAKE_OPTIONS
+source-tools|Source & archive tools|git, curl, tar, xz, zstd, patch, unzip|git curl tar xz-utils zstd patch unzip|git curl tar xz zstd patch unzip|git curl tar xz zstd patch unzip|git curl tar xz zstd patch unzip|git curl tar xz zstd patch unzip|git curl tar xz zstd patch unzip|git|*|BT_CLONE_DEPTH
+ccache|ccache|Compiler result cache|ccache|ccache|ccache|ccache|ccache|ccache|ccache|gcc|CCACHE_DIR CCACHE_MAXSIZE
+sccache|sccache|Shared compiler cache (Rust)|sccache|sccache|sccache|sccache|sccache|sccache|sccache|gcc|RUSTC_WRAPPER SCCACHE_CACHE_SIZE
+xcross|xcross|Build iOS/macOS binaries from SwiftPM on Linux|*|*|*|*|*|*|xcross|python3,pip,clang,lld,git|XCROSS_VERSION XCROSS_SDK_PATH XCROSS_TOOLSET XCROSS_BUILD_SYSTEM XCROSS_JOBS
+xtool|xtool|Swift-based iOS toolchain (macOS host)|*|*|*|*|*|*|xtool|swift,git,curl|XTOOL_PATH XTOOL_SWIFT_PATH XTOOL_IOS_SDK
+'
+
+SYSTUI_BT_KEYS='
+BT_JOBS|Parallel build jobs (make -j / ninja -j)|1
+MAKEFLAGS|Extra flags passed to make|
+CMAKE_GENERATOR|CMake generator|Unix Makefiles
+CMAKE_BUILD_TYPE|Default CMake build type|Release
+CMAKE_INSTALL_PREFIX|Default CMake install prefix|/usr/local
+BUILDER_JOBS|Ninja / meson jobs|1
+NINJAFLAGS|Extra ninja flags|
+NINJA_STATUS|Ninja progress format|[%f/%t] 
+MESON_BUILD_TYPE|Default meson setup buildtype|debugoptimized
+MESONFLAGS|Extra meson flags|
+CC|C compiler|gcc
+CXX|C++ compiler|g++
+CFLAGS|C compiler flags|-O2
+CXXFLAGS|C++ compiler flags|-O2
+PKG_CONFIG_PATH|Extra pkg-config search paths|
+ACLOCAL_PATH|Autoconf macro search path|
+AUTOMAKE_OPTIONS|Default automake options|foreign
+BT_CLONE_DEPTH|git clone --depth for source builds|1
+CCACHE_DIR|ccache cache directory|/var/cache/ccache
+CCACHE_MAXSIZE|ccache max size|5G
+RUSTC_WRAPPER|Rust compiler wrapper|sccache
+SCCACHE_CACHE_SIZE|sccache max size|10G
+XCROSS_VERSION|xcross PyPI version|latest
+XCROSS_SDK_PATH|Darwin Swift SDK bundle path|
+XCROSS_TOOLSET|SwiftPM toolset JSON path|
+XCROSS_BUILD_SYSTEM|xcross build system (swiftbuild/native)|native
+XCROSS_JOBS|xcross parallel jobs|1
+XTOOL_PATH|Path to the xtool binary|
+XTOOL_SWIFT_PATH|Swift toolchain path|
+XTOOL_IOS_SDK|iOS SDK path|
+'
+
+systui_bt_family() {
+    case "${PM:-}" in
+        apk) printf 'apk' ;; pacman) printf 'pacman' ;;
+        dnf|yum) printf 'dnf' ;; zypper) printf 'zypper' ;;
+        xbps) printf 'xbps' ;; *) printf 'apt' ;;
+    esac
+}
+
+declare -A SYSTUI_BT_ROWS=()
+systui_bt_index() {
+    local line tag
+    while IFS= read -r line; do
+        tag=${line%%|*}
+        [ -n "$tag" ] || continue
+        SYSTUI_BT_ROWS["$tag"]=$line
+    done <<EOF
+$SYSTUI_BT_CATALOG
+EOF
+}
+systui_bt_index
+
+systui_bt_row() { # <tag> -> prints the row
+    local row=${SYSTUI_BT_ROWS[$1]:-}
+    [ -n "$row" ] || return 1
+    printf '%s\n' "$row"
+}
+
+# Sets SYSTUI_BT_OUT to native package list (or '*' when unavailable).
+systui_bt_pkgs_of() {
+    local row col _family
+    row=${SYSTUI_BT_ROWS[$1]:-} || return 1
+    case "$(systui_bt_family)" in
+        apt) col=4 ;; apk) col=5 ;; pacman) col=6 ;;
+        dnf) col=7 ;; zypper) col=8 ;; xbps) col=9 ;;
+    esac
+    local IFS='|'; local -a f=(); read -ra f <<< "$row"
+    SYSTUI_BT_OUT=${f[col - 1]:-* }
+    [ "$SYSTUI_BT_OUT" != '*' ]
+}
+
+systui_bt_bin_of() {
+    local row=${SYSTUI_BT_ROWS[$1]:-} || return 1
+    local IFS='|'; local -a f=(); read -ra f <<< "$row"
+    SYSTUI_BT_OUT=${f[9]:-}
+}
+
+systui_bt_deps_of() {
+    local row=${SYSTUI_BT_ROWS[$1]:-} || return 1
+    local IFS='|'; local -a f=(); read -ra f <<< "$row"
+    SYSTUI_BT_OUT=${f[10]:-}
+}
+
+# --- configuration -----------------------------------------------------------
+
+declare -A SYSTUI_BT_CFG=()
+systui_bt_config_load() {
+    local line key value
+    [ -r "$SYSTUI_BT_CONF" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in ''|'#'*|*=*) ;; *) continue ;; esac
+        key=${line%%=*}; value=${line#*=}
+        value=${value#\"}; value=${value%\"}
+        SYSTUI_BT_CFG["$key"]=$value
+    done < "$SYSTUI_BT_CONF"
+}
+systui_bt_config_load
+
+systui_bt_config_get() { printf '%s\n' "${SYSTUI_BT_CFG[$1]:-$2}"; }
+
+systui_bt_config_set() { # <key> <value>
+    local key="$1" value="$2" line found=0 tmp out
+    case "$key" in *[!A-Za-z0-9_]*|'') return 2 ;; esac
+    for line in $SYSTUI_BT_KEYS; do
+        [ "${line%%|*}" = "$key" ] && found=1
+    done
+    [ "$found" -eq 1 ] || return 2
+    case "$value" in
+        *'$'*|*'`'*|*'\'*|*'"'*|*"'"*|*';'*|*'|'*|*'&'*|*'<'*|*'>'*|*'('*|*')'*) return 2 ;;
+    esac
+    mkdir -p "${SYSTUI_BT_CONF%/*}" "${SYSTUI_BT_PROFILE%/*}" || return 1
+    tmp="$SYSTUI_BT_CONF.tmp.$$"
+    {
+        if [ -r "$SYSTUI_BT_CONF" ]; then
+            while IFS= read -r line || [ -n "$line" ]; do
+                case "$line" in "$key="*) continue ;; esac
+                printf '%s\n' "$line"
+            done < "$SYSTUI_BT_CONF"
+        fi
+        printf '%s=%s\n' "$key" "$value"
+    } > "$tmp" || return 1
+    mv -f -- "$tmp" "$SYSTUI_BT_CONF" || return 1
+    SYSTUI_BT_CFG["$key"]=$value
+    out="$SYSTUI_BT_PROFILE.tmp.$$"
+    {
+        printf '# Generated by systui — Build utilities\n'
+        while IFS= read -r line; do
+            key=${line%%|*}
+            case "$key" in ''|*'|'*) continue ;; esac
+            [ -n "${SYSTUI_BT_CFG[$key]:-}" ] || continue
+            printf "export %s='%s'\n" "$key" "${SYSTUI_BT_CFG[$key]}"
+        done <<EOF
+$SYSTUI_BT_KEYS
+EOF
+    } > "$out" || return 1
+    chmod 0644 "$out" && mv -f -- "$out" "$SYSTUI_BT_PROFILE"
+}
+
+systui_bt_config_menu() {
+    local c key title def cur val
+    local -a opts=()
+    while IFS='|' read -r key title def; do
+        [ -n "$key" ] || continue
+        opts+=("$key" "$title (${SYSTUI_BT_CFG[$key]:-$def})")
+    done <<EOF
+$SYSTUI_BT_KEYS
+EOF
+    opts+=(back "Back")
+    c=$(tui_menu_no_tags "Build settings" "Saved in $SYSTUI_BT_CONF and exported by $SYSTUI_BT_PROFILE:" "${opts[@]}") || return 0
+    [ "$c" = back ] && return 0
+    title=''; def=''
+    while IFS='|' read -r key t d; do
+        [ "$key" = "$c" ] && { title=$t; def=$d; }
+    done <<EOF
+$SYSTUI_BT_KEYS
+EOF
+    cur=${SYSTUI_BT_CFG[$c]:-$def}
+    val=$(tui_input "$c" "$title\n\nDefault: $def" "$cur") || return 0
+    if systui_bt_config_set "$c" "$val"; then
+        tui_msg "Setting saved" "$c='$val'\n\nSaved in $SYSTUI_BT_CONF.\nOpen a new shell or source $SYSTUI_BT_PROFILE."
+    else
+        tui_msg "Invalid value" "Rejected value for $c. Avoid shell metacharacters."
+    fi
+}
+
+# --- dependency resolution ---------------------------------------------------
+
+systui_bt_requirement_pkgs() { # <requirement> -> native packages
+    local req="$1" fam; fam=$(systui_bt_family)
+    if declare -F systui_ioskit_pkg_for >/dev/null 2>&1; then
+        systui_ioskit_pkg_for "$req" "$fam" && return 0
+    fi
+    case "$req:$fam" in
+        python3:*) printf 'python3\n' ;;
+        pip:apt|pip:dnf|pip:zypper|pip:xbps) printf 'python3-pip\n' ;;
+        pip:apk) printf 'py3-pip\n' ;; pip:pacman) printf 'python-pip\n' ;;
+        llvm:*) printf 'llvm\n' ;; binutils:*) printf 'binutils\n' ;;
+    esac
+}
+
+systui_bt_dependency_pkgs() { # <tag> -> sets SYSTUI_BT_OUT
+    local req list='' out='' pkg
+    systui_bt_deps_of "$1"
+    list=${SYSTUI_BT_OUT//,/ }
+    for req in $list; do
+        [ "$req" != '*' ] || continue
+        pkg=$(systui_bt_requirement_pkgs "$req")
+        [ -n "$pkg" ] || continue
+        out="$out $pkg"
+    done
+    SYSTUI_BT_OUT=${out# }
+}
+
+systui_bt_installed() {
+    local bin
+    systui_bt_bin_of "$1"
+    bin=${SYSTUI_BT_OUT:-}
+    [ -n "$bin" ] || return 1
+    command -v "$bin" >/dev/null 2>&1
+}
+
+systui_bt_status() { systui_bt_installed "$1" && printf '[installed]' || printf '[missing]'; }
+
+systui_bt_native_install() {
+    local pkgs=''
+    local -a args=()
+    systui_bt_pkgs_of "$1" || { tui_msg "Unavailable" "No native package for '$1' under ${PM:-unknown}."; return 1; }
+    pkgs=$SYSTUI_BT_OUT
+    read -ra args <<< "$pkgs"
+    pm_install "${args[@]}"
+}
+
+systui_bt_install_deps() { # <tag>
+    local pkgs='' p=''
+    local -a missing=()
+    systui_bt_dependency_pkgs "$1"
+    pkgs=$SYSTUI_BT_OUT
+    for p in $pkgs; do
+        is_pkg_installed "$p" || missing+=("$p")
+    done
+    ((${#missing[@]})) || { printf 'Dependency check: all dependencies present.\n'; return 0; }
+    printf 'Installing dependencies: %s\n' "${missing[*]}"
+    pm_install "${missing[@]}"
+}
+
+systui_bt_pip_install() { # <package> [version]
+    local pkg="$1" ver="${2:-latest}"
+    local -a cmd=(python3 -m pip install --user)
+    command -v python3 >/dev/null 2>&1 || { tui_msg "Missing Python" "python3 is required."; return 1; }
+    python3 -m pip --version >/dev/null 2>&1 || { tui_msg "Missing pip" "python3-pip is required."; return 1; }
+    [ "$ver" = latest ] || cmd+=("$pkg==$ver")
+    [ "$ver" = latest ] && cmd+=("$pkg")
+    run_cmd "Install $pkg" "${cmd[@]}"
+}
+
+systui_bt_install_one() {
+    case "$1" in
+        xcross) systui_bt_pip_install xcross "$(systui_bt_config_get XCROSS_VERSION latest)" ;;
+        xtool)
+            if [ "$(uname -s)" != Darwin ]; then
+                tui_msg "xtool is macOS-hosted" \
+                    "xtool builds iOS apps with Xcode and Swift on macOS.\n\nInside a Linux guest you can configure paths for remote builds, but it cannot be installed here."
+                return 1
+            fi
+            run_cmd "Install xtool" sh -c 'curl -fsSL https://xtool.dev/install.sh | sh' ;;
+        *) systui_bt_native_install "$1" ;;
+    esac
+}
+
+systui_bt_remove_one() {
+    case "$1" in
+        xcross) python3 -m pip uninstall -y xcross ;;
+        xtool) tui_msg "xtool" "Remove the macOS installation of xtool on the host."; return 0 ;;
+        *) local pkgs=''; systui_bt_pkgs_of "$1" || return 1; pkgs=$SYSTUI_BT_OUT; pm_remove "$pkgs" ;;
+    esac
+}
+
+# --- menus -------------------------------------------------------------------
+
+systui_bt_report() { # <file>
+    local tag title desc row pkgs deps key t def
+    {
+        printf 'Build utilities — %s\n' "${PM:-unknown}"
+        printf 'Config: %s\nProfile: %s\n\n' "$SYSTUI_BT_CONF" "$SYSTUI_BT_PROFILE"
+        printf '%-14s %-22s %-12s %-34s %s\n' 'TOOL' 'TITLE' 'STATUS' 'PACKAGE' 'DEPENDENCIES'
+        while IFS='|' read -r tag title desc _rest; do
+            [ -n "$tag" ] || continue
+            row=${SYSTUI_BT_ROWS[$tag]:-}
+            local IFS='|'; local -a f=(); read -ra f <<< "$row"
+            pkgs=${f[3]}; deps=${f[10]}
+            printf '%-14s %-22s %-12s %-34s %s\n' "$tag" "$title" "$(systui_bt_status "$tag")" "$pkgs" "$deps"
+        done <<EOF
+$SYSTUI_BT_CATALOG
+EOF
+        printf '\nSettings:\n'
+        while IFS='|' read -r key t def; do
+            [ -n "$key" ] || continue
+            printf '  %-24s %s\n' "$key" "${SYSTUI_BT_CFG[$key]:-$def}"
+        done <<EOF
+$SYSTUI_BT_KEYS
+EOF
+    } > "$1"
+}
+
+systui_bt_count_installed() {
+    local n=0 tag
+    while IFS='|' read -r tag _rest; do
+        [ -n "$tag" ] || continue
+        systui_bt_installed "$tag" && n=$((n + 1))
+    done <<EOF
+$SYSTUI_BT_CATALOG
+EOF
+    printf '%s\n' "$n"
+}
+
+systui_bt_count_total() { grep -c '^[a-z0-9_-]*|' <<< "$SYSTUI_BT_CATALOG" || true; }
+
+menu_build_utilities() {
+    local c msg
+    while true; do
+        msg="Package manager: ${PM:-unknown}  ·  Tools: $(systui_bt_count_installed)/$(systui_bt_count_total) installed"
+        tui_capture_menu c tui_menu_no_tags "Build Utilities" \
+            "$msg$(tui_hint_line Open)" \
+            install      "Install multiple build tools (SPACE to select)" \
+            tools        "Manage an individual build tool" \
+            config       "Configure global build settings" \
+            dependencies "Dependency check and install missing dependencies" \
+            status       "Show all tools, packages and settings" \
+            back         "Back to System Configuration"
+        case "$c" in
+            install) menu_build_utilities_install ;;
+            tools) menu_build_utilities_list ;;
+            config) systui_bt_config_menu ;;
+            dependencies) menu_build_utilities_deps ;;
+            status)
+                local report="${SYSTUI_TMP:-/tmp}/systui-build-tools.txt"
+                systui_bt_report "$report"; tui_text "Build utilities" "$report" ;;
+            back|'') return 0 ;;
+        esac
+    done
+}
+
+menu_build_utilities_install() {
+    local c tag title desc p
+    local -a choices=() pkgargs=() special=()
+    while IFS='|' read -r tag title desc _rest; do
+        [ -n "$tag" ] || continue
+        if [ "$tag" = xcross ] || [ "$tag" = xtool ]; then
+            choices+=("$tag" "$title — $(systui_bt_status "$tag")" off)
+        else
+            systui_bt_pkgs_of "$tag" || continue
+            choices+=("$tag" "$title — $(systui_bt_status "$tag")" off)
+        fi
+    done <<EOF
+$SYSTUI_BT_CATALOG
+EOF
+    c=$(tui_check "Install build tools" "Select tools to install (SPACE toggles):" "${choices[@]}") || return 0
+    c=${c//\"/}
+    [ -n "${c// }" ] || return 0
+    for tag in $c; do
+        case "$tag" in
+            xcross|xtool) special+=("$tag") ;;
+            *) systui_bt_pkgs_of "$tag" || continue
+               local -a _more=(); read -ra _more <<< "$SYSTUI_BT_OUT"; pkgargs+=("${_more[@]}") ;;
+        esac
+    done
+    if ((${#pkgargs[@]})); then
+        local -a mapped=()
+        if declare -F local_pkg_map >/dev/null 2>&1; then
+            read -ra mapped <<< "$(local_pkg_map "${pkgargs[*]}")"
+        else
+            mapped=("${pkgargs[@]}")
+        fi
+        pm_install "${mapped[@]}"
+    fi
+    for tag in "${special[@]}"; do
+        tui_yesno "Install $tag" "Install $tag now?" && systui_bt_install_one "$tag"
+    done
+}
+
+menu_build_utilities_list() {
+    local c tag title desc
+    while true; do
+        local -a opts=()
+        while IFS='|' read -r tag title desc _rest; do
+            [ -n "$tag" ] || continue
+            opts+=("$tag" "$title — $(systui_bt_status "$tag")")
+        done <<EOF
+$SYSTUI_BT_CATALOG
+EOF
+        tui_capture_menu c tui_menu_no_tags "Build tools" \
+            "Select a tool to install, configure or remove:$(tui_hint_line Open)" \
+            "${opts[@]}" back "Back" || return $?
+        case "$c" in
+            back|'') return 0 ;;
+            *) systui_bt_menu_one "$c" ;;
+        esac
+    done
+}
+
+systui_bt_menu_one() {
+    local tag="$1" row title desc bin pkgs='' deps='' c ver
+    row=$(systui_bt_row "$tag") || return 1
+    local IFS='|'; local -a f=(); read -ra f <<< "$row"
+    title=${f[1]}; desc=${f[2]}; bin=${f[9]}; deps=${f[10]}
+    systui_bt_pkgs_of "$tag" && pkgs=$SYSTUI_BT_OUT || pkgs='unavailable natively'
+    ver=''
+    if systui_bt_installed "$tag"; then
+        ver=$("$bin" --version 2>/dev/null | head -n1 || :)
+    fi
+    while true; do
+        tui_capture_menu c tui_menu_no_tags "$title" \
+            "$desc\nStatus: $(systui_bt_status "$tag") ${ver}\nBinary: $bin\nPackages: $pkgs\nDependencies: $deps$(tui_hint_line Open)" \
+            install "Install / update $title" \
+            remove "Remove $title" \
+            configure "Configure $title" \
+            dependencies "Check and install missing dependencies" \
+            status "Show dependency and configuration details" \
+            back "Back"
+        case "$c" in
+            install) systui_bt_install_one "$tag" ;;
+            remove) tui_yesno "Remove $title" "Remove $title?" && systui_bt_remove_one "$tag" ;;
+            configure) systui_bt_tool_config_menu "$tag" ;;
+            dependencies) systui_bt_install_deps "$tag" ;;
+            status) systui_bt_tool_report "$tag" ;;
+            back|'') return 0 ;;
+        esac
+    done
+}
+
+systui_bt_tool_config_menu() {
+    local tag="$1" row keys='' c key title def cur val
+    row=$(systui_bt_row "$tag") || return 1
+    local IFS='|'; local -a f=(); read -ra f <<< "$row"; keys=${f[11]}
+    local -a opts=()
+    for key in $keys; do
+        def=''; title=''
+        while IFS='|' read -r k t d; do [ "$k" = "$key" ] && { def=$d; title=${t%% (*}; }; done <<EOF
+$SYSTUI_BT_KEYS
+EOF
+        opts+=("$key" "$title (${SYSTUI_BT_CFG[$key]:-$def})")
+    done
+    ((${#opts[@]})) || { tui_msg "Configuration" "No configurable settings for $tag."; return 0; }
+    opts+=(back "Back")
+    c=$(tui_menu_no_tags "$tag settings" "Stored in $SYSTUI_BT_CONF:" "${opts[@]}") || return 0
+    [ "$c" = back ] && return 0
+    def=''; title=''
+    while IFS='|' read -r k t d; do [ "$k" = "$c" ] && { def=$d; title=$t; }; done <<EOF
+$SYSTUI_BT_KEYS
+EOF
+    cur=${SYSTUI_BT_CFG[$c]:-$def}
+    val=$(tui_input "$c" "$title\n\nDefault: $def" "$cur") || return 0
+    systui_bt_config_set "$c" "$val" && tui_msg "Saved" "$c='$val'\n\nSource $SYSTUI_BT_PROFILE or open a new shell." ||
+        tui_msg "Invalid value" "Rejected value for $c."
+}
+
+systui_bt_tool_report() {
+    local tag="$1" file="${SYSTUI_TMP:-/tmp}/systui-bt-tool.txt" pkgs='' missing_pkgs='' key def
+    systui_bt_pkgs_of "$tag" && pkgs=$SYSTUI_BT_OUT || pkgs='(none for this family)'
+    systui_bt_dependency_pkgs "$tag"
+    local IFS=' '; local -a all=(); read -ra all <<< "$SYSTUI_BT_OUT"
+    local p
+    for p in "${all[@]}"; do
+        [ -n "$p" ] || continue
+        is_pkg_installed "$p" || missing_pkgs="$missing_pkgs $p"
+    done
+    {
+        printf 'Tool         : %s\n' "$tag"
+        printf 'Status       : %s\n' "$(systui_bt_status "$tag")"
+        printf 'Native pkgs  : %s\n' "$pkgs"
+        printf 'Dependencies : %s\n' "${all[*]}"
+        printf 'Missing deps : %s\n' "${missing_pkgs:-none}"
+        printf '\nSettings:\n'
+        for key in $(systui_bt_row "$tag" | cut -d'|' -f12); do
+            def=''
+            while IFS='|' read -r k t d; do [ "$k" = "$key" ] && def=$d; done <<EOF
+$SYSTUI_BT_KEYS
+EOF
+            printf '  %-24s %s\n' "$key" "${SYSTUI_BT_CFG[$key]:-$def}"
+        done
+        if [ "$tag" = xcross ] || [ "$tag" = xtool ]; then
+            printf '\nNote: %s\n' "$([ "$tag" = xtool ] && echo 'xtool runs on a macOS host with Xcode; configure paths here for remote builds.' || echo 'xcross installs from PyPI with python3 -m pip and needs a Darwin Swift SDK.')"
+        fi
+    } > "$file"
+    tui_text "$tag — details" "$file"
+}
+
+menu_build_utilities_deps() {
+    local c tag title desc file="${SYSTUI_TMP:-/tmp}/systui-bt-deps.txt" done=''
+    while true; do
+        c=$(tui_menu_no_tags "Dependency management" "Check and install dependencies for each build tool:" \
+            all "Check all tools and install missing dependencies" \
+            show "Show missing dependencies per tool" \
+            back "Back") || return 0
+        case "$c" in
+            show)
+                {
+                    while IFS='|' read -r tag title desc _rest; do
+                        [ -n "$tag" ] || continue
+                        systui_bt_dependency_pkgs "$tag"
+                        local IFS=' '; local -a list=(); read -ra list <<< "$SYSTUI_BT_OUT"
+                        local missing_deps='' p
+                        for p in "${list[@]}"; do
+                            [ -n "$p" ] || continue
+                            is_pkg_installed "$p" || missing_deps="$missing_deps $p"
+                        done
+                        printf '%-14s %s\n' "$tag" "${missing_deps:-all present}"
+                    done <<EOF
+$SYSTUI_BT_CATALOG
+EOF
+                } > "$file"
+                tui_text "Build dependencies" "$file" ;;
+            all)
+                while IFS='|' read -r tag title desc _rest; do
+                    [ -n "$tag" ] || continue
+                    case " $done " in *" $tag "*) continue ;; esac
+                    done="$done $tag"
+                    systui_bt_install_deps "$tag" || true
+                done <<EOF
+$SYSTUI_BT_CATALOG
+EOF
+                tui_msg "Dependencies" "Dependency check complete." ;;
+            back|'') return 0 ;;
+        esac
+    done
+}
+
+return 0 2>/dev/null || true

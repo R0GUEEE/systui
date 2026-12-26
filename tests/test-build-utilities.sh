@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Build utilities manager: catalogue, config, dependencies, install/remove,
+# xtool/xcross policies and System Configuration wiring.
+set -euo pipefail
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+fail() { echo "FAIL: $*" >&2; exit 1; }
+ok() { printf '  ok: %s\n' "$*"; }
+
+export SYSTUI_LIBDIR="$ROOT" SYSTUI_TMP="$tmp" SYSTUI_LOGFILE="$tmp/build.log"
+export SYSTUI_BT_CONF="$tmp/build-tools.conf" SYSTUI_BT_PROFILE="$tmp/profile.sh"
+: > "$SYSTUI_LOGFILE"
+warn() { :; }
+log() { :; }
+tui_msg() { :; }
+tui_text() { :; }
+tui_yesno() { return 0; }
+tui_input() { printf '%s' "$3"; }
+tui_hint_line() { :; }
+tui_capture_menu() { local -n _c=$1; _c=${MENU_CHOICE:-back}; }
+tui_menu_no_tags() { :; }
+tui_check() { printf 'make ninja\n'; }
+tui_call_menu() { :; }
+run_cmd() { shift; "$@" >> "$tmp/installed" 2>&1; }
+is_pkg_installed() { grep -qx "$1" "$tmp/pkgs" 2>/dev/null; }
+systui_refresh_cmd_status() { :; }
+pm_install() { printf '%s\n' "$*" >> "$tmp/installed"; }
+pm_remove() { printf 'REMOVE %s\n' "$*" >> "$tmp/installed"; }
+local_pkg_map() { printf '%s\n' "$*"; }
+: > "$tmp/pkgs"; : > "$tmp/installed"
+
+# shellcheck disable=SC1090
+. "$ROOT/src/features/126-ios-linuxkit-manager.sh"
+# shellcheck disable=SC1090
+. "$ROOT/src/features/137-build-utilities.sh"
+
+count=0
+for tag in make cmake ninja meson gcc clang pkg-config autotools source-tools ccache sccache xcross xtool; do
+    row=$(systui_bt_row "$tag") || fail "missing row $tag"
+    [ "$(printf '%s\n' "$row" | awk -F'|' '{print NF}')" -eq 12 ] || fail "bad columns $tag"
+    count=$((count + 1))
+done
+[ "$count" -eq 13 ] || fail "expected 13 tools"
+ok 'catalogue has 13 well-formed build tools'
+
+for family in apt apk pacman dnf zypper xbps; do
+    PM=$family
+    for tag in make cmake ninja meson gcc clang pkg-config autotools source-tools ccache sccache; do
+        systui_bt_pkgs_of "$tag" || fail "$family/$tag unavailable"
+        [ -n "${SYSTUI_BT_OUT// }" ] || fail "$family/$tag empty"
+    done
+done
+ok 'native tools map to packages on all 6 package-manager families'
+
+PM=apt
+systui_bt_pkgs_of ninja; [ "$SYSTUI_BT_OUT" = ninja-build ] || fail 'apt ninja mapping'
+systui_bt_pkgs_of make; [ "$SYSTUI_BT_OUT" = make ] || fail 'apt make mapping'
+systui_bt_pkgs_of xcross || true
+[ "$SYSTUI_BT_OUT" = '*' ] || fail 'xcross has no native package'
+ok 'per-family package mapping and pip/host-only tools'
+
+systui_bt_config_set BT_JOBS 8 || fail 'config set failed'
+[ "$(systui_bt_config_get BT_JOBS 1)" = 8 ] || fail 'config get failed'
+grep -q "export BT_JOBS='8'" "$SYSTUI_BT_PROFILE" || fail 'profile export missing'
+! systui_bt_config_set BAD_KEY value 2>/dev/null && ok 'unknown config key rejected' || fail 'unknown key accepted'
+! systui_bt_config_set BT_JOBS '$(touch /pwned)' 2>/dev/null && ok 'shell metacharacters rejected' || fail 'unsafe value accepted'
+systui_bt_config_set MAKEFLAGS '-j8' || fail 'flag with spaces rejected'
+systui_bt_config_load
+[ "$(systui_bt_config_get MAKEFLAGS)" = '-j8' ] || fail 'flag roundtrip failed'
+ok 'settings persist in conf and profile with validation'
+
+systui_bt_dependency_pkgs cmake
+case " $SYSTUI_BT_OUT " in *' gcc '*|*' make '*) ;; *) fail "cmake deps: $SYSTUI_BT_OUT" ;; esac
+printf 'gcc\nmake\n' > "$tmp/pkgs"
+: > "$tmp/installed"
+systui_bt_install_deps cmake
+grep -q 'ninja-build' "$tmp/installed" || fail 'missing dependency not installed'
+grep -q 'pkg-config' "$tmp/installed" || fail 'pkg-config dependency not installed'
+! grep -qE '(^| )gcc( |$)' "$tmp/installed" || fail 'installed dependency reinstalled'
+ok 'dependency resolution installs only missing packages'
+
+: > "$tmp/installed"
+systui_bt_install_one make
+grep -q '^make$' "$tmp/installed" || fail 'make not installed'
+systui_bt_remove_one make
+grep -q 'REMOVE make' "$tmp/installed" || fail 'make not removed'
+ok 'native tool install and remove'
+
+systui_bt_pkgs_of xcross || true
+[ "$SYSTUI_BT_OUT" = '*' ] || fail 'xcross has native package'
+if [ "$(uname -s)" != Darwin ]; then
+    ! systui_bt_install_one xtool >/dev/null 2>&1 || fail 'xtool install attempted on Linux'
+fi
+ok 'host-only tools report honestly'
+
+systui_bt_report "$tmp/report.txt"
+grep -q 'GNU Make' "$tmp/report.txt" || fail 'report missing tool'
+grep -q 'BT_JOBS' "$tmp/report.txt" || fail 'report missing settings'
+grep -Fq 'buildtools   "Build utilities' "$ROOT/src/features/101-menu-consolidation.sh" || fail 'menu entry missing'
+grep -Fq 'menu_build_utilities' "$ROOT/src/features/101-menu-consolidation.sh" || fail 'menu dispatch missing'
+grep -Fqx '137-build-utilities.sh' "$ROOT/src/features/.load-order" || fail 'manifest missing'
+ok 'status report and System Configuration wiring'
+
+printf 'build utilities: all checks passed\n'

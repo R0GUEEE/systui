@@ -48,6 +48,7 @@ menu_sysconfig() {
             users        "Users, sudo, passwords and SSH keys" \
             storage      "Storage, mounts, filesystems and SMART" \
             desktop      "Desktop environments, display managers and utilities" \
+            buildtools   "Build utilities — make, cmake, ninja, xcross, xtool" \
             back         "Back to main menu" || return $?
         case "$c" in
             system)       tui_call_menu menu_sysconfig_basics "System basics" ;;
@@ -63,6 +64,11 @@ menu_sysconfig() {
                               tui_call_menu menu_desktop_environments "Desktop Environments"
                           else
                               tui_msg "Unavailable" "Desktop environments module is not loaded."
+                          fi ;;
+            buildtools)   if declare -F menu_build_utilities >/dev/null 2>&1; then
+                              tui_call_menu menu_build_utilities "Build Utilities"
+                          else
+                              tui_msg "Unavailable" "Build utilities module is not loaded."
                           fi ;;
             back|'') return 0 ;;
         esac
