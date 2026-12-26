@@ -318,8 +318,8 @@ rootfs_source_arch() {
             ;;
         arm64|armhf)
             case "$arch" in
-                arm64) url="http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz" ;;
-                *)     url="http://os.archlinuxarm.org/os/ArchLinuxARM-armv7-latest.tar.gz" ;;
+                arm64) url="https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz" ;;
+                *)     url="https://archlinuxarm.org/os/ArchLinuxARM-armv7-latest.tar.gz" ;;
             esac
             ;;
         *)
@@ -684,8 +684,8 @@ rootfs_download_official_url() { # <distro> <release> <arch>
         arch)
             case "$arch" in
                 amd64) printf '%s\n' "https://geo.mirror.pkgbuild.com/iso/latest/archlinux-bootstrap-x86_64.tar.zst" ;;
-                arm64) printf '%s\n' "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz" ;;
-                armhf) printf '%s\n' "http://os.archlinuxarm.org/os/ArchLinuxARM-armv7-latest.tar.gz" ;;
+                arm64) printf '%s\n' "https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz" ;;
+                armhf) printf '%s\n' "https://archlinuxarm.org/os/ArchLinuxARM-armv7-latest.tar.gz" ;;
                 *) return 1 ;;
             esac ;;
         void)

@@ -5,6 +5,21 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.35.0 — 2026-12-26
+
+### Rootfs sources — verified download hosts
+
+- **Arch Linux ARM now uses HTTPS hosts with valid certificates.**
+  `os.archlinuxarm.org` and `mirror.archlinuxarm.org` fail TLS hostname
+  verification; `https://archlinuxarm.org` and
+  `https://ca.us.mirror.archlinuxarm.org` both work. Updated the default
+  mirror, URL candidate lists, legacy URL rewrites and all hardcoded download
+  sources across the feature stack.
+- **openSUSE Tumbleweed ARM64 repository corrected.** The `/ports/<arch>/`
+  rewrite was being applied to Tumbleweed, where that path does not exist;
+  it now applies only to Leap.
+- Tests cover the new Arch Linux ARM candidates and all pass.
+
 ## 1.34.0 — 2026-12-26
 
 ### Python GUI — friendlier

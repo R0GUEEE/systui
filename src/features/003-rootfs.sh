@@ -4451,7 +4451,7 @@ user creation). Install on the host first if you haven't:
         arch)
             case "$arch" in
                 riscv64) def_mirror="https://archriscv.felixc.at" ;;
-                arm64|aarch64|armhf|armv7*) def_mirror="https://mirror.archlinuxarm.org" ;;
+                arm64|aarch64|armhf|armv7*) def_mirror="https://archlinuxarm.org" ;;
                 *) def_mirror="https://geo.mirror.pkgbuild.com" ;;
             esac ;;
         fedora) def_mirror="https://dl.fedoraproject.org/pub/fedora/linux" ;;
@@ -5551,14 +5551,16 @@ build_opensuse() { # distro release debarch mirror target pkgs
     # The repository path for a port lives under /ports/<arch>/, not under the
     # x86_64 tree: zypper happily adds the x86_64 repo to an aarch64 rootfs and
     # then fails to install anything (or installs nothing and reports success).
-    case "$suse_arch" in
-        aarch64|armv7hl|riscv64)
-            case "$repo" in
-                */ports/*) ;;
-                https://download.opensuse.org/*|http://download.opensuse.org/*)
-                    repo="${repo/download.opensuse.org\//download.opensuse.org/ports/$suse_arch/}" ;;
-            esac ;;
-    esac
+    if [ "$distro" != tumbleweed ]; then
+        case "$suse_arch" in
+            aarch64|armv7hl|riscv64)
+                case "$repo" in
+                    */ports/*) ;;
+                    https://download.opensuse.org/*|http://download.opensuse.org/*)
+                        repo="${repo/download.opensuse.org\//download.opensuse.org/ports/$suse_arch/}" ;;
+                esac ;;
+        esac
+    fi
     if [ "$repo" = "$mirror" ]; then
         log "rootfs: openSUSE $distro repository: $repo"
     fi

@@ -1309,7 +1309,7 @@ debian;Debian — Linux Containers image;lxc;debian;
 fedora;Fedora — Linux Containers image;lxc;fedora;
 rocky;Rocky Linux — Linux Containers image;lxc;rockylinux;
 arch;Arch Linux — Linux Containers image;lxc;archlinux;
-archarm;Arch Linux ARM — official latest tarball;direct;http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz;
+archarm;Arch Linux ARM — official latest tarball;direct;https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz;
 void;Void Linux — official ROOTFS (glibc);index;https://repo-default.voidlinux.org/live/current/;^void-aarch64-ROOTFS-[0-9][0-9.]*[.]tar[.]xz$
 gentoo;Gentoo — official stage3 (openrc);index;https://distfiles.gentoo.org/releases/arm64/autobuilds/current-stage3-arm64-openrc/;^stage3-arm64-openrc-[0-9][0-9]*T[0-9][0-9]*Z[.]tar[.]xz$
 opensuse;openSUSE Tumbleweed — official ARM rootfs;index;https://download.opensuse.org/ports/aarch64/tumbleweed/appliances/;^openSUSE-Tumbleweed-[0-9][0-9]*[.]aarch64[.]tar[.]xz$

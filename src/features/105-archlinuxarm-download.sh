@@ -12,22 +12,23 @@
 systui_archlinuxarm_rewrite_url() { # <url> <base>
     local url="$1" base="$2" path
     case "$url" in
-        http://mirror.archlinuxarm.org/*|https://mirror.archlinuxarm.org/*)
-            path=${url#*://mirror.archlinuxarm.org}
+        *://mirror.archlinuxarm.org/*|*://os.archlinuxarm.org/*)
+            path=/${url#*archlinuxarm.org/}
             printf '%s%s\n' "$base" "$path"
             ;;
         *) printf '%s\n' "$url" ;;
     esac
 }
 
-# The full candidate list for an Arch Linux ARM URL: the official rootfs host
-# first (plain HTTP is what upstream publishes), then the HTTPS mirror that
-# presents a valid certificate for its own name.
+# The full candidate list for an Arch Linux ARM URL: the official HTTPS host
+# first, then the regional HTTPS mirror. Both verify cleanly; os.archlinuxarm.org
+# and mirror.archlinuxarm.org have a certificate hostname mismatch.
 systui_archlinuxarm_url_candidates() { # <url>
     local url="$1"
     case "$url" in
-        http://mirror.archlinuxarm.org/*|https://mirror.archlinuxarm.org/*)
-            systui_archlinuxarm_rewrite_url "$url" 'https://os.archlinuxarm.org'
+        http://mirror.archlinuxarm.org/*|https://mirror.archlinuxarm.org/*|\
+        http://os.archlinuxarm.org/*|https://os.archlinuxarm.org/*)
+            systui_archlinuxarm_rewrite_url "$url" 'https://archlinuxarm.org'
             systui_archlinuxarm_rewrite_url "$url" 'https://ca.us.mirror.archlinuxarm.org'
             ;;
         *)

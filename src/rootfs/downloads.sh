@@ -122,7 +122,7 @@ systui_dl_mirror_join() { # <mirror> <distro> <release> <arch>
 # for the same repository namespace.  Order is significant: the configured
 # mirror first, then canonical hosts.
 SYSTUI_DL_ALPINE_HOST="dl-cdn.alpinelinux.org"
-SYSTUI_DL_ALARM_CANONICAL="https://os.archlinuxarm.org"
+SYSTUI_DL_ALARM_CANONICAL="https://archlinuxarm.org"
 SYSTUI_DL_ALARM_TLS_CANONICAL="https://ca.us.mirror.archlinuxarm.org"
 
 # Generic (mirror-agnostic) candidate list. Distro-specific rewrites (Arch
@@ -148,12 +148,12 @@ systui_dl_url_candidates() { # <url>
     local url="${1:-}" rest
     [ -n "$url" ] || return 1
     case "$url" in
-        http://mirror.archlinuxarm.org/*|https://mirror.archlinuxarm.org/*)
+        *://mirror.archlinuxarm.org/*|*://os.archlinuxarm.org/*)
             if declare -F systui_archlinuxarm_url_candidates >/dev/null 2>&1; then
                 systui_archlinuxarm_url_candidates "$url"
                 return 0
             fi
-            rest="${url#*://$SYSTUI_DL_KNOWN_BAD_TLS_HOSTS}"
+            rest="/${url#*archlinuxarm.org/}"
             printf '%s%s\n' "$SYSTUI_DL_ALARM_CANONICAL" "$rest"
             printf '%s%s\n' "$SYSTUI_DL_ALARM_TLS_CANONICAL" "$rest"
             return 0 ;;

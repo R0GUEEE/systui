@@ -54,7 +54,7 @@ rootfs_download_official_url() { # <distro> <release> <arch>
             file=$(printf '%s\n' "$html" | grep -oE "alpine-minirootfs-[0-9.]+-${native_arch}\\.tar\\.gz" | sort | tail -1)
             [ -n "$file" ] || return 1; printf '%s/%s\n' "$base" "$file" ;;
         arch)
-            case "$arch" in amd64) printf '%s\n' "https://geo.mirror.pkgbuild.com/iso/latest/archlinux-bootstrap-x86_64.tar.zst" ;; arm64) printf '%s\n' "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz" ;; armhf) printf '%s\n' "http://os.archlinuxarm.org/os/ArchLinuxARM-armv7-latest.tar.gz" ;; *) return 1 ;; esac ;;
+            case "$arch" in amd64) printf '%s\n' "https://geo.mirror.pkgbuild.com/iso/latest/archlinux-bootstrap-x86_64.tar.zst" ;; arm64) printf '%s\n' "https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz" ;; armhf) printf '%s\n' "https://archlinuxarm.org/os/ArchLinuxARM-armv7-latest.tar.gz" ;; *) return 1 ;; esac ;;
         void)
             case "$arch" in amd64) native_arch=x86_64 ;; arm64) native_arch=aarch64 ;; armhf) native_arch=armv7l ;; i386) native_arch=i686 ;; riscv64) native_arch=riscv64 ;; *) return 1 ;; esac
             base="https://repo-default.voidlinux.org/live/current"

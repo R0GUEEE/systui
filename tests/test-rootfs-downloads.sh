@@ -107,7 +107,7 @@ check "candidates for a plain URL are just that URL" bash -c '
 check "candidates repair the Arch Linux ARM hostname over http and https" bash -c '
     . "$1"
     out=$(systui_dl_url_candidates "https://mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz")
-    printf "%s\n" "$out" | grep -qx "https://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"
+    printf "%s\n" "$out" | grep -qx "https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"
     printf "%s\n" "$out" | grep -qx "https://ca.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"
 ' _ "$MODULE"
 
@@ -239,7 +239,7 @@ check "pick_latest returns non-zero when nothing matches" bash -c '
 # --- 105 remains a standalone URL policy ------------------------------------
 check "105's candidate policy still works without downloads.sh" bash -c '
     (. "$1"; out=$(systui_archlinuxarm_url_candidates "https://mirror.archlinuxarm.org/os/x.tar.gz");
-     printf "%s\n" "$out" | grep -qx "https://os.archlinuxarm.org/os/x.tar.gz")
+     printf "%s\n" "$out" | grep -qx "https://archlinuxarm.org/os/x.tar.gz")
 ' _ "$F105"
 
 # --- the builders use the shared helpers ------------------------------------

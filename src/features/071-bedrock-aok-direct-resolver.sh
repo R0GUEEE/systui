@@ -35,7 +35,7 @@ bedrock_aok_catalog_recipe() { # <stratum>
         openeuler)   printf 'lxc:openeuler:24.03\n' ;;
         opensuse)    printf 'lxc:opensuse:tumbleweed\n' ;;
         archlinux)   printf 'lxc:archlinux:current\n' ;;
-        arch)        printf 'fixed:http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz\n' ;;
+        arch)        printf 'fixed:https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz\n' ;;
         void)        printf 'lxc:voidlinux:current\n' ;;
         gentoo)      printf 'disc:gentoo\n' ;;
         amazonlinux) printf 'lxc:amazonlinux:2023\n' ;;

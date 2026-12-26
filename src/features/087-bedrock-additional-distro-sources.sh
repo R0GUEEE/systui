@@ -67,7 +67,7 @@ bedrock_aok_extra_builtin_urls() { # <tag>
         arch)
             a=$(bedrock_aok_extra_arch arch) || return 1
             [ "$a" = aarch64 ] || return 1
-            printf 'http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz\n'
+            printf 'https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz\n'
             ;;
         *) return 1 ;;
     esac
