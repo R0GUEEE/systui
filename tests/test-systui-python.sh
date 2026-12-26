@@ -163,4 +163,61 @@ PYEOF
 grep -q 'keys and mouse' "$tmp/help.out" || fail 'help legend missing'
 ok 'help screen lists keys and mouse controls'
 
+# Quick-jump palette across all loaded menu_* functions
+python3 - "$tmp/palette.out" <<'PYEOF'
+import os, pty, re, select, subprocess, sys, time
+out = sys.argv[1]
+master, slave = pty.openpty()
+p = subprocess.Popen([sys.executable, '/root/systui/src/python/systui_python.py'],
+                     stdin=slave, stdout=slave, stderr=slave,
+                     env={**os.environ, 'TERM': 'xterm', 'SYSTUI_LIBDIR': '/root/systui'})
+os.close(slave)
+data, end = b'', time.time() + 200
+while time.time() < end and b'System Health' not in data:
+    if select.select([master], [], [], 0.3)[0]:
+        try: data += os.read(master, 65536)
+        except OSError: break
+    if p.poll() is not None: break
+if b'System Health' not in data:
+    open(out, 'wb').write(data); p.terminate(); p.wait(); sys.exit(1)
+os.write(master, b':')
+time.sleep(0.6)
+os.write(master, b'/menu_health\r')
+time.sleep(0.8)
+os.write(master, b'\r')
+end = time.time() + 30
+while time.time() < end and b'Quick Jump' not in data:
+    if select.select([master], [], [], 0.3)[0]:
+        try: data += os.read(master, 65536)
+        except OSError: break
+    if p.poll() is not None: break
+if b'Quick Jump' not in data:
+    open(out, 'wb').write(data); p.terminate(); p.wait(); sys.exit(2)
+end = time.time() + 60
+while time.time() < end and b'Scan system health' not in data:
+    if select.select([master], [], [], 0.3)[0]:
+        try: data += os.read(master, 65536)
+        except OSError: break
+    if p.poll() is not None: break
+if b'Scan system health' not in data:
+    open(out, 'wb').write(data); p.terminate(); p.wait(); sys.exit(3)
+os.write(master, b'\x1b')
+time.sleep(0.6)
+os.write(master, b'q')
+time.sleep(0.5)
+os.write(master, b'q')
+end = time.time() + 20
+while time.time() < end and p.poll() is None:
+    if select.select([master], [], [], 0.2)[0]:
+        try: data += os.read(master, 65536)
+        except OSError: break
+if p.poll() is None: p.terminate()
+rc = p.wait(timeout=5)
+open(out, 'wb').write(data)
+sys.exit(rc)
+PYEOF
+[ "$?" -eq 0 ] || fail 'quick-jump palette'
+grep -q 'Quick Jump' "$tmp/palette.out" || fail 'palette did not appear'
+ok 'quick-jump palette searches and opens any project menu'
+
 printf 'systui-python: all checks passed\n'

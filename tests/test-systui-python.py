@@ -42,6 +42,8 @@ b.start()
 status = b.status or {}
 assert status.get("version") == sp.version(), status
 assert int(status.get("features", 0)) > 100, status
+menus = b.menus()
+assert len(menus) > 100 and "menu_health" in menus and "menu_ish_aok_tools" in menus, len(menus)
 assert b.call("menu_ish_aok_tools", "iSH-AOK Tools") == 0
 try:
     b.call("bad;name", "evil")

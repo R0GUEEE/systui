@@ -5,6 +5,19 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.31.0 — 2026-12-25
+
+### Python front door — quick-jump palette
+
+- **`:` or Ctrl-P opens a quick-jump palette** that searches all 142 loaded
+  `menu_*` functions from the Bash feature stack and opens the selected menu
+  directly. It uses the same Python menu widget as the dialog renderer, with
+  `/` filtering, mouse and keyboard navigation.
+- The bridge gains a `functions` request to expose loaded menu functions;
+  Python menu results are captured without writing to stderr.
+- **Tests:** `tests/test-systui-python.py` checks the function list;
+  `tests/test-systui-python.sh` searches for `menu_health` and opens it.
+
 ## 1.30.0 — 2026-12-25
 
 ### Python front door — help/legend screen

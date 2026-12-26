@@ -58,9 +58,10 @@ systui-python --version         # print the version
 ```
 
 Up/Down (or j/k) move, Enter opens a section with the regular `systui` dialog
-menus, `/` filters menus and lists by name or description, `?` or `h` opens a
-scrollable help/legend screen listing every key and mouse control, `r`
-refreshes status, and `q` or Esc quits. Mouse wheel scrolls and clicking a row selects it;
+menus, `/` filters menus and lists by name or description, `:` or Ctrl-P opens a
+quick-jump palette that searches all 142 loaded `menu_*` functions and opens
+any of them directly, `?` or `h` opens a scrollable help/legend screen listing
+every key and mouse control, `r` refreshes status, and `q` or Esc quits. Mouse wheel scrolls and clicking a row selects it;
 double-clicking a row opens it. Dialog screens also show clickable `[ OK ]`
 and `[ Cancel ]` (or `[ Yes ]`/`[ No ]`) buttons in the footer. Clicking a
 button accepts or dismisses it; Tab and Shift-Tab move keyboard focus between

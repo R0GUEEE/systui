@@ -21,6 +21,7 @@ import os
 import shlex
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 
 import systui_dialog
@@ -58,6 +59,7 @@ Front door (this screen)
   Up / Down / j / k   move between sections
   Enter               open the selected section
   /                   filter sections by name, tag or description
+  : or Ctrl-P         quick-jump palette (search all project menus)
   Esc                 clear the filter, or quit when empty
   r                   refresh detected runtime status
   ? or h              show this help screen
@@ -168,6 +170,13 @@ class Bridge:
         self.status = dict(item.split("=", 1) for item in fields if "=" in item)
         return self.status
 
+    def menus(self) -> list[str]:
+        """All menu_* functions loaded by the Bash feature stack."""
+        line = self._request("functions")
+        if not line.startswith("FUNCTIONS "):
+            raise RuntimeError(f"unexpected functions reply: {line}")
+        return [name for name in line[len("FUNCTIONS "):].split() if name.isidentifier()]
+
     def call(self, function: str, label: str) -> int:
         if not function.isidentifier():
             raise ValueError(f"unsafe menu function: {function}")
@@ -274,8 +283,31 @@ class FrontDoor:
         if self.message:
             scr.put(height - 3, 1, " " + self.message[: width - 2])
         scr.put(height - 2, 1, "─" * (width - 2))
-        scr.put(height - 1, 1, " [/] filter  [?] help  [Up/Down] move  [Enter] open  [r] refresh  [q/Esc] quit")
+        scr.put(height - 1, 1, " [/] filter  [Ctrl-P] jump  [?] help  [Enter] open  [r] refresh  [q/Esc] quit")
         scr.refresh()
+
+    def palette(self) -> str | None:
+        """Searchable quick-jump across every menu_* function in the stack.
+
+        Uses the same menu widget as the dialog renderer so mouse, keyboard,
+        filter and scrolling behaviour match every other menu in the project.
+        """
+        names = self.bridge.menus()
+        args = ["Quick Jump", "24", "80", "14"]
+        for name in names:
+            args += [name, name[len("menu_"):].replace("_", " ").title()]
+        self._jump_target = None
+        original_result = systui_dialog.result
+        try:
+            systui_dialog.result = lambda text: setattr(self, "_jump_target", text.strip())
+            rc = systui_dialog.list_widget(
+                systui_dialog.Screen(),
+                {"title": f"systui {version()} · Quick Jump", "backtitle": "", "no_tags": False},
+                "menu", args,
+            )
+        finally:
+            systui_dialog.result = original_result
+        return None if rc == 255 else self._jump_target
 
     def show_help(self) -> None:
         self.leave()
@@ -326,6 +358,16 @@ class FrontDoor:
                     self.selected = (self.selected - 1) % max(1, len(shown))
                 elif key in (curses.KEY_DOWN, ord("j")):
                     self.selected = (self.selected + 1) % max(1, len(shown))
+                elif key in (ord(":"), 16):  # ':' or Ctrl-P
+                    target = self.palette()
+                    if target:
+                        self.leave()
+                        try:
+                            rc = self.bridge.call(target, target[len("menu_"):].replace("_", " ").title())
+                            self.message = "" if rc == 0 else f"{target} returned status {rc}"
+                        except RuntimeError as exc:
+                            self.message = str(exc)
+                        self.enter()
                 elif key in (ord("?"), ord("h")):
                     self.show_help()
                 elif key in (ord("r"), ord("R")):

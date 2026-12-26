@@ -34,9 +34,6 @@ def run_widget(args: list[str], keys: bytes, stdout_file=None) -> tuple[int, str
     os.close(slave)
     if stdout_file:
         out.close()
-    time.sleep(0.25)
-    if keys:
-        os.write(master, keys)
     data, end = b"", time.time() + 10
     while time.time() < end:
         if select.select([master], [], [], 0.2)[0]:
@@ -49,6 +46,16 @@ def run_widget(args: list[str], keys: bytes, stdout_file=None) -> tuple[int, str
                 break
         if p.poll() is not None:
             break
+        if keys and any(w in data for w in (b"System Health", b"Choose", b"Pick", b"Value", b"Secret", b"Continue?", b"Hello", b"line one", b"Working", b"alpha")):
+            os.write(master, keys)
+            keys = b""
+    if keys:
+        os.write(master, keys)
+    end = time.time() + 5
+    while time.time() < end and p.poll() is None:
+        if select.select([master], [], [], 0.1)[0]:
+            try: data += os.read(master, 65536)
+            except OSError: break
     try:
         err = p.communicate(timeout=3)[1].decode(errors="replace")
     except subprocess.TimeoutExpired:

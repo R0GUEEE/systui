@@ -71,6 +71,13 @@ while IFS= read -r -u 4 _cmd || [ -n "$_cmd" ]; do
                 "${INIT:-unknown}" "${PM:-unknown}" "${DISTRO:-unknown}" \
                 "${LOGFILE:-unknown}" "$_feature_count" >&"$REPLY_FD"
             ;;
+        functions)
+            _menus=()
+            while IFS= read -r _name; do
+                case "$_name" in menu_*) _menus+=("$_name") ;; esac
+            done < <(declare -F | awk '{print $3}' | sort -u)
+            printf 'FUNCTIONS %s\n' "${_menus[*]}" >&"$REPLY_FD"
+            ;;
         call:*)
             _fn=${_cmd#call:}
             _fn=${_fn%%:*}
