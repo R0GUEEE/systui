@@ -128,11 +128,11 @@ with tempfile.TemporaryDirectory() as td:
     check(rc == 1, "empty filter result cancels cleanly")
 
     # Mouse wheel and click (SGR sequences with TERM=xterm)
-    rc, err, _ = run_widget(menu, b"\x1b[<65;5;7M\r")
+    rc, err, _ = run_widget(menu, b"\x1b[<65;5;8M\r")
     check(rc == 0 and err == "beta", "mouse wheel down moves the selection")
-    rc, err, _ = run_widget(menu, b"\x1b[<0;5;8M\r")
+    rc, err, _ = run_widget(menu, b"\x1b[<0;5;9M\r")
     check(rc == 0 and err == "beta", "mouse click selects a row")
-    rc, err, _ = run_widget(menu, b"\x1b[<0;5;7M")
+    rc, err, _ = run_widget(menu, b"\x1b[<0;5;8M")
     check(rc == 0 and err == "alpha", "mouse click on a menu row selects it")
 
     # Clickable OK / Cancel footer buttons (SGR mouse coords are 1-based)

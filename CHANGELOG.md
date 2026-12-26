@@ -5,6 +5,21 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.32.0 — 2026-12-25
+
+### Python front door — visual polish
+
+- **Framed panels and a colour palette** in `systui_dialog.py` and the Python
+  front door: banner header, unicode frame borders, a `▸` selection marker,
+  highlighted active row, muted footer hints, and styled `[ OK ]`/`[ Cancel ]`
+  buttons (primary button filled, focused button highlighted).
+- **Runtime sidebar** on the front door for terminals 88 columns or wider,
+  showing detected runtime, init, package manager, distro, feature count,
+  log file and a compact key legend.
+- Narrow terminals keep the single-column layout; all colour pairs fall back
+  to attributes when the terminal has fewer than eight colours.
+- **Tests:** updated header assertion and all existing interaction checks.
+
 ## 1.31.0 — 2026-12-25
 
 ### Python front door — quick-jump palette

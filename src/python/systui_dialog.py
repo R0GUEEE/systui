@@ -87,9 +87,13 @@ class Screen:
         try:
             curses.start_color()
             curses.use_default_colors()
-            curses.init_pair(1, curses.COLOR_CYAN, -1)
-            curses.init_pair(2, curses.COLOR_BLACK, curses.COLOR_CYAN)
-            curses.init_pair(3, curses.COLOR_GREEN, -1)
+            curses.init_pair(1, curses.COLOR_CYAN, -1)     # accent
+            curses.init_pair(2, curses.COLOR_BLACK, curses.COLOR_CYAN)   # highlight
+            curses.init_pair(3, curses.COLOR_GREEN, -1)    # ok / good
+            curses.init_pair(4, curses.COLOR_YELLOW, -1)   # warn / focus
+            curses.init_pair(5, curses.COLOR_BLACK, curses.COLOR_WHITE)  # primary button
+            curses.init_pair(6, curses.COLOR_MAGENTA, -1)  # border
+            curses.init_pair(7, curses.COLOR_BLUE, -1)           # muted
         except curses.error:
             pass
 
@@ -121,46 +125,75 @@ class Screen:
     def highlight(self) -> int:
         return curses.color_pair(2) if curses.has_colors() else curses.A_REVERSE
 
+    def good(self) -> int:
+        return curses.color_pair(3) if curses.has_colors() else curses.A_BOLD
+
+    def warn(self) -> int:
+        return curses.color_pair(4) if curses.has_colors() else curses.A_BOLD
+
+    def muted(self) -> int:
+        return curses.color_pair(7) if curses.has_colors() else curses.A_DIM
+
+    def border(self) -> int:
+        return curses.color_pair(6) if curses.has_colors() else 0
+
+    def primary_button(self) -> int:
+        return curses.color_pair(5) if curses.has_colors() else curses.A_REVERSE
+
+    def box(self, y: int, x: int, h: int, w: int, title: str = "") -> None:
+        """Draw a rounded/unicode framed panel; safe on small terminals."""
+        if h < 2 or w < 4:
+            return
+        attr = self.border()
+        self.put(y, x, "┌" + "─" * (w - 2) + "┐", attr)
+        for row in range(y + 1, y + h - 1):
+            self.put(row, x, "│", attr)
+            self.put(row, x + w - 1, "│", attr)
+        self.put(y + h - 1, x, "└" + "─" * (w - 2) + "┘", attr)
+        if title:
+            label = f" {title} "
+            self.put(y, x + 2, label[: max(0, w - 4)], self.accent())
+
     def frame(self, title: str, backtitle: str, footer: str,
               buttons: tuple[str | None, str | None] | None = None) -> tuple[int, int, int, int]:
         self.scr.erase()
         h, w = self.size
         if backtitle:
-            self.put(0, 1, backtitle, self.accent())
+            self.put(0, 0, " " * w, self.accent())
+            self.put(0, 1, f" ◆ {backtitle}", self.accent())
         if title:
-            self.put(1, 1, title, self.accent())
+            self.put(1, 2, title, self.good())
         top = 2 if backtitle else 1
         if title:
             top += 1
-        bottom = h - 2
-        if footer:
-            self.put(h - 2, 1, footer)
-            bottom = h - 3
+        bottom = h - 3 if (footer or buttons) else h - 2
+        self.box(top, 1, bottom - top + 1, max(0, w - 2))
+        y = h - 2
+        self.layout["buttons"] = {"y": y}
         if buttons:
             ok_label, cancel_label = buttons
-            y = h - 2
-            self.layout["buttons"] = {"y": y}
-            cancel_text = f"[ {cancel_label} ]" if cancel_label else ""
-            ok_text = f"[ {ok_label} ]" if ok_label else ""
+            cancel_text = f" [ {cancel_label} ] " if cancel_label else ""
+            ok_text = f" [ {ok_label} ] " if ok_label else ""
             right = w - 2
             if cancel_text:
                 cx = max(1, right - len(cancel_text))
                 self.put(y, cx, cancel_text,
-                         self.highlight() if self.button_focus == "cancel" else self.accent())
+                         self.warn() if self.button_focus == "cancel" else self.accent())
                 self.layout["buttons"]["cancel"] = (cx, cx + len(cancel_text))
-                right = cx - 2
+                right = cx - 1
             if ok_text:
                 ox = max(1, right - len(ok_text))
                 self.put(y, ox, ok_text,
-                         self.highlight() if self.button_focus in ("ok", None) else self.accent())
+                         self.primary_button() if self.button_focus in ("ok", None)
+                         else self.accent())
                 self.layout["buttons"]["ok"] = (ox, ox + len(ok_text))
             if footer:
                 left = min(v[0] for k, v in self.layout["buttons"].items() if k != "y")
                 self.put(y, 1, " " * max(0, left - 2))
-                self.put(y, 1, footer[: max(0, left - 3)])
-        self.put(top, 1, "─" * max(0, w - 2))
-        self.put(bottom, 1, "─" * max(0, w - 2))
-        return top + 1, bottom - 1, 2, w - 4
+                self.put(y, 1, footer[: max(0, left - 3)], self.muted())
+        elif footer:
+            self.put(y, 1, footer[: w - 2], self.muted())
+        return top + 2, bottom - 1, 4, max(1, w - 8)
 
     def cycle_button_focus(self, reverse: bool = False) -> None:
         """Tab / Shift-Tab between the available footer buttons."""
@@ -211,8 +244,8 @@ class Screen:
         buf = list(initial)
         cursor = len(buf)
         while True:
-            self.put(y, x, " " * width)
-            self.put(y, x, f"/{''.join(buf)}"[: max(0, width - 1)])
+            self.put(y, x - 1, " " * width)
+            self.put(y, x - 1, f" /{''.join(buf)}"[: max(0, width - 1)], self.good())
             try:
                 self.scr.move(y, x + min(width - 2, cursor + 1))
             except curses.error:
@@ -344,8 +377,9 @@ def list_widget(screen: Screen, opts: dict, widget: str, rest: list[str]) -> int
             elif widget == "radiolist":
                 mark = "(o) " if entry[2] else "( ) "
             label = entry[1] if opts["no_tags"] and widget == "menu" else f"{entry[0]:<14} {entry[1]}"
-            screen.put(row, x, mark + label[: max(0, width - len(mark))],
-                       screen.highlight() if top + n == selected else 0)
+            row_attr = screen.highlight() if top + n == selected else 0
+            screen.put(row, x - 1, "▸ " if top + n == selected else "  ", screen.good())
+            screen.put(row, x + 1, mark + label[: max(0, width - len(mark) - 2)], row_attr)
         buttons = screen.layout.get("buttons", {})
         screen.layout.update({"kind": "list", "rows": row_map, "x": x, "width": width,
                               "footer_y": screen.size[0] - 2, "list_top": list_top,

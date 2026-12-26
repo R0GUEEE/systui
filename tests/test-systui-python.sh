@@ -56,7 +56,7 @@ PYEOF
 
 run_pty 'q' "$tmp/quit.out" >/dev/null 2>&1 || fail 'curses quit'
 grep -q 'System Health' "$tmp/quit.out" || fail 'curses did not draw the sections'
-grep -q 'Python menu' "$tmp/quit.out" || fail 'curses header missing'
+grep -q 'PYTHON FRONT DOOR' "$tmp/quit.out" || fail 'curses header missing'
 ok 'curses menu draws and quits'
 
 # --- installer wiring ---------------------------------------------------------

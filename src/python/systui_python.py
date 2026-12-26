@@ -250,40 +250,66 @@ class FrontDoor:
     def draw(self) -> None:
         assert self.screen is not None
         scr = self.screen
-        height, width = scr.size
+        h, w = scr.size
         scr.scr.erase()
-        if height < 10 or width < 40:
-            scr.put(0, 0, "Terminal too small (min 40x10)")
+        if h < 12 or w < 54:
+            scr.put(0, 0, "Terminal too small (min 54x12)")
             scr.refresh()
             return
 
-        accent = scr.accent()
-        highlight = scr.highlight()
-        scr.put(0, 1, f"systui {version()} — Python menu", accent)
-        scr.put(1, 1, "─" * (width - 2))
-        y = 2
-        for text in status_lines(self.bridge.status):
-            scr.put(y, 1, text)
-            y += 1
-        y += 1
-        scr.put(y, 1, "Sections", accent)
-        y += 1
+        # Header banner
+        scr.put(0, 0, " " * w, scr.accent())
+        scr.put(0, 1, f" ◆  SYSTUI  {version()}  ·  PYTHON FRONT DOOR", scr.accent())
+        scr.put(1, 0, " " * w)
+        scr.put(1, 1, "─" * (w - 2), scr.border())
+
+        # Left column: sections; right column: runtime details sidebar
+        sidebar_w = 30 if w >= 88 else 0
+        main_w = w - sidebar_w - 4
+        inner_w = main_w - 8
+        scr.box(2, 1, h - 5, main_w, " Sections ")
+        scr.box(2, 1 + main_w + 1, h - 5, sidebar_w, " Runtime ") if sidebar_w else None
+
+        status = self.bridge.status or {}
         if self.filter:
-            scr.put(y, 1, f"Filter: {self.filter}  ({len(self.shown())} matches)")
-            y += 1
+            scr.put(3, 4, f"Filter: {self.filter}  ({len(self.shown())} matches)", scr.good())
+            title_y = 4
+        else:
+            title_y = 3
         shown = self.shown()
         if self.selected >= len(shown):
             self.selected = max(0, len(shown) - 1)
         self.row_map = {}
-        for n, idx in enumerate(shown):
+        max_rows = h - 7 - title_y
+        for n, idx in enumerate(shown[:max_rows]):
             _tag, title, desc, _fn = SECTIONS[idx]
-            scr.put(y + n, 1, f"  {title:<24} {desc}",
-                    highlight if n == self.selected else 0)
-            self.row_map[y + n] = n
+            y = title_y + n
+            if n == self.selected:
+                scr.put(y, 3, "▸ ", scr.good())
+                scr.put(y, 5, " " * (main_w - 7), scr.highlight())
+                scr.put(y, 6, f"{title:<20} {desc}"[:inner_w], scr.highlight())
+            else:
+                scr.put(y, 3, "  ", 0)
+                scr.put(y, 5, f"{title:<20} {desc}"[:inner_w])
+            self.row_map[y] = n
+
+        if sidebar_w:
+            sx = 1 + main_w + 3
+            rows = status_lines(status)
+            for n, line in enumerate(rows[: h - 8]):
+                scr.put(3 + n, sx, line[: sidebar_w - 3], scr.muted() if n > 0 else scr.good())
+            sy = h - 7
+            scr.put(sy, sx, "─" * (sidebar_w - 3), scr.border())
+            scr.put(sy + 1, sx, " [?] Help    [:] Jump", scr.accent())
+            scr.put(sy + 2, sx, " [/] Filter  [r] Status", scr.accent())
+            scr.put(sy + 3, sx, " [q] Quit", scr.accent())
+
         if self.message:
-            scr.put(height - 3, 1, " " + self.message[: width - 2])
-        scr.put(height - 2, 1, "─" * (width - 2))
-        scr.put(height - 1, 1, " [/] filter  [Ctrl-P] jump  [?] help  [Enter] open  [r] refresh  [q/Esc] quit")
+            scr.put(h - 3, 2, " " * (w - 4))
+            scr.put(h - 3, 2, " " + self.message[: w - 4], scr.warn())
+        scr.put(h - 2, 0, " " * w)
+        scr.put(h - 2, 1, " [/] filter  [Ctrl-P] jump  [?] help  [Enter] open  [r] refresh  [q/Esc] quit",
+                scr.muted())
         scr.refresh()
 
     def palette(self) -> str | None:

@@ -48,7 +48,9 @@ and `--editbox`). No Bash menu logic is duplicated: the Python/curses front door
 loads the same Bash core modules and feature stack through a persistent bridge
 and calls the same `menu_*` functions, while every widget is rendered by Python
 instead of `dialog`. Set `SYSTUI_PYTHON_USE_DIALOG=1` to use the system `dialog`
-binary instead.
+binary instead. Both the front door and the dialog renderer use framed panels,
+a colour palette, a highlighted selection bar, styled `[ OK ]`/`[ Cancel ]`
+buttons and a runtime sidebar on wider terminals.
 
 ```sh
 sudo systui-python              # interactive Python/curses front door
@@ -61,7 +63,9 @@ Up/Down (or j/k) move, Enter opens a section with the regular `systui` dialog
 menus, `/` filters menus and lists by name or description, `:` or Ctrl-P opens a
 quick-jump palette that searches all 142 loaded `menu_*` functions and opens
 any of them directly, `?` or `h` opens a scrollable help/legend screen listing
-every key and mouse control, `r` refreshes status, and `q` or Esc quits. Mouse wheel scrolls and clicking a row selects it;
+every key and mouse control, `r` refreshes status, and `q` or Esc quits. The
+front door also has a **Full systui Main Menu** entry for the complete original
+menu graph. Mouse wheel scrolls and clicking a row selects it;
 double-clicking a row opens it. Dialog screens also show clickable `[ OK ]`
 and `[ Cancel ]` (or `[ Yes ]`/`[ No ]`) buttons in the footer. Clicking a
 button accepts or dismisses it; Tab and Shift-Tab move keyboard focus between
