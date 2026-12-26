@@ -28,6 +28,51 @@ systui_pid1_name() {
     printf '%s\n' "${name:-unknown}"
 }
 
+# Single classifier for every init name or path (PID 1 comm, exe, symlink
+# target, package binary). Prints systemd|runit|openrc|sysvinit|busybox.
+systui_init_kind_from_name() { # <name-or-path>
+    case "$1" in
+        *systemd*|*systui-ish-init*) printf 'systemd\n' ;;
+        *runit*) printf 'runit\n' ;;
+        *openrc*) printf 'openrc\n' ;;
+        *sysv*) printf 'sysvinit\n' ;;
+        *busybox*) printf 'busybox\n' ;;
+        *) return 1 ;;
+    esac
+}
+
+# Live PID 1 kind. comm "init" is ambiguous (sysvinit, OpenRC-on-sysvinit,
+# BusyBox) and is resolved by the caller from /sbin/init and the tools present.
+systui_pid1_kind() {
+    local name exe
+    name=$(systui_pid1_name)
+    case "$name" in
+        systemd) printf 'systemd\n'; return 0 ;;
+        runit|runit-init) printf 'runit\n'; return 0 ;;
+        openrc-init) printf 'openrc\n'; return 0 ;;
+    esac
+    exe=$(readlink /proc/1/exe 2>/dev/null || true)
+    systui_init_kind_from_name "$exe" && return 0
+    if [ "$name" = init ]; then
+        # BusyBox init and SysV init both report "init"; BusyBox needs its
+        # applet and /etc/inittab (same rule as the BusyBox feature).
+        if command -v busybox >/dev/null 2>&1 && [ -r /etc/inittab ]; then printf 'busybox\n'
+        else printf 'sysvinit\n'; fi
+        return 0
+    fi
+    printf 'unknown\n'
+}
+
+# Does the live PID 1 agree with the requested init? OpenRC is a service
+# manager: on a SysV PID 1 (Debian) it is valid when openrc is present.
+systui_pid1_matches() { # <init>
+    local kind
+    kind=$(systui_pid1_kind)
+    [ "$kind" = "$1" ] && return 0
+    [ "$1" = openrc ] && [ "$kind" = sysvinit ] && command -v rc-service >/dev/null 2>&1 && return 0
+    return 1
+}
+
 systui_detect_pm() {
     if command -v apt-get >/dev/null 2>&1; then PM=apt
     elif command -v apk >/dev/null 2>&1; then PM=apk
@@ -183,7 +228,7 @@ systui_detect_init() {
     SYSTUI_INIT_PROVIDER=''
     SYSTUI_SERVICE_RUNTIME=''
 
-    if [ "$pid1" = systemd ] || [ -d /run/systemd/system ] || [[ "$init_target" == */systemd ]]; then
+    if [ "$pid1" = systemd ] || [ -d /run/systemd/system ] || [ "$(systui_init_kind_from_name "$init_target" 2>/dev/null)" = systemd ]; then
         SYSTUI_INIT_PROVIDER=systemd
         # iSH startup must never block on systemctl/D-Bus. The live manager is
         # probed on demand when Systemd Manager is opened.
@@ -247,12 +292,8 @@ systui_rootfs_init_detect() {
         base=$(systui_target_resolve "$t" /sbin/init)
         # The iSH launcher is a script installed directly as /sbin/init.
         if grep -q '^REAL_SYSTEMD=' "${t%/}$base" 2>/dev/null; then printf 'systemd\n'; return 0; fi
-        case "$base" in
-            */systui-ish-init|*/systemd) printf 'systemd\n'; return 0 ;;
-            *runit*) printf 'runit\n'; return 0 ;;
-            *openrc*) printf 'openrc\n'; return 0 ;;
-            *sysv*) printf 'sysvinit\n'; return 0 ;;
-        esac
+        # A plain /sbin/init says nothing; sysv/runit/openrc/busybox targets do.
+        if selected=$(systui_init_kind_from_name "$base" 2>/dev/null); then printf '%s\n' "$selected"; return 0; fi
     fi
 
     if [ -r "$t/etc/systui/rootfs.conf" ]; then

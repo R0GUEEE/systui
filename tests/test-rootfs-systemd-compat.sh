@@ -39,6 +39,8 @@ in_chroot() {
     return 0
 }
 rootfs_exec_raw() { in_chroot "$@"; }
+rootfs_apt_prepare_trust() { return 0; }  # trust is tested in test-rootfs-repositories.sh
+rootfs_apt_release_trust() { return 0; }
 rootfs_install_deb_packages() {
     printf 'DEB %s\n' "$2" >> "$CALLS"
     mkdir -p "$1/usr/lib/systemd"; : > "$1/usr/lib/systemd/systemd"

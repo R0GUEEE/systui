@@ -56,7 +56,7 @@ rootfs_init_binary() { # <target> <init>
     case "$2" in
         systemd)  paths=(/lib/systemd/systemd /usr/lib/systemd/systemd) ;;
         runit)    paths=(/usr/sbin/runit /usr/bin/runit /sbin/runit /sbin/runit-init /usr/bin/runit-init) ;;
-        openrc)   paths=(/sbin/openrc-init /usr/sbin/openrc-init /bin/openrc-init) ;;
+        openrc)   paths=(/sbin/openrc-init /usr/sbin/openrc-init /bin/openrc-init /sbin/openrc /usr/sbin/openrc /usr/bin/openrc) ;;
         sysvinit) paths=(/lib/sysvinit/init /usr/lib/sysvinit/init) ;;
         busybox)  paths=(/bin/busybox /usr/bin/busybox) ;;
         *) return 1 ;;
@@ -147,17 +147,50 @@ rootfs_init_apt_install() { # <target> <init>
     }
 }
 
+# Final check: does the rootfs at <target> really boot as <init>? This is the
+# only acceptance test; callers must not infer success from a package step.
+# OpenRC may run as its own PID 1 or as a service manager on sysvinit's PID 1,
+# so an openrc binary plus a SysV /sbin/init counts as openrc.
+rootfs_init_matches() { # <target> <init>
+    local t="${1%/}" want="$2" path kind
+    case "$want" in systemd|runit|openrc|sysvinit|busybox) ;; *) return 1 ;; esac
+    systui_target_executable "$t" /sbin/init || return 1
+    # Evidence only: recorded metadata may describe an init that was replaced.
+    path=$(systui_target_resolve "$t" /sbin/init) || return 1
+    if grep -q '^REAL_SYSTEMD=' "$t$path" 2>/dev/null; then
+        kind=systemd
+    else
+        # SysV init is the one that ships as a plain /sbin/init.
+        kind=$(systui_init_kind_from_name "$path") || kind=sysvinit
+    fi
+    case "$want:$kind" in
+        sysvinit:sysvinit) return 0 ;;
+        openrc:openrc|openrc:sysvinit) rootfs_init_binary "$t" openrc >/dev/null ;;
+        openrc:busybox)
+            # Alpine: BusyBox is PID 1 and inittab hands over to OpenRC.
+            rootfs_init_binary "$t" openrc >/dev/null &&
+                grep -Eq '^[^#]*openrc' "$t/etc/inittab" 2>/dev/null ;;
+        "$want:$want") rootfs_init_binary "$t" "$want" >/dev/null ;;
+        *) return 1 ;;
+    esac
+}
+
 # Step 1: make sure the chosen init is really installed.
 rootfs_init_prepare() { # <target> <distro> <arch> <init> <use-qemu>
     local t="$1" distro="$2" arch="$3" init="$4" packages=""
-    [ "${5:-0}" != 1 ] || setup_qemu_chroot "$t" "$arch" || true
+    if [ "${5:-0}" = 1 ]; then
+        setup_qemu_chroot "$t" "$arch" || {
+            warn "qemu-user static setup failed for $arch in $t; foreign chroot steps cannot run."
+            return 1
+        }
+    fi
 
     case "$init" in
         systemd) rootfs_ensure_systemd_selected "$t" "$distro"; return $? ;;
         runit)    packages="runit-init" ;;
         openrc)
-            # OpenRC may run under its own PID 1 or under sysvinit.
-            systui_target_executable "$t" /sbin/init && return 0
+            # Only the openrc binary decides; a SysV /sbin/init is not enough.
+            rootfs_init_binary "$t" openrc >/dev/null && return 0
             packages="openrc sysvinit-core" ;;
         sysvinit) packages="sysvinit-core sysvinit-utils" ;;
         *) return 0 ;;   # custom inits are the user's own package list
@@ -190,14 +223,15 @@ rootfs_init_finalize() { # <target> <distro> <init>
     fi
     if ! systui_target_executable "$t" /sbin/init; then
         warn "The rootfs has no working /sbin/init for '$init'."
-        case "$init:$distro" in
-            custom:*) return 0 ;;
-            systemd:*|*:debian|*:devuan|*:ubuntu|*:kali) return 1 ;;
-        esac
-        return 0
+        [ "$init" = custom ] && return 0
+        return 1
     fi
     case "$init" in
-        systemd|runit|openrc|sysvinit)
+        systemd|runit|openrc|sysvinit|busybox)
+            rootfs_init_matches "$t" "$init" || {
+                warn "/sbin/init in $t does not boot as '$init' (detected: $(systui_rootfs_init_detect "$t" 2>/dev/null || echo unknown))."
+                return 1
+            }
             rootfs_wb_init_commit_metadata "$t" "$init" none ||
                 warn "Could not record the init selection in $t." ;;
     esac

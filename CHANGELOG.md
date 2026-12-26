@@ -5,6 +5,29 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.33.0 — 2026-12-26
+
+### Rootfs builder — correctness and recovery
+
+- **Alpine builds no longer hang.** Finding `apk-tools-static` started a process
+  for every word of the repository index. The index is now filtered once.
+- **The chosen init is checked against the real `/sbin/init`.** Saved metadata
+  can no longer make a systemd image pass as OpenRC. OpenRC is accepted under
+  SysV init, or under BusyBox when `inittab` starts it, as Alpine does.
+- **Existing APT sources are kept.** Only Ubuntu's own entries are changed, and
+  they are restored if writing fails. Custom repositories and PPAs stay.
+- **Ubuntu 25.10 and 26.04 get their `-updates` pocket.** It was left out.
+- **Certificates are required.** A Debian-family build stops if the image has no
+  CA bundle of its own.
+- **Missing packages stop the build** instead of being skipped with a warning.
+- **Stricter final checks:** guest shell and package manager must run, release
+  must match, `dpkg --audit` must print nothing and `apt-get check` must pass.
+- **QEMU setup failures stop the build** instead of being ignored.
+- **Retry resumes package setup** without repeating a finished bootstrap.
+- **Archives are verified before they replace an older one,** and always get a
+  `.sha256` file. A failed attempt leaves the previous archive in place.
+- **Workbench: Build checkpoints** shows build state, resumes, or re-checks.
+
 ## 1.32.0 — 2026-12-25
 
 ### Python front door — visual polish

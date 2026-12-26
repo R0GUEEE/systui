@@ -184,6 +184,9 @@ check "zsh menu wired into shell hierarchy" contains \
     "$PROJECT_DIR/src/features/124-shellconfig-all-shells.sh" "zsh)  menu_zsh_install"
 
 # Exercise the rootfs package helper without entering a real chroot.
+# Trust is tested in test-rootfs-repositories.sh; this checks only the installer script.
+rootfs_apt_prepare_trust() { SYSTUI_APT_TEMP_BUNDLE=""; return 0; }
+rootfs_apt_release_trust() { SYSTUI_APT_TEMP_BUNDLE=""; return 0; }
 root_target="$tmpdir/rootfs"
 mkdir -p "$root_target/tmp" "$root_target/usr/sbin"
 unset target || true

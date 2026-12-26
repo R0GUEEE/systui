@@ -224,6 +224,13 @@ check "pick_latest handles an architecture-tagged bootstrap name" bash -c '
     [ "$got" = "archlinux-bootstrap-aarch64.tar.zst" ]
 ' _ "$MODULE"
 
+check "pick_latest reads a full repository index quickly" bash -c '
+    . "$1"
+    listing=$(awk "BEGIN { for (i = 0; i < 6000; i++) printf \"<a href=\\\"pkg-%d-1.0-r0.apk\\\">pkg-%d-1.0-r0.apk</a> 01-Jan-2026 10:00 %d\\n\", i, i, i; print \"<a href=\\\"apk-tools-static-3.0.9-r0.apk\\\">x</a>\"; print \"<a href=\\\"apk-tools-static-3.0.15-r0.apk\\\">x</a>\" }")
+    SECONDS=0
+    got=$(systui_dl_pick_latest "apk-tools-static-[0-9][^\"<>]*\\.apk" "$listing")
+    [ "$got" = apk-tools-static-3.0.15-r0.apk ] && [ "$SECONDS" -lt 20 ]
+' _ "$MODULE"
 check "pick_latest returns non-zero when nothing matches" bash -c '
     . "$1"
     ! systui_dl_pick_latest "nothing-matches-[0-9]*" "alpha beta"

@@ -3320,22 +3320,11 @@ Detach them all and continue?" || return 0
     esac
     [ -e "$out" ] && { tui_yesno "Overwrite?" "$out already exists.\n\nReplace it?" || return 0; }
 
-    run_cmd "Packing $(basename "$t") -> $out" \
-        rootfs_tar_create "$fmt" "$t" "$out" "${taropts[@]}" || {
-            tui_msg "Pack failed" "The archive could not be created. See $LOGFILE."
-            rm -f "$out"
-            return 0
-        }
-    if tui_yesno "Checksum" "Archive written:\n$out\n\nGenerate a SHA-256 checksum file?"; then
-        if command -v sha256sum >/dev/null 2>&1; then
-            ( cd "$(dirname "$out")" && sha256sum "$(basename "$out")" > "$(basename "$out").sha256" )
-            tui_msg "Done" "Archive and checksum written:\n$out\n$out.sha256"
-        else
-            tui_msg "Done" "Archive written:\n$out\n\n(sha256sum is not installed; no checksum generated.)"
-        fi
-    else
-        tui_msg "Done" "Archive written:\n$out\n\nSize: $(du -h "$out" 2>/dev/null | cut -f1)"
-    fi
+    rootfs_publish_archive "$t" "$fmt" "$out" "${taropts[@]}" || {
+        tui_msg 'Pack failed' "Could not verify the new archive. Check $LOGFILE."
+        return 1
+    }
+    tui_msg 'Verified archive' "$out\n$out.sha256"
 }
 
 rootfs_wb_unpack() { # -> prints the new rootfs directory, or nothing
@@ -4010,6 +3999,7 @@ BACKEND="$(rootfs_state_escape "${12}")"
 BEDROCK_STRATA="$(rootfs_state_escape "${13}")"
 BEDROCK_ARCH="$(rootfs_state_escape "${14}")"
 BEDROCK_EXTRA="$(rootfs_state_escape "${15}")"
+COMPRESSION="$(rootfs_state_escape "${16:-none}")"
 STAGE="configured"
 EOF
 }
@@ -4017,6 +4007,7 @@ EOF
 rootfs_set_build_stage() { # <target> <stage>
     local f stage
     f=$(rootfs_state_file "$1"); stage="$2"
+    [[ ! -L $f ]] || return 1
     [ -e "$f" ] || : > "$f"
     if grep -q '^STAGE=' "$f" 2>/dev/null; then
         sed -i -E "s/^STAGE=.*/STAGE=\"$stage\"/" "$f"
@@ -4536,6 +4527,10 @@ user creation). Install on the host first if you haven't:
 
     # ---- 11: compression (tar.gz is the default) ----
     local comp
+    case " $postcfg " in
+        *" sshdon "*|*" sshcfg "*)
+            case $distro in debian|devuan|ubuntu|kali) pkgs+=" openssh-server" ;; esac ;;
+    esac
     comp=$(tui_radio "Rootfs Builder 12/13" "Compression format (SPACE to select):" \
         gz   "tar.gz — maximum compatibility (default)" on \
         zst  "tar.zst — faster and usually smaller" off \
@@ -4589,7 +4584,7 @@ Proceed?" || return 0
     rootfs_write_build_state "$target" \
         "$distro" "$release" "$arch" "$mirror" "$pkgs" "$use_qemu" \
         "$init_choice" "$preset" "$hostname_v" "$postcfg" "$tz" "$backend" \
-        "$bedrock_strata" "$bedrock_extra_arch" "$bedrock_extra_strata"
+        "$bedrock_strata" "$bedrock_extra_arch" "$bedrock_extra_strata" "$comp" || return 1
 
     # Run the build with a recovery loop so a missing tool, a bad configuration
     # or a transient failure never strands the user: each failure offers to
@@ -4599,7 +4594,6 @@ Proceed?" || return 0
         "$mirror" "$pkgs" "$use_qemu" "$backend" \
         "$init_choice" "$preset" "$hostname_v" "$rootpw" "$mkuser" "$userpw" "$usersudo" \
         "$postcfg" "$tz" "$locale_v" "$shell_v" "$editor_v" "$ssh_port" "$comp"
-    return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -5105,33 +5099,9 @@ Install ubuntu-keyring on the host or use System Configuration > Packages > Repo
             debootstrap "${opts[@]}" "$release" "$target" "$mirror" || { rm -f "$wgetrc"; return 1; }
         rootfs_set_build_stage "$target" bootstrap-complete
     fi
-    if [ "$distro" = ubuntu ]; then
-        rootfs_prepare_ubuntu_apt "$target" "$release" "$arch" "$mirror"
-    fi
-    # Trust after bootstrap for every backend: a minbase tree has no CA
-    # bundle, so whatever apt work follows (the package install below, the
-    # systemd install, workbench use) would fail certificate verification.
-    # rootfs_apt_prepare_trust arranges a real native bundle (temporary
-    # CaInfo bootstrap, never insecure options) and is a no-op when the tree
-    # already has one.
-    if declare -F rootfs_apt_prepare_trust >/dev/null 2>&1; then
-        rootfs_apt_prepare_trust "$target" || \
-            warn "rootfs: ca-certificates could not be installed in $target; HTTPS repositories will fail verification"
-        rootfs_apt_release_trust "$target"
-    fi
+    rm -f -- "$wgetrc"
+    rootfs_deb_finish "$target" "$distro" "$release" "$arch" "$mirror" "$pkgs"
 
-    rm -f "$wgetrc"
-
-    if [ -n "${pkgs//[[:space:]]/}" ]; then
-        rootfs_set_build_stage "$target" packages
-        if rootfs_install_deb_packages "$target" "$pkgs"; then
-            rootfs_set_build_stage "$target" packages-complete
-        else
-            rootfs_set_build_stage "$target" packages-failed
-            return 1
-        fi
-    fi
-    return 0
 }
 
 
@@ -5687,7 +5657,9 @@ build_void() { # arch mirror target pkgs use_qemu
                 i686)    void_debarch="i386" ;;
                 riscv64) void_debarch="riscv64" ;;
             esac
-            [ -n "$void_debarch" ] && setup_qemu_chroot "$target" "$void_debarch" >/dev/null 2>&1 || true
+            if [ -n "$void_debarch" ]; then
+                setup_qemu_chroot "$target" "$void_debarch" >>"$LOGFILE" 2>&1 || return 1
+            fi
         fi
         printf 'nameserver 1.1.1.1\n' > "$target/etc/resolv.conf"
         local void_args=() vp
@@ -6193,17 +6165,8 @@ rootfs_detect_pm() { # <target> -> apt|apk|pacman|dnf|xbps|unknown
     else echo unknown; fi
 }
 
-rootfs_detect_init() { # <target> -> from manifest, else filesystem heuristics
-    local t="$1" i=""
-    [ -f "$t/etc/systui-build.conf" ] && i=$(grep -m1 '^INIT=' "$t/etc/systui-build.conf" | cut -d= -f2 | tr -d '"')
-    if [ -z "$i" ]; then
-        if   [ -d "$t/lib/systemd/system" ] || [ -d "$t/usr/lib/systemd/system" ]; then i=systemd
-        elif [ -d "$t/etc/runit" ] || [ -d "$t/etc/sv" ]; then i=runit
-        elif [ -f "$t/sbin/openrc" ] || [ -d "$t/etc/runlevels" ]; then i=openrc
-        elif [ -f "$t/etc/inittab" ]; then i=sysvinit
-        else i=unknown; fi
-    fi
-    echo "$i"
+rootfs_detect_init() {
+    systui_rootfs_init_detect "$1"
 }
 
 # Run a command inside the rootfs with /proc,/sys,/dev mounted and DNS set,
@@ -6587,7 +6550,7 @@ rootfs_manage() {
                     gz)  ext="tar.gz" ;;
                     xz)  ext="tar.xz" ;;
                 esac
-                run_cmd "Compressing -> $sel.$ext" rootfs_tar_create "$comp" "$sel" "$sel.$ext" ;;
+                rootfs_publish_archive "$sel" "$comp" "$sel.$ext" ;;
             delete)
                 local typed
                 tui_yesno "DELETE" "Recursively delete:\n$sel\n\nThis cannot be undone. Continue?" || continue

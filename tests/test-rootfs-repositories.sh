@@ -80,11 +80,11 @@ check "no legacy sources.list is left next to it" test ! -e "$u/etc/apt/sources.
 check "deb822 has Types/URIs/Components/Signed-By" bash -c 'grep -q "^Types: deb$" "$1" && grep -q "^URIs: https://ports.ubuntu.com/ubuntu-ports$" "$1" && grep -q "^Components: main restricted universe multiverse$" "$1" && grep -q "^Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg$" "$1"' _ "$f"
 check "three pockets: base, -updates, -security" bash -c 'grep -q "^Suites: noble$" "$1" && grep -q "^Suites: noble-updates$" "$1" && grep -q "^Suites: noble-security$" "$1" && [ "$(grep -c "^Types: deb$" "$1")" -eq 3 ]' _ "$f"
 
-# A development series has no -updates pocket: it must not be listed.
+# The newest series needs its -updates pocket too.
 u2="$tmp/ubuntu-dev"; mkdir -p "$u2/etc/apt"
 rootfs_prepare_ubuntu_apt "$u2" resolute arm64 "https://ports.ubuntu.com/ubuntu-ports"
 f2="$u2/etc/apt/sources.list.d/systui-ubuntu.sources"
-check "development release omits -updates" bash -c '! grep -q "resolute-updates" "$1" && grep -q "^Suites: resolute$" "$1" && grep -q "^Suites: resolute-security$" "$1"' _ "$f2"
+check "newest release lists -updates" bash -c 'grep -q "^Suites: resolute-updates$" "$1" && grep -q "^Suites: resolute$" "$1" && grep -q "^Suites: resolute-security$" "$1"' _ "$f2"
 check "no Signed-By when the keyring file is absent" bash -c '! grep -q Signed-By "$1"' _ "$f2"
 
 # Existing native deb822 file: keep it, retarget URIs, drop legacy list.
@@ -140,13 +140,9 @@ set +e
 rootfs_apt_prepare_trust "$t2"; rc=$?
 set -e
 check "trust bootstrap fails strictly when no native bundle arrives" test "$rc" -eq 1
-check "a temporary CaInfo bundle was kept for the caller" test -n "${SYSTUI_APT_TEMP_BUNDLE:-}"
-check "the in-tree path is /tmp/systui-ca-*.crt (as apt sees it)" bash -c 'case "$1" in /tmp/systui-ca-*.crt) exit 0;; *) exit 1;; esac' _ "$SYSTUI_APT_TEMP_BUNDLE"
-check "the file really exists inside the target at that path" test -s "$t2$SYSTUI_APT_TEMP_BUNDLE"
+check "a failed trust step is fail-closed: no temporary CaInfo state is kept" test -z "${SYSTUI_APT_TEMP_BUNDLE:-}"
+check "the temporary bundle is removed on failure" bash -c '! find "$1/tmp" -maxdepth 1 -name "systui-ca-*.crt" 2>/dev/null | grep -q .' _ "$t2"
 check "nothing was written into /etc/ssl" test ! -e "$t2/etc/ssl"
-rootfs_apt_release_trust "$t2"
-check "release removes the temporary bundle" test ! -e "$SYSTUI_APT_TEMP_BUNDLE"
-check "the temporary-bundle state is cleared" test -z "${SYSTUI_APT_TEMP_BUNDLE:-}"
 
 # A tree that already has its bundle never invokes apt or the temporary path.
 t3="$tmp/tree-native"; mkdir -p "$t3/etc/ssl/certs" "$t3/tmp" "$t3/usr/bin"; : > "$t3/usr/bin/apt-get"; chmod +x "$t3/usr/bin/apt-get"
@@ -177,6 +173,8 @@ check "the strict refresh carries Acquire::https::CaInfo while a temporary bundl
 SYSTUI_APT_TEMP_BUNDLE=""
 
 # --- packages installer: guard, no-replace, status, temporary bundle ---------
+rootfs_apt_prepare_trust() { SYSTUI_APT_TEMP_BUNDLE=""; return 0; }
+rootfs_apt_release_trust() { SYSTUI_APT_TEMP_BUNDLE=""; return 0; }
 t5="$tmp/pkg-tree"; mkdir -p "$t5/tmp" "$t5/usr/sbin" "$t5/var/log" "$t5/etc/apt"
 printf '#!/bin/sh\n# user policy\nexit 1\n' > "$t5/usr/sbin/policy-rc.d"; chmod 755 "$t5/usr/sbin/policy-rc.d"
 # A user policy must survive the install and its cleanup.
@@ -224,7 +222,7 @@ rootfs_apt_prepare_trust() {
     local b="$1/tmp/systui-ca-TEST.crt"
     printf -- '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n' > "$b"
     SYSTUI_APT_TEMP_BUNDLE="${b#"$1"}"
-    return 1
+    return 0
 }
 rootfs_apt_release_trust() { rm -f -- "$1$SYSTUI_APT_TEMP_BUNDLE"; SYSTUI_APT_TEMP_BUNDLE=""; }
 CAPTURED="$tmp/captured-script"
@@ -256,6 +254,7 @@ check "refresh failure -> step 10" test "$rc" -eq 10
 check "a failed refresh leaves no guard behind" test ! -e "$t10/usr/sbin/policy-rc.d"
 rootfs_apt_update_strict() { return 0; }
 rootfs_deb_run_in_target() { return 0; }
+mkdir -p "$t10/etc/ssl/certs"; printf -- '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n' > "$t10/etc/ssl/certs/ca-certificates.crt"
 rc=0; rootfs_apt_install_required "$t10" "systemd systemd-sysv dbus" >/dev/null 2>&1 || rc=$?
 check "successful install -> 0" test "$rc" -eq 0
 check "no guard is left after a successful install" test ! -e "$t10/usr/sbin/policy-rc.d"
@@ -266,10 +265,12 @@ rootfs_apt_install_required "$t11" "systemd systemd-sysv dbus" >/dev/null 2>&1 |
 check "a user-owned policy guard is kept by the systemd install" test -e "$t11/usr/sbin/policy-rc.d"
 t12="$tmp/required-fail"; mkdir -p "$t12/etc" "$t12/tmp" "$t12/usr/bin"; : > "$t12/usr/bin/apt-get"; chmod +x "$t12/usr/bin/apt-get"
 rootfs_deb_run_in_target() { return 100; }
+rootfs_apt_update_strict() { return 0; }
+mkdir -p "$t12/etc/ssl/certs"; printf -- '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n' > "$t12/etc/ssl/certs/ca-certificates.crt"
 set +e; rootfs_apt_install_required "$t12" "systemd systemd-sysv dbus" >/dev/null 2>&1; rc=$?; set -e
 check "install failure -> step 12" test "$rc" -eq 12
 check "the install command carries no insecure verification option" \
-    bash -c 'c=$(rootfs_deb_install_command "" "systemd"); case "$c" in *"--insecure"*|*Verify-Peer*) exit 1;; esac' _ "$PKG"
+    bash -c '. "$1"; c=$(rootfs_deb_install_command "" "systemd"); case "$c" in *"--insecure"*|*Verify-Peer*) exit 1;; esac' _ "$PKG"
 
 # --- the systemd installer (063) uses the shared module ----------------------
 check "063 forwards to the shared installer, not a private copy" \

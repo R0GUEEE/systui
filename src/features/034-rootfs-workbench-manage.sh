@@ -393,6 +393,7 @@ You can still inspect, mount, pack, or delete it, but entering it will fail."
             enter    "Enter an interactive session" \
             analyze  "Analyze iSH-AOK boot readiness and completion requirements" \
             run      "Run a single command" \
+            checkpoints "Build checkpoints, diagnostics and resume" \
             continue "Continue/recover interrupted rootfs generation" \
             inspect  "Inspect rootfs information and disk usage" \
             ishinit  "Install iSH-AOK systemd compatibility layer" \
@@ -412,6 +413,7 @@ You can still inspect, mount, pack, or delete it, but entering it will fail."
             enter)    rootfs_wb_enter "$t" || true ;;
             analyze)  rootfs_wb_ish_boot_analyze "$t" ;;
             run)      rootfs_wb_run_once "$t" ;;
+            checkpoints) rootfs_checkpoint_menu "$t" ;;
             continue) rootfs_continue_generation "$t" ;;
             inspect)  rootfs_wb_inspect "$t" ;;
             ishinit)  rootfs_wb_install_ish_systemd_compat "$t" || true ;;

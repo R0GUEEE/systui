@@ -26,13 +26,15 @@ rootfs_apt_install_required() { # models what the real packages ship
             printf '[Unit]\n[Install]\nWantedBy=multi-user.target\nAlias=sshd.service\n' > "$1/usr/lib/systemd/system/ssh.service" ;;
         *' runit'*) exe "$1/usr/sbin/runit" ;;
         *' sysvinit-core '*) exe "$1/sbin/init"   # Debian ships it here directly
-            printf 'Package: sysvinit-core\nStatus: install ok installed\n\n' >> "$1/var/lib/dpkg/status" ;;
+            printf 'Package: sysvinit-core\nStatus: install ok installed\n\n' >> "$1/var/lib/dpkg/status"
+            case " $2 " in *' openrc '*) exe "$1/sbin/openrc" ;; esac ;;
     esac
 }
 in_chroot() { printf 'CHROOT %s\n' "${*:2}" >> "$calls"; }
 rootfs_check_host_deps() { :; }
 build_debfamily() { :; }
 rootfs_verify_tree_arch() { :; }
+rootfs_guest_probe() { :; } # Synthetic fixture, no guest ELF
 rootfs_validate_integrity() { :; }
 tui_msg() { :; }
 tree() {

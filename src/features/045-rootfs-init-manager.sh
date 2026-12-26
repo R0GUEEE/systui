@@ -126,9 +126,9 @@ rootfs_wb_init_replace() { # <target> <new-init>
         return 1
     fi
 
-    if ! rootfs_wb_init_commit_metadata "$t" "$new" "$old"; then
+    if ! rootfs_init_matches "$t" "$new" || ! rootfs_wb_init_commit_metadata "$t" "$new" "$old"; then
         rootfs_wb_init_restore "$t" "$backup" || true
-        tui_msg "Init replacement rolled back" "Metadata could not be committed. The previous /sbin/init was restored."
+        tui_msg "Init replacement rolled back" "$new did not validate or its metadata could not be committed. The previous /sbin/init was restored."
         return 1
     fi
 

@@ -186,51 +186,76 @@ rootfs_deb_install_command() { # <cainfo-opts> <packages>
 # Single authoritative Debian-family package installer.
 #
 #   rootfs_install_deb_packages <target> "<space separated packages>"
+#   rootfs_install_deb_packages_split <target> "<required>" "<optional>"
 #
-# Returns 0 on success (including "nothing to install"), otherwise the
-# original apt/dpkg failure status.
-rootfs_install_deb_packages() {
-    local target="${1%/}" pkgs="${2:-}" script rc=0 pkg
-    local -a pkg_args=()
-    local mounts=0 created=0 skipped_log="" temp_bundle="" cainfo=""
+# Required packages are strict: if one does not exist for this release and
+# architecture, nothing is installed and the call returns 13. Optional
+# packages that do not exist are skipped and listed in the warning.
+# Return codes:
+#   0    success (including "nothing to install")
+#   10   apt index refresh failed, or CA trust could not be established
+#   13   a required package is not available in the configured repositories
+#   1    invalid arguments / target
+#   other the original apt/dpkg status of the install (kept unchanged after
+#         one bounded repair pass)
+rootfs_install_deb_packages_split() { # <target> <required> [optional]
+    local target="${1%/}" req="${2:-}" opt="${3:-}" script rc=0
+    local mounts=0 created=0 skipped_log="" temp_bundle="" cainfo="" trust_rc=0
 
-    [ -n "${pkgs//[[:space:]]/}" ] || return 0
+    [ -n "${req//[[:space:]]/}${opt//[[:space:]]/}" ] || return 0
     [ -d "$target" ] || return 1
 
-    if declare -F rootfs_sanitize_packages >/dev/null 2>&1; then
-        pkgs=$(rootfs_sanitize_packages "$pkgs") || return 1
-    else
-        # Minimal standalone validation: reject shell metacharacters and
-        # option-like names, accept the usual package syntax.
-        local clean=""
-        for pkg in $pkgs; do
-            case "$pkg" in
+    # Validate each group on its own so the required/optional boundary holds.
+    local sreq="" sopt="" w
+    _systui_pkg_clean() { # <list> -> cleaned list on stdout, 1 when invalid
+        local out="" x
+        if declare -F rootfs_sanitize_packages >/dev/null 2>&1; then
+            rootfs_sanitize_packages "$1"
+            return $?
+        fi
+        for x in $1; do
+            case "$x" in
                 -*) return 1 ;;
                 *[!A-Za-z0-9+_.:@%~^=!-]*) return 1 ;;
             esac
-            clean="${clean:+$clean }$pkg"
+            out="${out:+$out }$x"
         done
-        pkgs="$clean"
-    fi
-    [ -n "${pkgs//[[:space:]]/}" ] || return 1
-    for pkg in $pkgs; do pkg_args+=("$pkg"); done
+        printf '%s\n' "$out"
+    }
+    sreq=$(_systui_pkg_clean "$req") || return 1
+    sopt=$(_systui_pkg_clean "$opt") || return 1
+    local -a reqs=() opts=()
+    for w in $sreq; do reqs+=("$w"); done
+    for w in $sopt; do opts+=("$w"); done
+    [ "${#reqs[@]}" -gt 0 ] || [ "${#opts[@]}" -gt 0 ] || return 1
 
-    # 1) Virtual filesystems for maintainer scripts, so dpkg does not die on
-    #    a missing /proc or /dev/null mid-configure.
+    # Shared cleanup for every outcome (guard, mounts, temporary bundle).
+    _systui_pkg_cleanup() {
+        _systui_pkg_policy_remove "$target" "$created"
+        _systui_pkg_mounts_release "$target" "$mounts"
+        if declare -F rootfs_apt_release_trust >/dev/null 2>&1; then
+            rootfs_apt_release_trust "$target"
+        elif [ -n "$temp_bundle" ]; then
+            rm -f -- "$target$temp_bundle" 2>/dev/null || true
+        fi
+    }
+
+    # 1) Virtual filesystems for maintainer scripts.
     mounts=$(_systui_pkg_mounts_acquire "$target" 2>/dev/null) || mounts=0
     rootfs_deb_runtime_prepare "$target" || true
 
     # 2) Service-start guard; never replace one the tree already has.
     created=$(_systui_pkg_policy_prepare "$target" 2>/dev/null) || created=0
 
-    # 3) Trust before any remote request. A tree without a native CA bundle
-    #    gets a dedicated temporary bundle inside it (never in /etc/ssl) and
-    #    apt is pointed at it with Acquire::https::CaInfo for the commands below
-    #    only. Verification is never disabled. The temporary file is removed
-    #    on every outcome (success, failure, and by the caller's release call).
+    # 3) Mandatory trust before any remote request. Fail closed: when the
+    #    tree cannot get a native bundle, nothing is installed.
     if declare -F rootfs_apt_prepare_trust >/dev/null 2>&1; then
-        rootfs_apt_prepare_trust "$target" || \
-            systui_pkg_warn "rootfs: ca-certificates could not be installed in $target; the apt refresh below will report any certificate failure"
+        rootfs_apt_prepare_trust "$target" || trust_rc=$?
+        if [ "$trust_rc" -ne 0 ]; then
+            systui_pkg_warn "rootfs: CA trust could not be established in $target; no packages installed"
+            _systui_pkg_cleanup
+            return 10
+        fi
         temp_bundle="${SYSTUI_APT_TEMP_BUNDLE:-}"
         case "$temp_bundle" in
             /*) cainfo=" -o Acquire::https::CaInfo=$temp_bundle" ;;
@@ -243,10 +268,7 @@ rootfs_install_deb_packages() {
     # 4) The in-target installer. Written inside the target so the host's /tmp
     #    is never touched, run with arguments (no shell interpolation).
     if ! mkdir -p "$target/tmp" "$target/usr/sbin" "$target/var/log"; then
-        _systui_pkg_policy_remove "$target" "$created"
-        _systui_pkg_mounts_release "$target" "$mounts"
-        declare -F rootfs_apt_release_trust >/dev/null 2>&1 && rootfs_apt_release_trust "$target"
-        [ -n "$temp_bundle" ] && rm -f -- "$target$temp_bundle" 2>/dev/null
+        _systui_pkg_cleanup
         return 1
     fi
     script="$target/tmp/systui-install-packages.sh"
@@ -267,27 +289,45 @@ EOF
         fi
         cat <<'EOF'
 
+# Arguments: required packages, then --optional, then optional packages.
+req=""; opt=""; mode=r
+for a in "$@"; do
+    if [ "$a" = "--optional" ] && [ "$mode" = r ]; then mode=o; continue; fi
+    if [ "$mode" = r ]; then req="$req $a"; else opt="$opt $a"; fi
+done
+
 printf '%s\n' '>>> rootfs packages: updating apt metadata'
 # Strict refresh: apt exits 0 when some indexes failed (old lists reused), so
 # the error mode plus a read of the output is what makes this a refresh.
 # shellcheck disable=SC2086
 if ! out=$(apt-get $apt_opts -o APT::Update::Error-Mode=any update 2>&1); then
     printf '%s\n' "$out" >&2
-    exit 1
+    printf '%s\n' '>>> rootfs packages: apt index refresh failed; stopping' >&2
+    exit 10
 fi
 case "$out" in
     *"Failed to fetch"*|*"Some index files failed"*|*"Err:"*)
         printf '%s\n' "$out" >&2
         printf '%s\n' '>>> rootfs packages: apt could not refresh every index; stopping' >&2
-        exit 1 ;;
+        exit 10 ;;
 esac
 
-available=""
+# Required packages must all exist: a missing one stops before any install.
+missing=""
+for pkg in $req; do
+    apt-cache show "$pkg" >/dev/null 2>&1 || missing="$missing $pkg"
+done
+if [ -n "$missing" ]; then
+    printf '%s\n' ">>> rootfs packages: required packages unavailable for this release/architecture:$missing" >&2
+    exit 13
+fi
+
+# Optional packages are skipped and reported when they do not exist.
+avail="$req"
 skipped=""
-for pkg in "$@"; do
-    [ -n "$pkg" ] || continue
+for pkg in $opt; do
     if apt-cache show "$pkg" >/dev/null 2>&1; then
-        available="$available $pkg"
+        avail="$avail $pkg"
     else
         skipped="$skipped $pkg"
     fi
@@ -296,14 +336,14 @@ if [ -n "$skipped" ]; then
     printf '%s\n' "$skipped" > /var/log/systui-skipped-packages.log
 fi
 
-if [ -z "$available" ]; then
-    printf '%s\n' '>>> rootfs packages: none of the requested packages exist in the configured repositories' >&2
-    exit 3
+if [ -z "$avail" ]; then
+    printf '%s\n' '>>> rootfs packages: nothing to install' >&2
+    exit 0
 fi
 
-printf '%s\n' ">>> rootfs packages: installing:$available"
+printf '%s\n' ">>> rootfs packages: installing:$avail"
 # shellcheck disable=SC2086
-if apt-get $apt_opts -o APT::Update::Error-Mode=any --no-install-recommends install -y $available </dev/null; then
+if apt-get $apt_opts -o APT::Update::Error-Mode=any --no-install-recommends install -y $avail </dev/null; then
     printf '%s\n' '>>> rootfs packages: install complete'
     exit 0
 else
@@ -325,38 +365,40 @@ EOF
         rootfs_set_build_stage "$target" packages-running 2>/dev/null || true
     fi
 
+    local -a run_args=("${reqs[@]}")
+    if [ "${#opts[@]}" -gt 0 ]; then
+        run_args+=("--optional" "${opts[@]}")
+    fi
     rootfs_deb_run_in_target "$target" "Install selected Debian-family packages" \
-        /tmp/systui-install-packages.sh "${pkg_args[@]}"
+        /tmp/systui-install-packages.sh "${run_args[@]}"
     rc=$?
 
     rm -f -- "$script" 2>/dev/null || true
-    _systui_pkg_policy_remove "$target" "$created"
 
     skipped_log="$target/var/log/systui-skipped-packages.log"
     if [ -s "$skipped_log" ]; then
         local skipped
         skipped=$(tr '\n' ' ' < "$skipped_log" 2>/dev/null)
         skipped="${skipped% }"
-        [ -n "$skipped" ] && systui_pkg_warn "Some packages are unavailable for this release/architecture: $skipped"
+        [ -n "$skipped" ] && systui_pkg_warn "Optional packages unavailable for this release/architecture (skipped): $skipped"
+        rm -f -- "$skipped_log" 2>/dev/null || true
     fi
 
-    # The temporary bundle is never left behind, whatever the outcome.
-    if declare -F rootfs_apt_release_trust >/dev/null 2>&1; then
-        rootfs_apt_release_trust "$target"
-    elif [ -n "$temp_bundle" ]; then
-        rm -f -- "$target$temp_bundle" 2>/dev/null || true
-    fi
+    _systui_pkg_cleanup
 
-    _systui_pkg_mounts_release "$target" "$mounts"
-
-    if [ "$rc" = 0 ]; then
-        declare -F rootfs_set_build_stage >/dev/null 2>&1 && rootfs_set_build_stage "$target" packages-complete 2>/dev/null || true
-        systui_pkg_log "rootfs: Debian-family package installation completed cleanly"
-    else
-        declare -F rootfs_set_build_stage >/dev/null 2>&1 && rootfs_set_build_stage "$target" packages-failed 2>/dev/null || true
-        systui_pkg_log "rootfs: Debian-family package installation failed rc=$rc"
-    fi
+    case "$rc" in
+        0)
+            declare -F rootfs_set_build_stage >/dev/null 2>&1 && rootfs_set_build_stage "$target" packages-complete 2>/dev/null || true
+            systui_pkg_log "rootfs: Debian-family package installation completed cleanly" ;;
+        *)
+            declare -F rootfs_set_build_stage >/dev/null 2>&1 && rootfs_set_build_stage "$target" packages-failed 2>/dev/null || true
+            systui_pkg_log "rootfs: Debian-family package installation failed rc=$rc" ;;
+    esac
     return "$rc"
+}
+
+rootfs_install_deb_packages() { # <target> "<packages>" (all required)
+    rootfs_install_deb_packages_split "$1" "${2:-}" ""
 }
 
 # ---------------------------------------------------------------------------
@@ -390,8 +432,11 @@ rootfs_apt_install_required() { # <target> "<packages>"
     # Acquire::https::CaInfo for these commands only. Verification is never
     # disabled. The temporary file is removed on every outcome below.
     if declare -F rootfs_apt_prepare_trust >/dev/null 2>&1; then
-        rootfs_apt_prepare_trust "$t" || \
-            systui_pkg_warn "rootfs: ca-certificates could not be installed in $t; the apt refresh below will report any certificate failure"
+        if ! rootfs_apt_prepare_trust "$t"; then
+            systui_pkg_warn "rootfs: CA trust could not be established in $t; stopping before any apt request"
+            [ "$created" = 1 ] && rm -f -- "$t/usr/sbin/policy-rc.d"
+            return 10
+        fi
         temp_bundle="${SYSTUI_APT_TEMP_BUNDLE:-}"
         case "$temp_bundle" in
             /*) cainfo=" -o Acquire::https::CaInfo=$temp_bundle" ;;

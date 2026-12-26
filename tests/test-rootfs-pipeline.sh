@@ -47,6 +47,7 @@ rootfs_postconfig() { post_count=$((post_count+1)); (( post_count > 1 )); }
 rootfs_init_prepare() { :; }
 rootfs_init_finalize() { :; }
 rootfs_verify_tree_arch() { validated=$((validated+1)); (( validated > 1 )); }
+rootfs_guest_probe() { :; } # Synthetic fixture, no guest ELF
 rootfs_validate_integrity() { :; }
 tui_msg() { :; }
 tui_menu() { printf 'retry\n'; }

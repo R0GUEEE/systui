@@ -499,28 +499,23 @@ systui_dl_verify_archive() { # <path>
 # matches the caller's pattern and is newest, so a rename upstream does not
 # break a bootstrap.
 systui_dl_pick_latest() { # <regex> <text> -> best filename
-    local pattern="${1:-}" text="${2:-}" line cand best="" bestkey=""
+    local pattern="${1:-}" text="${2:-}" cand key best="" bestkey=""
     [ -n "$pattern" ] || return 1
     [ -n "$text" ] || return 1
-    while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        for cand in $(printf '%s\n' "$line" | tr '"<>' '   '); do
-            case "$cand" in
-                ''|*/) continue ;;
-            esac
-            printf '%s\n' "$cand" | grep -Eq -- "$pattern" || continue
-            # Extract the sortable version key: the dotted numeric group in
-            # the name, zero-padded so 10 sorts after 9.
-            # A name with no version component (arch-tagged bootstraps, a
-            # "latest" asset) is still a candidate: it simply sorts below any
-            # versioned name, and ties keep the first match.
-            key=$(systui_dl_version_key "$cand" 2>/dev/null) || key="000000"
-            if [ -z "$best" ] || [ "$key" -gt "$bestkey" ]; then
-                best="$cand"; bestkey="$key"
-            fi
-        done
+    # Filter the whole listing once. A repository index holds tens of thousands
+    # of words, so one process per word takes many minutes on iSH.
+    while IFS= read -r cand; do
+        case "$cand" in ''|*/) continue ;; esac
+        # A name with no version still counts; it sorts below versioned names,
+        # and ties keep the first match.
+        key=$(systui_dl_version_key "$cand" 2>/dev/null) || key="000000"
+        # Compared as text: the padded keys are too long for shell integers.
+        # shellcheck disable=SC2071
+        if [ -z "$best" ] || [[ "$key" > "$bestkey" ]]; then
+            best="$cand"; bestkey="$key"
+        fi
     done <<EOF
-$text
+$(printf '%s\n' "$text" | tr '"<> \t\r' '\n\n\n\n\n\n' | grep -E -- "$pattern" | awk '!seen[$0]++')
 EOF
     [ -n "$best" ] || return 1
     printf '%s\n' "$best"

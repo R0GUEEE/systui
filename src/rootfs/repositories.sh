@@ -177,16 +177,10 @@ rootfs_select_ubuntu_mirror() { # requested arch release
 # development or EOL release does not make every refresh warn about a missing
 # index.
 
-# Pocket names a release has, base first. -updates does not exist for the
-# development series (questing, resolute); -backports is never added here.
+# Pocket names a release has, base first. Ubuntu creates -updates and -security
+# for every series; -backports is never added here.
 rootfs_ubuntu_pockets() { # <release>
-    local release="$1"
-    printf '%s\n' "$release"
-    case "$release" in
-        questing|resolute|devel) ;;
-        *) printf '%s-updates\n' "$release" ;;
-    esac
-    printf '%s-security\n' "$release"
+    printf '%s\n' "$1" "$1-updates" "$1-security"
 }
 
 # Write a deb822 sources file for an Ubuntu tree. Signed-By points at
@@ -218,39 +212,151 @@ EOF
 }
 
 # Prepare the Ubuntu APT configuration of a freshly bootstrapped tree.
-#  - an existing deb822 ubuntu.sources is kept (it carries the distro's own
-#    pockets and Signed-By wiring); only its URIs are pointed at the mirror
-#    that was actually reached, and a legacy sources.list is removed so apt
-#    does not read the same suite twice;
-#  - without one, a deb822 file is written and the legacy one-line file that
-#    debootstrap/cdebootstrap may have left is removed.
+#
+#  - Only Ubuntu-managed stanzas are retargeted: a deb822 stanza whose Suites
+#    are the release or one of its pockets (<release>, <release>-updates, ...)
+#    and whose URIs are not Launchpad PPAs. Every other stanza (PPAs, vendor
+#    repositories, custom mirrors with other suites) is kept byte for byte.
+#  - Without a managed stanza a deb822 systui-ubuntu.sources is written.
+#  - The legacy sources.list is removed only when every active line in it is a
+#    release line for this suite; anything else in it is custom and kept (a
+#    warning says so).
+#  - The three files this may change are snapshotted first into
+#    <target>/var/lib/systui/apt-backup. Any failure while writing restores
+#    them and returns 1; success removes the snapshot. Nothing is left behind.
 # IPv4 and retry policy is applied in both cases.
+systui_apt_backup_dir() { printf '%s/var/lib/systui/apt-backup\n' "${1%/}"; }
+
+# Count (mode=count) or rewrite (mode=retarget) the Ubuntu-managed deb822
+# stanzas of a file. Stanza = blank-line separated paragraph.
+systui_ubuntu_deb822_awk() { # <count|retarget> <release> <mirror> <file>
+    awk -v mode="$1" -v rel="$2" -v mir="$3" '
+    BEGIN { RS = ""; FS = "\n" }
+    {
+        suite = 0; launch = 0
+        for (i = 1; i <= NF; i++) {
+            l = $i
+            if (tolower(l) ~ /^suites:/) {
+                s = l; sub(/^[^:]*:[ \t]*/, "", s)
+                n = split(s, p, /[ \t]+/)
+                for (j = 1; j <= n; j++)
+                    if (p[j] == rel || index(p[j], rel "-") == 1) suite = 1
+            }
+            if (tolower(l) ~ /^uris:/ && tolower(l) ~ /launchpad/) launch = 1
+        }
+        managed = suite && !launch
+        if (managed) m++
+        if (mode == "retarget") {
+            if (NR > 1) printf "\n"
+            for (i = 1; i <= NF; i++) {
+                l = $i
+                if (managed && tolower(l) ~ /^uris:/) l = "URIs: " mir
+                printf "%s\n", l
+            }
+        }
+    }
+    END { if (mode == "count") print m + 0 }' "$4"
+}
+
+# True when every active line of a legacy sources.list is a deb/deb-src line
+# for this release (no PPA, no other suite, no comment-only junk to lose).
+systui_ubuntu_legacy_is_managed() { # <release> <file>
+    awk -v rel="$1" '
+    BEGIN { bad = 0; any = 0 }
+    {
+        sub(/#.*/, "")
+        if (NF == 0) next
+        any = 1
+        if ($1 != "deb" && $1 != "deb-src") { bad = 1; next }
+        if ($0 ~ /launchpad/) { bad = 1; next }
+        ok = 0
+        for (i = 2; i <= NF; i++)
+            if ($i == rel || index($i, rel "-") == 1) ok = 1
+        if (!ok) bad = 1
+    }
+    END { exit (bad || !any) }' "$2"
+}
+
+# Snapshot the files rootfs_prepare_ubuntu_apt may change.
+systui_apt_snapshot() { # <target>
+    local t="${1%/}" b name f
+    b=$(systui_apt_backup_dir "$t")
+    rm -rf -- "$b" 2>/dev/null || true
+    mkdir -p "$b" || return 1
+    for name in ubuntu.sources systui-ubuntu.sources sources.list; do
+        case "$name" in
+            sources.list) f="$t/etc/apt/sources.list" ;;
+            *)            f="$t/etc/apt/sources.list.d/$name" ;;
+        esac
+        if [ -e "$f" ] || [ -L "$f" ]; then
+            cp -p -- "$f" "$b/$name.copy" || return 1
+        else
+            : > "$b/$name.absent" || return 1
+        fi
+    done
+    : > "$b/.complete" || return 1
+    return 0
+}
+
+# Restore the snapshot: copies go back, files that did not exist are removed.
+# Returns 1 when there is no complete snapshot or a restore step failed.
+systui_ubuntu_apt_rollback() { # <target>
+    local t="${1%/}" b name f rc=0
+    b=$(systui_apt_backup_dir "$t")
+    [ -e "$b/.complete" ] || return 1
+    for name in ubuntu.sources systui-ubuntu.sources sources.list; do
+        case "$name" in
+            sources.list) f="$t/etc/apt/sources.list" ;;
+            *)            f="$t/etc/apt/sources.list.d/$name" ;;
+        esac
+        if [ -f "$b/$name.copy" ]; then
+            cp -p -- "$b/$name.copy" "$f" 2>/dev/null || rc=1
+        elif [ -e "$b/$name.absent" ]; then
+            rm -f -- "$f" 2>/dev/null || rc=1
+        fi
+    done
+    [ "$rc" = 0 ] && rm -rf -- "$b" 2>/dev/null
+    return "$rc"
+}
+
 rootfs_prepare_ubuntu_apt() { # <target> <release> <arch> <mirror>
-    local target="${1%/}" release="$2" arch="$3" mirror="${4%/}" native="" u tmp
+    local target="${1%/}" release="$2" arch="$3" mirror="${4%/}" native legacy tmp managed
+    [ -d "$target" ] || return 1
     mkdir -p "$target/etc/apt/apt.conf.d" "$target/etc/apt/sources.list.d" || return 1
+    systui_apt_snapshot "$target" || return 1
     rootfs_apt_force_ipv4 "$target" || true
 
     native="$target/etc/apt/sources.list.d/ubuntu.sources"
+    legacy="$target/etc/apt/sources.list"
+    managed=0
     if [ -s "$native" ]; then
+        managed=$(systui_ubuntu_deb822_awk count "$release" "$mirror" "$native") || managed=0
+    fi
+    if [ "$managed" -gt 0 ]; then
         tmp="$native.systui-tmp.$$"
-        : > "$tmp" || return 1
-        while IFS= read -r u || [ -n "$u" ]; do
-            case "$u" in
-                URIs:*)
-                    # keep any whitespace after the colon, replace the URL
-                    printf 'URIs: %s\n' "$mirror" >> "$tmp" ;;
-                *)
-                    printf '%s\n' "$u" >> "$tmp" ;;
-            esac
-        done < "$native"
-        mv -f "$tmp" "$native" || { rm -f "$tmp"; return 1; }
-        rm -f "$target/etc/apt/sources.list" 2>/dev/null || true
-        return 0
+        if ! systui_ubuntu_deb822_awk retarget "$release" "$mirror" "$native" > "$tmp" \
+            || [ ! -s "$tmp" ] \
+            || ! mv -f "$tmp" "$native"; then
+            rm -f -- "$tmp" 2>/dev/null
+            systui_ubuntu_apt_rollback "$target" || true
+            return 1
+        fi
+    else
+        if ! rootfs_ubuntu_deb822_write "$target" "$release" "$arch" "$mirror" \
+            "$target/etc/apt/sources.list.d/systui-ubuntu.sources"; then
+            systui_ubuntu_apt_rollback "$target" || true
+            return 1
+        fi
     fi
 
-    rootfs_ubuntu_deb822_write "$target" "$release" "$arch" "$mirror" \
-        "$target/etc/apt/sources.list.d/systui-ubuntu.sources" || return 1
-    rm -f "$target/etc/apt/sources.list" 2>/dev/null || true
+    if [ -e "$legacy" ]; then
+        if systui_ubuntu_legacy_is_managed "$release" "$legacy"; then
+            rm -f -- "$legacy" 2>/dev/null || { systui_ubuntu_apt_rollback "$target" || true; return 1; }
+        else
+            systui_apt_warn "rootfs: $legacy has custom entries; kept as they are"
+        fi
+    fi
+    rm -rf -- "$(systui_apt_backup_dir "$target")" 2>/dev/null || true
     return 0
 }
 
@@ -389,57 +495,53 @@ systui_apt_in_chroot() { # <target> <command> [args...]
     fi
 }
 
-# Prepare APT trust for a tree. Returns 0 when the tree can verify HTTPS, 1
-# when that could not be arranged (the caller must stop, not install from
-# unverifiable or stale sources). Sets SYSTUI_APT_TEMP_BUNDLE (in-tree path)
-# when a temporary CaInfo bundle remains in use, so the caller can release it.
+# Prepare APT trust for a tree. Returns 0 when the tree carries a native CA
+# bundle afterwards, 1 otherwise. The caller must stop on 1: nothing is
+# installed from unverifiable sources.
 #
-#   $1 target  [$2 in-tree temporary bundle already created by the caller]
+#   $1 target  [$2 in-tree temporary bundle the caller already created]
 #
-# Never disables verification. Never writes into /etc/ssl/certs.
+# Fail-closed and self-cleaning: on return 1 the temporary bundle is removed
+# and SYSTUI_APT_TEMP_BUNDLE is empty, so no caller can keep using an unverified
+# CaInfo by accident. On return 0 the temporary bundle is removed too; only
+# the native bundle counts. Never disables verification. Never writes into
+# /etc/ssl (the temporary file lives only in <target>/tmp).
 rootfs_apt_prepare_trust() { # <target> [temp-bundle]
-    local t="${1%/}" temp="${2:-}" host="" rc=0
+    local t="${1%/}" temp="${2:-}" host="" rc=0 opts=""
     [ -d "$t" ] || return 1
     SYSTUI_APT_TEMP_BUNDLE=""
     # 1) Native bundle already in the tree: nothing to do.
     if systui_apt_has_bundle "$t"; then
         [ -n "$temp" ] && systui_apt_temp_bundle_remove "$temp"
-        SYSTUI_APT_TEMP_BUNDLE=""
         return 0
     fi
-    # 2) Install ca-certificates. With a temporary CaInfo bundle when the
-    #    caller provided one (or the host has a trusted bundle to borrow).
-    command -v apt-get >/dev/null 2>&1 || [ -x "$t/usr/bin/apt-get" ] || return 1
-    local opts=""
-    if [ -n "$temp" ] || [ -x "$t/usr/bin/apt-get" ]; then
-        if [ -z "$temp" ]; then
-            host=$(systui_apt_host_bundle 2>/dev/null) || host=""
-            [ -n "$host" ] || return 1
-            temp=$(systui_apt_temp_bundle_create "$t" "$host" 2>/dev/null) || temp=""
-            [ -n "$temp" ] || return 1
-        fi
-        # The in-tree path as apt (inside the chroot) sees it.
-        case "$temp" in
-            "$t"/*) opts=" -o Acquire::https::CaInfo=${temp#"$t"}" ;;
-        esac
+    # 2) Bootstrap ca-certificates with a temporary CaInfo bundle borrowed
+    #    from the host (or the one the caller created).
+    [ -x "$t/usr/bin/apt-get" ] || return 1
+    if [ -z "$temp" ]; then
+        host=$(systui_apt_host_bundle 2>/dev/null) || host=""
+        [ -n "$host" ] || return 1
+        temp=$(systui_apt_temp_bundle_create "$t" "$host" 2>/dev/null) || temp=""
+        [ -n "$temp" ] || return 1
     fi
+    case "$temp" in
+        "$t"/*) opts=" -o Acquire::https::CaInfo=${temp#"$t"}" ;;
+        *) systui_apt_temp_bundle_remove "$temp"; return 1 ;;
+    esac
     systui_apt_in_chroot "$t" /bin/sh -c \
         "export DEBIAN_FRONTEND=noninteractive; apt-get update$opts -o Dpkg::Use-Pty=0 -o APT::Update::Error-Mode=any && apt-get install -y --no-install-recommends$opts -o Dpkg::Use-Pty=0 -o APT::Update::Error-Mode=any ca-certificates" \
         >>"${LOGFILE:-/dev/null}" 2>&1 || rc=$?
 
-    # 3) Strict: after the install the tree must carry a NATIVE bundle. A
-    #    temporary bundle never counts as trust.
+    # 3) Mandatory: the tree must now carry a NATIVE bundle. A temporary
+    #    bundle never counts as trust.
     if systui_apt_has_bundle "$t"; then
         systui_apt_temp_bundle_remove "$temp"
         SYSTUI_APT_TEMP_BUNDLE=""
         return 0
     fi
-    if [ -n "$temp" ]; then
-        # Keep it for the commands the caller runs next (CaInfo only), or drop
-        # it when the caller does not use one. The caller releases it.
-        SYSTUI_APT_TEMP_BUNDLE="${temp#"$t"}"
-        systui_apt_warn "rootfs: ca-certificates did not install in $t (apt rc=${rc:-?}); HTTPS verification is not available in this tree"
-    fi
+    systui_apt_warn "rootfs: ca-certificates did not install in $t (apt rc=${rc:-?}); HTTPS verification is not available, temporary bundle removed"
+    systui_apt_temp_bundle_remove "$temp"
+    SYSTUI_APT_TEMP_BUNDLE=""
     return 1
 }
 

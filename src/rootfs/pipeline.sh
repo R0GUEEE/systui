@@ -15,12 +15,19 @@
 
 # One pass: check host deps (with chosen compression), bootstrap, configure,
 # validate, archive. Emits the staged exit code described above.
+for _build_mod in readiness archive checkpoints; do
+    # shellcheck disable=SC1090
+    . "${BASH_SOURCE[0]%/*}/$_build_mod.sh" || return 1
+done
+unset _build_mod
+
 rootfs_build_and_finish() { # <target> <distro> <release> <arch> <alpine_arch> <fedora_arch> <void_arch> <mirror> <pkgs> <use_qemu> <backend> <init> <preset> <hostname> <rootpw> <mkuser> <userpw> <usersudo> <postcfg> <tz> <locale> <shellv> <editorv> <sshport> <comp>
     local target="$1" distro="$2" release="$3" arch="$4" alpine_arch="$5" fedora_arch="$6" void_arch="$7" mirror="$8" pkgs="$9"
     local use_qemu="${10}" backend="${11}" init_choice="${12}" preset="${13}" hostname_v="${14}"
     local rootpw="${15}" mkuser="${16}" userpw="${17}" usersudo="${18}"
     local postcfg="${19}" tz="${20}" locale_v="${21}" shell_v="${22}" editor_v="${23}" ssh_port="${24}" comp="${25}"
 
+    case "$comp" in gz|xz|zst|none) ;; *) warn "Invalid archive format: $comp"; return 4 ;; esac
     # Everything this pass needs on the HOST (backends + chosen compression).
     if ! rootfs_check_host_deps "$distro" "$backend" "$arch" "$comp"; then
         rootfs_set_build_stage "$target" host-deps-missing
@@ -33,7 +40,12 @@ rootfs_build_and_finish() { # <target> <distro> <release> <arch> <alpine_arch> <
         warn "Unsupported build: $distro $release $arch"
         return 1
     }
+    if [[ $stage == 5 ]]; then
+        rootfs_deb_finish "$target" "$distro" "$release" "$arch" "$mirror" "$pkgs" || return 5
+        stage=2
+    fi
     if [ "$stage" = 1 ]; then
+        rootfs_set_build_stage "$target" bootstrap-started || return 1
         case "$distro" in
             debian|devuan|ubuntu|kali) build_debfamily "$distro" "$release" "$arch" "$mirror" "$target" "$pkgs" "$use_qemu" "$backend" ;;
             alpine)
@@ -59,18 +71,31 @@ rootfs_build_and_finish() { # <target> <distro> <release> <arch> <alpine_arch> <
             void)                 build_void "$void_arch" "$mirror" "$target" "$pkgs" "$use_qemu" ;;
             bedrock)              build_bedrock "$release" "$arch" "$mirror" "$target" "$pkgs" "$use_qemu" "$backend" ;;
         esac || {
+            local failure
+            failure=$(rootfs_state_get "$target" STAGE || :)
+            case $failure in
+                packages-*|trust-*|sources-*|guest-*) return 5 ;;
+                *-failed|unsupported-release) return 1 ;;
+            esac
             rootfs_set_build_stage "$target" bootstrap-failed
             return 1
         }
         rootfs_set_build_stage "$target" bootstrap-complete
 
     fi
+    rootfs_guest_probe "$target" "$distro" "$arch" "$release" || {
+        rootfs_set_build_stage "$target" execution-failed
+        [ "$stage" = 1 ] && return 2
+        return "$stage"
+    }
     if [ "$stage" -le 2 ]; then
+        rootfs_set_build_stage "$target" init-installing
         pkgs=$(rootfs_filter_unsupported_kernel_packages "$pkgs")
         rootfs_init_prepare "$target" "$distro" "$arch" "$init_choice" "$use_qemu" || {
             rootfs_set_build_stage "$target" init-failed
             return 2
         }
+        rootfs_set_build_stage "$target" configuring
         if ! rootfs_postconfig "$target" "$distro" "$release" "$arch" "$init_choice" "$preset" \
             "$hostname_v" "$rootpw" "$mkuser" "$userpw" "$usersudo" "$postcfg" "$tz" "$pkgs" "$use_qemu" \
             "$locale_v" "$shell_v" "$editor_v" "$ssh_port"; then
@@ -90,7 +115,7 @@ rootfs_build_and_finish() { # <target> <distro> <release> <arch> <alpine_arch> <
         rootfs_set_build_stage "$target" validation-failed
         return 3
     fi
-    if ! rootfs_validate_integrity "$target"; then
+    if ! rootfs_validate_integrity "$target" "$init_choice" "$postcfg"; then
         rootfs_set_build_stage "$target" validation-failed
         return 3
     fi
@@ -106,11 +131,8 @@ rootfs_build_and_finish() { # <target> <distro> <release> <arch> <alpine_arch> <
             show_warnings
             return 4
         else
-            case "$comp" in
-                gz)  run_cmd "Compressing rootfs -> $archive" rootfs_tar_create gz  "$target" "$archive" || rc=4 ;;
-                xz)  run_cmd "Compressing rootfs -> $archive" rootfs_tar_create xz  "$target" "$archive" || rc=4 ;;
-                zst) run_cmd "Compressing rootfs -> $archive" rootfs_tar_create zst "$target" "$archive" || rc=4 ;;
-            esac
+            rootfs_set_build_stage "$target" archiving
+            rootfs_publish_archive "$target" "$comp" "$archive" || rc=4
             if [ "$rc" = 0 ]; then tui_msg "Done" "Archive written:\n$archive"; fi
         fi
     fi
@@ -137,21 +159,27 @@ rootfs_build_recovery() {
             "$postcfg" "$tz" "$locale_v" "$shell_v" "$editor_v" "$ssh_port" "$comp" "$stage" || rc=$?
         [ "$rc" = 0 ] && return 0
 
-        stage=$rc
+        [[ $rc == 1 && $stage != 1 ]] || stage=$rc
         # Map the staged failure to a prompt.
         local heading detail
         case "$rc" in
+            5) heading="Guest setup failed"; detail="Bootstrap preserved. Retry repository and package configuration. See $LOGFILE." ;;
             1) heading="Build step failed"; detail="The bootstrap step did not complete.\nReview $LOGFILE for the exact error." ;;
             2) heading="Post-configuration failed"; detail="The base rootfs was created, but in-rootfs configuration failed.\nReview $LOGFILE." ;;
             3) heading="Validation failed"; detail="The rootfs did not pass final integrity checks.\nReview $LOGFILE." ;;
             4) heading="Compression failed"; detail="The rootfs is fine, but writing the archive failed.\nReview $LOGFILE." ;;
         esac
         action=$(tui_menu "$heading  (attempt $attempts)" "$detail" \
+            report "Inspect build state and compatibility" \
             retry "Retry the failed step" \
             deps "Run dependency installer again" \
             config "Fix build configuration" \
             resume "Continue an existing/partial build" \
             abort "Abort this build") || return 1
+        while [[ $action == report ]]; do
+            rootfs_build_report "$target"
+            action=$(tui_menu "$heading" "$detail" retry Retry resume Repair abort Abort) || return 1
+        done
         case "$action" in
             abort|'') return 1 ;;
             retry) continue ;;
@@ -164,22 +192,7 @@ rootfs_build_recovery() {
                     rootfs_backend_config_write "$target" || return 1
                 fi
                 continue ;;
-            resume) rootfs_continue_generation "$target"; return $? ;;
+            resume) rootfs_continue_generation "$target" || return 1; tui_yesno "Retry" "Retry the failed step now?" || return 1 ;;
         esac
     done
-}
-
-rootfs_validate_integrity() { # <target>
-    local t="$1" failed=0 pm
-    [ -x "$t/bin/sh" ] || { warn "Integrity: missing executable /bin/sh"; failed=1; }
-    [ -r "$t/etc/os-release" ] || { warn "Integrity: missing /etc/os-release"; failed=1; }
-    pm=$(rootfs_detect_pm "$t")
-    [ "$pm" != unknown ] || { warn "Integrity: package manager database not detected"; failed=1; }
-    if [ -x "$t/debootstrap/debootstrap" ] && [ "$(rootfs_state_get "$t" STAGE 2>/dev/null || true)" = bootstrap-second-stage-failed ]; then
-        warn "Integrity: debootstrap second stage is incomplete"; failed=1
-    fi
-    if [ "$pm" = apt ] && [ -x "$t/usr/bin/dpkg" ]; then
-        rootfs_exec_raw "$t" dpkg --audit >>"$LOGFILE" 2>&1 || failed=1
-    fi
-    [ "$failed" = 0 ]
 }
