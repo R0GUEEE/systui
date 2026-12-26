@@ -59,8 +59,10 @@ systui-python --status          # print detected runtime state (no curses)
 systui-python --version         # print the version
 ```
 
-Up/Down (or j/k) move, Enter opens a section with the regular `systui` dialog
-menus, `/` filters menus and lists by name or description, `:` or Ctrl-P opens a
+The front door opens with a plain-language prompt and a numbered menu;
+press `1`–`5` to jump straight to a section, or use Up/Down (or j/k) and Enter.
+Single-click selects a row and double-click opens it. `/` filters menus and
+lists by name or description, `:` or Ctrl-P opens a
 quick-jump palette that searches all 142 loaded `menu_*` functions and opens
 any of them directly, `?` or `h` opens a scrollable help/legend screen listing
 every key and mouse control, `r` refreshes status, and `q` or Esc quits. The

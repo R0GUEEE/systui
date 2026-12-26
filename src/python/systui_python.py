@@ -52,12 +52,18 @@ VERSION_FILE = LIBDIR / "src" / "VERSION"
 BRIDGE = LIBDIR / "src" / "python" / "systui_python_bridge.sh"
 REPLY_FD = 3
 
-HELP_TEXT = """systui-python — keys and mouse
-==============================
+HELP_TEXT = """Welcome to systui-python
+========================
+Choose a section below to open its menus. Everything is rendered in Python,
+while the commands and menus come from the same systui feature stack.
+
+Front door (this screen)
+  1 - 5               open a section directly by number
 
 Front door (this screen)
   Up / Down / j / k   move between sections
-  Enter               open the selected section
+  Enter or double-click  open the selected section
+  Single-click        select a row
   /                   filter sections by name, tag or description
   : or Ctrl-P         quick-jump palette (search all project menus)
   Esc                 clear the filter, or quit when empty
@@ -79,8 +85,7 @@ Dialog screens (all menus in the project)
 
 Mouse
   Wheel up / down     scroll or move the selection
-  Click a row         select that row (menu rows open on click)
-  Double-click a row  open that menu entry
+  Single-click a row  select it; double-click opens it
   Click [ OK ]        accept the dialog
   Click [ Cancel ]    dismiss the dialog
   Click [ Yes ]/[ No ] answer a confirmation
@@ -91,12 +96,13 @@ Set SYSTUI_PYTHON_USE_DIALOG=1 to use the system dialog binary instead.
 
 # tag, title, description, Bash menu function
 SECTIONS = (
-    ("health", "System Health", "Diagnostics, reports, repairs and cleanup", "menu_health"),
-    ("ish_aok", "iSH-AOK Tools", "App tools, background services and provisioning", "menu_ish_aok_tools"),
-    ("rootfs", "Root Filesystems", "Build, download, enter and manage guest roots", "menu_rootfs"),
-    ("config", "System Configuration", "Network, services, users, packages and storage", "menu_sysconfig"),
-    ("main", "Full systui Main Menu", "The complete original menu graph, rendered in Python", "main_menu"),
+    ("health", "System Health", "Check status, run reports and repair issues", "menu_health"),
+    ("ish_aok", "iSH-AOK Tools", "Background services, device tools and quick setup", "menu_ish_aok_tools"),
+    ("rootfs", "Root Filesystems", "Build, manage, enter or pack a guest Linux", "menu_rootfs"),
+    ("config", "System Configuration", "Network, packages, services, users and storage", "menu_sysconfig"),
+    ("main", "All Menus (Classic)", "Open the complete classic main menu", "main_menu"),
 )
+
 
 
 def version() -> str:
@@ -229,6 +235,8 @@ class FrontDoor:
         self.selected = 0
         self.message = ""
         self.filter = ""
+        self.message = ""
+        self.message_ttl = 0
         self.screen: systui_dialog.Screen | None = None
         self.row_map: dict[int, int] = {}
 
@@ -257,58 +265,67 @@ class FrontDoor:
             scr.refresh()
             return
 
-        # Header banner
         scr.put(0, 0, " " * w, scr.accent())
-        scr.put(0, 1, f" ◆  SYSTUI  {version()}  ·  PYTHON FRONT DOOR", scr.accent())
+        scr.put(0, 1, f" ◆  SYSTUI  {version()}  ·  Python menu", scr.accent())
         scr.put(1, 0, " " * w)
         scr.put(1, 1, "─" * (w - 2), scr.border())
 
-        # Left column: sections; right column: runtime details sidebar
         sidebar_w = 30 if w >= 88 else 0
         main_w = w - sidebar_w - 4
         inner_w = main_w - 8
-        scr.box(2, 1, h - 5, main_w, " Sections ")
-        scr.box(2, 1 + main_w + 1, h - 5, sidebar_w, " Runtime ") if sidebar_w else None
+        scr.box(2, 1, h - 5, main_w, " Choose a section ")
+        if sidebar_w:
+            scr.box(2, 1 + main_w + 1, h - 5, sidebar_w, " This device ")
 
-        status = self.bridge.status or {}
-        if self.filter:
-            scr.put(3, 4, f"Filter: {self.filter}  ({len(self.shown())} matches)", scr.good())
-            title_y = 4
-        else:
-            title_y = 3
         shown = self.shown()
         if self.selected >= len(shown):
             self.selected = max(0, len(shown) - 1)
         self.row_map = {}
+        scr.put(3, 4, "What would you like to do?", scr.good())
+        title_y = 5
+        if self.filter:
+            scr.put(4, 4, f"Filter: {self.filter}  ({len(shown)} matches)", scr.accent())
         max_rows = h - 7 - title_y
         for n, idx in enumerate(shown[:max_rows]):
             _tag, title, desc, _fn = SECTIONS[idx]
             y = title_y + n
+            num = f"[{idx + 1}]"
+            text = f" {num:<4} {title:<21} {desc}"[:inner_w]
             if n == self.selected:
                 scr.put(y, 3, "▸ ", scr.good())
                 scr.put(y, 5, " " * (main_w - 7), scr.highlight())
-                scr.put(y, 6, f"{title:<20} {desc}"[:inner_w], scr.highlight())
+                scr.put(y, 6, text, scr.highlight())
             else:
                 scr.put(y, 3, "  ", 0)
-                scr.put(y, 5, f"{title:<20} {desc}"[:inner_w])
+                scr.put(y, 5, text)
             self.row_map[y] = n
 
         if sidebar_w:
             sx = 1 + main_w + 3
-            rows = status_lines(status)
+            status = self.bridge.status or {}
+            rows = [
+                f"OS      : {status.get('distro', 'unknown')}",
+                f"Runtime : {status.get('runtime', 'unknown')}",
+                f"Init    : {status.get('init', 'unknown')}",
+                f"Packages: {status.get('pm', 'unknown')}",
+                f"Features: {status.get('features', '?')}",
+                "",
+                "Quick keys",
+                " [1-5]   open section",
+                " [:]     jump to any menu",
+                " [?]     help",
+                " [q]     quit",
+            ]
             for n, line in enumerate(rows[: h - 8]):
-                scr.put(3 + n, sx, line[: sidebar_w - 3], scr.muted() if n > 0 else scr.good())
-            sy = h - 7
-            scr.put(sy, sx, "─" * (sidebar_w - 3), scr.border())
-            scr.put(sy + 1, sx, " [?] Help    [:] Jump", scr.accent())
-            scr.put(sy + 2, sx, " [/] Filter  [r] Status", scr.accent())
-            scr.put(sy + 3, sx, " [q] Quit", scr.accent())
+                scr.put(3 + n, sx, line[: sidebar_w - 3],
+                        scr.good() if n in (0, 6) else scr.muted())
 
         if self.message:
             scr.put(h - 3, 2, " " * (w - 4))
             scr.put(h - 3, 2, " " + self.message[: w - 4], scr.warn())
         scr.put(h - 2, 0, " " * w)
-        scr.put(h - 2, 1, " [/] filter  [Ctrl-P] jump  [?] help  [Enter] open  [r] refresh  [q/Esc] quit",
+        scr.put(h - 2, 1,
+                " [1-5] open  [/] filter  [:] jump  [?] help  [r] refresh  [q] quit",
                 scr.muted())
         scr.refresh()
 
@@ -347,6 +364,17 @@ class FrontDoor:
             scr.close()
         self.enter()
 
+    def open_section(self, index: int) -> None:
+        _tag, title, _desc, function = SECTIONS[index]
+        self.leave()
+        try:
+            rc = self.bridge.call(function, title)
+            self.message = "" if rc == 0 else f"{title} returned status {rc}"
+        except RuntimeError as exc:
+            self.message = str(exc)
+        self.message_ttl = 1
+        self.enter()
+
     def run(self) -> int:
         self.enter()
         try:
@@ -355,6 +383,10 @@ class FrontDoor:
                 self.draw()
                 key = self.screen.getch()
                 shown = self.shown()
+                if self.message_ttl > 0:
+                    self.message_ttl -= 1
+                    if self.message_ttl == 0:
+                        self.message = ""
                 if key == curses.KEY_MOUSE:
                     ev = self.screen.mouse()
                     if ev is None:
@@ -363,13 +395,16 @@ class FrontDoor:
                     if self.screen.wheel_up(bstate):
                         self.selected = max(0, self.selected - 1)
                     elif self.screen.wheel_down(bstate):
-                        self.selected = min(len(shown) - 1, self.selected + 1)
-                    elif bstate & (getattr(curses, "BUTTON1_DOUBLE_CLICKED", 0) | curses.BUTTON1_PRESSED):
-                        if my in self.row_map:
-                            self.selected = self.row_map[my]
-                            if bstate & getattr(curses, "BUTTON1_DOUBLE_CLICKED", 0):
-                                key = 10
-                if key == ord("/"):
+                        self.selected = min(max(0, len(shown) - 1), self.selected + 1)
+                    elif my in self.row_map and bstate & curses.BUTTON1_PRESSED:
+                        self.selected = self.row_map[my]
+                        # Entering the full classic menu is a bigger step; let
+                        # one click select it and a second click or Enter open.
+                        if bstate & getattr(curses, "BUTTON1_DOUBLE_CLICKED", 0) or (
+                            SECTIONS[shown[self.selected]][0] != "main"
+                        ):
+                            key = 10
+                if key in (ord("/"),):
                     height, width = self.screen.size
                     new_filter = self.screen.filter_prompt(1, 1, width - 2, self.filter)
                     self.filter = "" if new_filter is None else new_filter
@@ -384,6 +419,11 @@ class FrontDoor:
                     self.selected = (self.selected - 1) % max(1, len(shown))
                 elif key in (curses.KEY_DOWN, ord("j")):
                     self.selected = (self.selected + 1) % max(1, len(shown))
+                elif ord("1") <= key <= ord("9"):
+                    idx = key - ord("1")
+                    if idx < len(SECTIONS):
+                        self.selected = idx
+                        self.open_section(idx)
                 elif key in (ord(":"), 16):  # ':' or Ctrl-P
                     target = self.palette()
                     if target:
@@ -393,6 +433,7 @@ class FrontDoor:
                             self.message = "" if rc == 0 else f"{target} returned status {rc}"
                         except RuntimeError as exc:
                             self.message = str(exc)
+                        self.message_ttl = 1
                         self.enter()
                 elif key in (ord("?"), ord("h")):
                     self.show_help()
@@ -400,18 +441,13 @@ class FrontDoor:
                     try:
                         self.bridge.refresh()
                         self.message = "Status refreshed."
+                        self.message_ttl = 1
                     except RuntimeError as exc:
                         self.message = str(exc)
+                        self.message_ttl = 1
                 elif key in (10, 13, curses.KEY_ENTER):
                     if shown:
-                        _tag, title, _desc, function = SECTIONS[shown[self.selected]]
-                        self.leave()
-                        try:
-                            rc = self.bridge.call(function, title)
-                            self.message = "" if rc == 0 else f"{title} returned status {rc}"
-                        except RuntimeError as exc:
-                            self.message = str(exc)
-                        self.enter()
+                        self.open_section(shown[self.selected])
                 elif key == curses.KEY_RESIZE:
                     self.message = ""
         finally:

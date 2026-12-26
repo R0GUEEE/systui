@@ -5,6 +5,20 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.34.0 — 2026-12-26
+
+### Python GUI — friendlier
+
+- A plain-language welcome prompt ("What would you like to do?"), numbered
+  sections and `1`–`5` shortcuts to open them directly.
+- Clearer section titles and descriptions, a compact "This device" quick-key
+  panel, and a one-line action bar at the bottom.
+- Single-click selects a row, double-click opens it; clicking *All Menus*
+  requires a second click or Enter.
+- Status messages survive one redraw so feedback is readable after a menu
+  returns. The help screen now starts with a short welcome and quick-start.
+- Tests cover the welcome line and number shortcuts.
+
 ## 1.33.0 — 2026-12-26
 
 ### Rootfs builder — correctness and recovery
