@@ -176,6 +176,28 @@ class Bridge:
         self.status = dict(item.split("=", 1) for item in fields if "=" in item)
         return self.status
 
+    def doctor(self) -> list[str]:
+        """Rootfs build preflight report from the loaded engine."""
+        lines = self._request_group("doctor", "DOCTOR", "DOCTOR_END")
+        return lines
+
+    def _request_group(self, command: str, begin: str, end: str) -> list[str]:
+        if self.process is None:
+            raise RuntimeError("bridge not started")
+        self.commands.write(command + "\n")
+        self.commands.flush()
+        out: list[str] = []
+        while True:
+            line = self.replies.readline()
+            if not line:
+                raise RuntimeError("bridge closed during doctor")
+            text = line.rstrip("\n")
+            if text == begin:
+                continue
+            if text == end:
+                return out
+            out.append(text)
+
     def menus(self) -> list[str]:
         """All menu_* functions loaded by the Bash feature stack."""
         line = self._request("functions")
@@ -458,6 +480,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="systui-python", description="systui Python front door")
     parser.add_argument("--list", action="store_true", help="print the section list and exit")
     parser.add_argument("--status", action="store_true", help="print detected runtime state and exit")
+    parser.add_argument("--doctor", action="store_true", help="print rootfs build preflight and exit")
     parser.add_argument("--version", action="store_true", help="print the version and exit")
     args = parser.parse_args(argv)
 
@@ -477,6 +500,13 @@ def main(argv: list[str] | None = None) -> int:
         bridge.start()
         if args.status:
             for text in status_lines(bridge.status):
+                print(text)
+            print("rootfs preflight:")
+            for text in bridge.doctor():
+                print("  " + text)
+            return 0
+        if args.doctor:
+            for text in bridge.doctor():
                 print(text)
             return 0
         return FrontDoor(bridge).run()

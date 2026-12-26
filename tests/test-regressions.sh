@@ -253,11 +253,11 @@ else
     check "package sanitizer rejects unsafe names" true
 fi
 check "alpine host arch maps from uname instead of defaulting to target" contains \
-    "$PROJECT_DIR/src/features/003-rootfs.sh" "host_apk_arch=\"x86_64\""
+    "$PROJECT_DIR/src/rootfs/bootstrap.sh" "host_apk_arch=\"x86_64\""
 check "apk key seeding no longer uses the BusyBox-unsafe wildcard fetch" not_contains \
-    "$PROJECT_DIR/src/features/003-rootfs.sh" "wget -q -P /etc/apk/keys"
+    "$PROJECT_DIR/src/rootfs/bootstrap.sh" "wget -q -P /etc/apk/keys"
 check "build_alpine fails loudly on unknown host arch" contains \
-    "$PROJECT_DIR/src/features/003-rootfs.sh" "Unknown host architecture"
+    "$PROJECT_DIR/src/rootfs/bootstrap.sh" "Unknown host architecture"
 
 # Rootfs build preset and bootstrap multi-install behavior
 check "rootfs builder no longer prompts for a build preset" not_contains \
@@ -601,12 +601,12 @@ check "layout keys route to [Layout]"        contains "$SYSCFG" 'menubar_visible
 check "panel keys route to [Panels]"         contains "$SYSCFG" 'show_mini_info|kilobyte_si'
 
 # --- Additional bootstrap tools ---------------------------------------------
-check "rinse is a supported backend"         contains "$ROOTFS" 'build_rinse() {'
-check "alpine-chroot-install is supported"   contains "$ROOTFS" 'build_alpine_chroot_install() {'
-check "bdebstrap has a build branch"         contains "$ROOTFS" 'backend" = bdebstrap'
-check "bdebstrap requires mmdebstrap"        contains "$ROOTFS" 'bdebstrap drives mmdebstrap'
-check "rinse rejects unsupported arches"     contains "$ROOTFS" 'rinse only bootstraps i386 and amd64'
-check "alpine-chroot-install is native only" contains "$ROOTFS" 'builds a chroot for the HOST architecture'
+check "rinse is a supported backend"         contains "$PROJECT_DIR/src/rootfs/bootstrap.sh" 'build_rinse() {'
+check "alpine-chroot-install is supported"   contains "$PROJECT_DIR/src/rootfs/bootstrap.sh" 'build_alpine_chroot_install() {'
+check "bdebstrap has a build branch"         contains "$PROJECT_DIR/src/rootfs/bootstrap.sh" 'backend" = bdebstrap'
+check "bdebstrap requires mmdebstrap"        contains "$PROJECT_DIR/src/rootfs/bootstrap.sh" 'bdebstrap drives mmdebstrap'
+check "rinse rejects unsupported arches"     contains "$PROJECT_DIR/src/rootfs/bootstrap.sh" 'rinse only bootstraps i386 and amd64'
+check "alpine-chroot-install is native only" contains "$PROJECT_DIR/src/rootfs/bootstrap.sh" 'builds a chroot for the HOST architecture'
 
 # --- Distro managers ---------------------------------------------------------
 check "distro managers are on the Rootfs menu" contains "$ROOTFS" 'distros    "Distro managers'

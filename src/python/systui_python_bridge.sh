@@ -71,6 +71,15 @@ while IFS= read -r -u 4 _cmd || [ -n "$_cmd" ]; do
                 "${INIT:-unknown}" "${PM:-unknown}" "${DISTRO:-unknown}" \
                 "${LOGFILE:-unknown}" "$_feature_count" >&"$REPLY_FD"
             ;;
+        doctor)
+            printf 'DOCTOR\n' >&"$REPLY_FD"
+            if declare -F rootfs_engine_doctor >/dev/null 2>&1; then
+                eval "rootfs_engine_doctor >&$REPLY_FD" 2>/dev/null || true
+            else
+                printf 'doctor unavailable\n' >&"$REPLY_FD"
+            fi
+            printf 'DOCTOR_END\n' >&"$REPLY_FD"
+            ;;
         functions)
             _menus=()
             while IFS= read -r _name; do

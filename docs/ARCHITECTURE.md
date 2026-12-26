@@ -27,10 +27,11 @@ The installed wrapper loads:
 - `src/rootfs/packages.sh` — Debian-family package installation
 - `src/rootfs/init.sh` — init install, wiring, readiness, unit enabling
 
-`003-rootfs.sh` loads `distributions.sh`, `releases.sh` and `pipeline.sh`;
+`003-rootfs.sh` loads `distributions.sh`, `releases.sh`, `bootstrap.sh` and `pipeline.sh`;
 `pipeline.sh` loads `readiness.sh` (guest checks), `checkpoints.sh` (resume and
 report) and `archive.sh` (verified archives);
-`118-rootfs-repair-hardening.sh` loads `recovery.sh`. The build order lives only
+`118-rootfs-repair-hardening.sh` loads `recovery.sh`. `engine.sh` provides
+the shared facade (`rootfs_engine_*`) and `doctor.sh` the host preflight. The build order lives only
 in `pipeline.sh`: bootstrap, install init, configure, finalize init, verify,
 archive. Do not wrap `rootfs_postconfig`.
 

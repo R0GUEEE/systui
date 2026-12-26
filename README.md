@@ -193,6 +193,23 @@ pm_update                        # Update package lists
 cmd_exists <command>            # Check if command exists
 ```
 
+### Rootfs build engine
+
+The builder's authoritative implementation lives in `src/rootfs/`: `distributions.sh`,
+`releases.sh`, `bootstrap.sh` (all per-distribution backends), `downloads.sh`,
+`repositories.sh`, `packages.sh`, `init.sh`, `pipeline.sh`, `readiness.sh`,
+`archive.sh`, `checkpoints.sh`, `recovery.sh`, `doctor.sh` and `engine.sh`.
+Feature `003-rootfs.sh` supplies the interactive menus on top of that engine.
+Both frontends can call the same facade:
+
+```sh
+systui-python --doctor          # rootfs build preflight
+systui-python --status          # runtime state + rootfs preflight
+```
+
+`rootfs_engine_doctor`, `rootfs_engine_status`, `rootfs_engine_build` and
+`rootfs_engine_resume` are the stable entry points for scripts and menus.
+
 ### Desktop environments
 
 System Configuration → Desktop environments installs, configures and manages

@@ -5,6 +5,23 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.37.0 — 2026-12-26
+
+### Rootfs builder — engine overhaul
+
+- **Bootstrap implementations moved out of `003-rootfs.sh`** into
+  `src/rootfs/bootstrap.sh` (1,061 lines): all eight distribution backends are
+  now a standalone, testable module; `003` is the menu layer on top.
+- **New shared engine facade** `src/rootfs/engine.sh` with
+  `rootfs_engine_doctor`, `rootfs_engine_status`, `rootfs_engine_build` and
+  `rootfs_engine_resume`, loaded by feature `000` for both frontends.
+- **New host preflight** `src/rootfs/doctor.sh` validates core tools, release
+  and architecture compatibility, backend availability and QEMU support.
+- **`systui-python --doctor`** prints the rootfs preflight; `--status` now
+  includes it.
+- **Tests:** `tests/test-rootfs-engine.sh` covers the engine facade, doctor and
+  resume; source-inspection tests updated for the new module path.
+
 ## 1.36.0 — 2026-12-26
 
 ### System Configuration — Desktop environments

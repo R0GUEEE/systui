@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 MODULE="$ROOT/src/rootfs/downloads.sh"
 F105="$ROOT/src/features/105-archlinuxarm-download.sh"
-BASE="$ROOT/src/features/003-rootfs.sh"
+BASE="$ROOT/src/rootfs/bootstrap.sh"
 
 fail=0
 check() {

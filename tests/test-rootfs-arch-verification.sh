@@ -6,7 +6,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 MODULE="$ROOT/src/rootfs/verification.sh"
-BASE="$ROOT/src/features/003-rootfs.sh"
+BASE="$ROOT/src/rootfs/bootstrap.sh"
 
 fail=0
 check() {
