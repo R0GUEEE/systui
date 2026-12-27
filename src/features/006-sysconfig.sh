@@ -3503,8 +3503,12 @@ svc() {  # svc <enable|disable|start|stop|restart|status> <service>
             esac ;;
         sysvinit)
             case "$action" in
-                enable)  command -v update-rc.d >/dev/null && update-rc.d "$s" defaults || chkconfig "$s" on ;;
-                disable) command -v update-rc.d >/dev/null && update-rc.d "$s" remove   || chkconfig "$s" off ;;
+                enable)  if command -v update-rc.d >/dev/null 2>&1; then update-rc.d "$s" defaults
+                         elif command -v chkconfig >/dev/null 2>&1; then chkconfig "$s" on
+                         else tui_msg "N/A" "Neither update-rc.d nor chkconfig is available."; return 1; fi ;;
+                disable) if command -v update-rc.d >/dev/null 2>&1; then update-rc.d "$s" remove
+                         elif command -v chkconfig >/dev/null 2>&1; then chkconfig "$s" off
+                         else tui_msg "N/A" "Neither update-rc.d nor chkconfig is available."; return 1; fi ;;
                 *)       service "$s" "$action" ;;
             esac ;;
         *) tui_msg "Error" "Unknown init system — cannot manage services." ; return 1 ;;
@@ -5984,8 +5988,12 @@ menu_snap_install() {
     case "$c" in
         pm)     pm_install snapd ;;
         enable) pm_install snapd
-                run_cmd "Enable snapd service" bash -c \
-                    'systemctl enable --now snapd.service 2>/dev/null; ln -sf /var/lib/snapd/snap /snap 2>/dev/null || true' ;;
+                if [ "${INIT:-}" = systemd ] && command -v systemctl >/dev/null 2>&1; then
+                    run_cmd "Enable snapd service" systemctl enable --now snapd.service
+                else
+                    tui_msg "Service not enabled" "snapd requires systemd; install it with the package manager option."
+                fi
+                ln -sf /var/lib/snapd/snap /snap 2>/dev/null || true ;;
         back|"") return 0 ;;
     esac
 }
@@ -7364,8 +7372,10 @@ menu_shell_install_any() { # <shell> <display>
             if command -v pipx >/dev/null 2>&1; then
                 run_cmd "Install xonsh via pipx" pipx install xonsh
             else
-                run_cmd "Install xonsh via pip" pip install --user --break-system-packages xonsh \
-                    || run_cmd "Install xonsh via pip (classic)" pip install --user xonsh
+                command -v python3 >/dev/null 2>&1 || { tui_msg "No Python" "python3 is required for pip installation."; return 0; }
+                python3 -m pip --version >/dev/null 2>&1 || pm_install python3-pip
+                run_cmd "Install xonsh via pip" python3 -m pip install --user --break-system-packages xonsh \
+                    || run_cmd "Install xonsh via pip (classic)" python3 -m pip install --user xonsh
             fi ;;
         github) pwsh_github_install ;;
         brew) run_cmd "Install $disp via Homebrew" brew install "$sh" ;;
@@ -9909,7 +9919,12 @@ menu_storage_advanced() {
                     create)
                         local pth; pth=$(tui_input "Btrfs" "New subvolume path (on a btrfs fs):" "") || continue
                         case "$pth" in /*) ;; *) tui_msg "Invalid path" "The subvolume path must be absolute."; continue ;; esac
-                        run_cmd "btrfs subvolume create $pth" btrfs subvolume create "$pth" ;;
+                        command -v btrfs >/dev/null 2>&1 || pm_install btrfs-progs
+                        if command -v btrfs >/dev/null 2>&1; then
+                            run_cmd "btrfs subvolume create $pth" btrfs subvolume create "$pth"
+                        else
+                            tui_msg "N/A" "btrfs is not available (btrfs-progs could not be installed)."
+                        fi ;;
                 esac ;;
             noatime)
                 local mp ff="${SYSTUI_FSTAB:-/etc/fstab}"

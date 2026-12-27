@@ -1,6 +1,15 @@
 Changelog
 =========
 
+## 1.41.1 — 2026-12-27
+
+System Configuration broken-command fixes:
+
+- Xonsh installation uses `python3 -m pip` and installs `python3-pip` when needed.
+- Btrfs subvolume creation checks/installs `btrfs-progs` or reports N/A.
+- snapd service enable requires systemd and `systemctl`; otherwise reports why.
+- SysVinit enable/disable checks both `update-rc.d` and `chkconfig` before calling them.
+
 ## 1.41.0 — 2026-12-27
 
 Deep audit of every tool in systui, with reproducible fixes:
