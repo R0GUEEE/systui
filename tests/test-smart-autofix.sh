@@ -337,6 +337,46 @@ check 'mirror rule rotates through catalogue candidates across retries' bash -c 
     [ "$?" -eq 0 ] && [ "$attempt" -eq 3 ]
 ' _ "$ROOT/src/features/137-smart-autofix.sh" "$LOGFILE"
 
+check 'mirror settings validate prefix pairs and reject https downgrades' bash -c '
+    . "$1"
+    systui_smart_mirror_pairs_valid "" || exit 1
+    systui_smart_mirror_pairs_valid "https://bad.example=https://good.example,https://a.example=https://b.example/path" || exit 1
+    ! systui_smart_mirror_pairs_valid "https://bad.example=http://downgrade.example" || exit 1
+    ! systui_smart_mirror_pairs_valid "garbage" || exit 1
+    ! systui_smart_mirror_pairs_valid "=https://good.example" || exit 1
+' _ "$ROOT/src/features/137-smart-autofix.sh"
+
+check 'settings menu persists keyimport and mirror choices' bash -c '
+    run_cmd() { :; }
+    . "$1"
+    tui_hint_line() { :; }
+    set_config() { sed -i "/^$1=/d" "$SYSTUI_CONFIG_DIR/config" 2>/dev/null || true; printf "%s=%s\n" "$1" "$2" >> "$SYSTUI_CONFIG_DIR/config"; }
+    answers="$SYSTUI_TMP/menu-tags"
+    printf "keyimport\nmirrors\nback\n" > "$answers"
+    tui_menu() { local tag; IFS= read -r tag < "$answers"; tail -n +2 "$answers" > "$answers.next"; mv -f "$answers.next" "$answers"; printf "%s\n" "$tag"; }
+    tui_radio() { printf "off\n"; }
+    tui_input() { printf "https://bad.example=https://good.example\n"; }
+    tui_msg() { :; }
+    systui_smart_settings_menu
+    [ "$(systui_smart_cfg smart_key_import)" = off ] || exit 1
+    [ "$(systui_smart_cfg smart_mirrors)" = "https://bad.example=https://good.example" ]
+' _ "$ROOT/src/features/137-smart-autofix.sh"
+
+check 'settings menu rejects an https-to-http mirror pair' bash -c '
+    run_cmd() { :; }
+    . "$1"
+    : > "$SYSTUI_CONFIG_DIR/config"
+    tui_hint_line() { :; }
+    set_config() { sed -i "/^$1=/d" "$SYSTUI_CONFIG_DIR/config" 2>/dev/null || true; printf "%s=%s\n" "$1" "$2" >> "$SYSTUI_CONFIG_DIR/config"; }
+    answers="$SYSTUI_TMP/menu-tags"
+    printf "mirrors\nback\n" > "$answers"
+    tui_menu() { local tag; IFS= read -r tag < "$answers"; tail -n +2 "$answers" > "$answers.next"; mv -f "$answers.next" "$answers"; printf "%s\n" "$tag"; }
+    tui_input() { printf "https://bad.example=http://downgrade.example\n"; }
+    tui_msg() { :; }
+    systui_smart_settings_menu
+    [ -z "$(systui_smart_cfg smart_mirrors)" ]
+' _ "$ROOT/src/features/137-smart-autofix.sh"
+
 check 'manifest, launcher and syntax are wired' bash -c '
     grep -Fxq "137-smart-autofix.sh" "$1/src/features/.load-order"
     bash -n "$1/src/features/137-smart-autofix.sh"

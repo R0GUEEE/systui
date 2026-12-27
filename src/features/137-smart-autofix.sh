@@ -997,20 +997,40 @@ systui_smart_tool_choices() {
     done < "$history_file" | sort -u
 }
 
+systui_smart_mirror_pairs_valid() { # <pairs-string>
+    local list="$1" pair from to
+    local -a pairs=()
+    [ -n "$list" ] || return 0
+    IFS=, read -r -a pairs <<< "$list"
+    for pair in "${pairs[@]}"; do
+        case "$pair" in
+            *=http://*|*=https://*) ;;
+            *) return 1 ;;
+        esac
+        from=${pair%%=*}; to=${pair#*=}
+        [ -n "$from" ] || return 1
+        case "$from" in
+            https://*) case "$to" in https://*) ;; *) return 1 ;; esac ;;
+        esac
+    done
+    return 0
+}
+
 systui_smart_settings_menu() {
-    local val choice mode
+    local val choice mode current
     while true; do
         mode=$(systui_smart_mode_for "$(systui_smart_slug 'all tools')")
         choice=$(tui_menu "Smart Tools Settings" \
-            "Auto-fix mode: $mode  ·  retries: $(systui_smart_retries_for "$(systui_smart_slug 'all tools')")  ·  scope: $(systui_smart_scope_for)\n\nEvery tool executes through the smart runner.$(tui_hint_line Change)" \
-            mode   "Auto-fix mode — auto apply, ask, or off" \
-            retry  "Number of automatic fix rounds (0-5)" \
-            scope  "Which tools are covered" \
-            rules  "Enable/disable individual repair rules" \
-            tool   "Adjust a single tool" \
-            notify "Toggle fix notifications" \
-            mirrors "Configure alternate download mirrors" \
-            back   "Back") || return 0
+            "Auto-fix: $mode  ·  retries: $(systui_smart_retries_for "$(systui_smart_slug 'all tools')")  ·  scope: $(systui_smart_scope_for)  ·  APT key import: $(systui_smart_key_import && echo on || echo off)\n\nEvery tool executes through the smart runner.$(tui_hint_line Change)" \
+            mode      "Auto-fix mode — auto apply, ask, or off" \
+            retry     "Number of automatic fix rounds (0-5)" \
+            scope     "Which tools are covered" \
+            rules     "Enable/disable individual repair rules" \
+            tool      "Adjust a single tool" \
+            notify    "Toggle fix notifications" \
+            mirrors   "Configure alternate download mirrors" \
+            keyimport "Allow automatic APT signing key import" \
+            back      "Back") || return 0
         case "$choice" in
             mode)
                 val=$(tui_radio "Smart Auto-Fix Mode" "Choose how failures are handled:" \
@@ -1083,12 +1103,23 @@ systui_smart_settings_menu() {
                 ;;
             mirrors)
                 val=$(tui_input "Download Mirrors" \
-                    "Comma-separated old=https://new prefix pairs (blank = use download candidates):" \
+                    "Comma-separated old-prefix=https://new-prefix pairs.\nBlank uses the built-in per-distro catalogue (Alpine, Arch Linux ARM, Debian, Ubuntu); custom pairs take priority." \
                     "$(systui_smart_cfg smart_mirrors)") || continue
-                case "$val" in
-                    ''|*[![:print:]]*) set_config smart_mirrors "$val" ;;
-                    *) tui_msg "Download Mirrors" "Invalid characters in mirror map." ;;
-                esac
+                if systui_smart_mirror_pairs_valid "$val"; then
+                    set_config smart_mirrors "$val" || tui_msg "Error" "Could not write config."
+                else
+                    tui_msg "Download Mirrors" \
+                        "Expected pairs like https://bad.example=https://good.example.\nAn https source cannot be mapped to http."
+                fi
+                ;;
+            keyimport)
+                current=$(systui_smart_key_import && echo on || echo off)
+                val=$(tui_radio "APT Signing Key Import" \
+                    "Allow importing missing APT signing keys from keyserver.ubuntu.com on NO_PUBKEY/EXPKEYSIG:" \
+                    on  "Import the missing key ID and retry" "$([ "$current" = on ] && echo on || echo off)" \
+                    off "Refresh indexes only; leave trust store unchanged" "$([ "$current" = off ] && echo on || echo off)") || continue
+                [ -n "$val" ] || continue
+                set_config smart_key_import "$val" || tui_msg "Error" "Could not write config."
                 ;;
             back|'') return 0 ;;
         esac
