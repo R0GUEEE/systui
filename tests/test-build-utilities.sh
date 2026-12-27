@@ -122,4 +122,21 @@ grep -q 'clang' "$tmp/installed" || fail 'llvm preset did not install clang'
 grep -Fq 'presets      "Install a ready-made build toolchain preset"' "$ROOT/src/features/137-build-utilities.sh" || fail 'presets menu entry missing'
 ok 'presets install missing packages and apply defaults'
 
+# Regressions: config keys must be split (local IFS='|' must not leak), and
+# package lists must be passed as separate argv elements to local_pkg_map.
+tui_menu_no_tags() { printf '%s\n' "$*" > "$tmp/menu-args"; printf 'back\n'; }
+systui_bt_tool_config_menu cmake
+map_args=$(cat "$tmp/menu-args")
+case " $map_args " in *' CMAKE_GENERATOR '*|*' CMAKE_BUILD_TYPE '*) ;; *) fail "config keys not split: $map_args" ;; esac
+local_pkg_map() { printf '%s\n' "$#" > "$tmp/map-argc"; printf '%s\n' "$*"; }
+: > "$tmp/installed"
+systui_bt_preset_install c-cpp missing
+[ "$(cat "$tmp/map-argc")" -gt 1 ] || fail 'preset passed packages as one argument'
+MENU_CHOICE=presets
+tui_check() { printf '"make ninja"\n'; }
+: > "$tmp/installed"
+menu_build_utilities_install
+[ "$(cat "$tmp/map-argc")" -gt 1 ] || fail 'multi-select passed packages as one argument'
+ok 'config keys and package arrays split correctly'
+
 printf 'build utilities: all checks passed\n'

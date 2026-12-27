@@ -1,6 +1,19 @@
 Changelog
 =========
 
+## 1.39.1 — 2026-12-26
+
+### Build utilities — fixes
+
+- **Per-tool config keys now split correctly.** A `local IFS='|'` used for
+  catalogue parsing leaked into `for key in $keys`, so CMake settings were
+  offered as one invalid key instead of three.
+- **Preset and multi-select installs pass package arrays to `local_pkg_map`**
+  as separate arguments instead of one space-joined argument, so package
+  mapping works on APK, Pacman, DNF, Zypper and XBPS.
+- Removed a redundant preset dependency scan on every menu redraw.
+- Regression checks added to `tests/test-build-utilities.sh`.
+
 All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.

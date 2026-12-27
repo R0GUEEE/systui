@@ -347,10 +347,10 @@ systui_bt_preset_install() { # <preset-tag> <missing|all>
         systui_bt_preset_pkgs "$1" || return 1
         pkgs=$SYSTUI_BT_OUT
     fi
-    if declare -F local_pkg_map >/dev/null 2>&1; then
-        pkgs=$(local_pkg_map "$pkgs")
-    fi
     read -ra args <<< "$pkgs"
+    if declare -F local_pkg_map >/dev/null 2>&1; then
+        read -ra args <<< "$(local_pkg_map "${args[@]}")"
+    fi
     if ((${#args[@]})); then
         pm_install "${args[@]}" || return 1
     else
@@ -471,7 +471,7 @@ EOF
     if ((${#pkgargs[@]})); then
         local -a mapped=()
         if declare -F local_pkg_map >/dev/null 2>&1; then
-            read -ra mapped <<< "$(local_pkg_map "${pkgargs[*]}")"
+            read -ra mapped <<< "$(local_pkg_map "${pkgargs[@]}")"
         else
             mapped=("${pkgargs[@]}")
         fi
@@ -536,6 +536,7 @@ systui_bt_tool_config_menu() {
     local tag="$1" row keys='' c key title def cur val
     row=$(systui_bt_row "$tag") || return 1
     local IFS='|'; local -a f=(); read -ra f <<< "$row"; keys=${f[11]}
+    IFS=$' \t\n'
     local -a opts=()
     for key in $keys; do
         def=''; title=''
@@ -635,7 +636,6 @@ menu_build_utilities_presets() {
         local -a opts=()
         while IFS='|' read -r tag title desc tools defs; do
             [ -n "$tag" ] || continue
-            systui_bt_preset_missing "$tag" || continue
             opts+=("$tag" "$title — $desc")
         done <<EOF
 $SYSTUI_BT_PRESETS
