@@ -21,6 +21,7 @@ tui_msg() { :; }
 tui_text() { :; }
 tui_yesno() { return "${YESNO_RC:-1}"; }
 tui_radio() { printf '%s\n' "${RADIO_RC:-back}"; }
+tui_input() { printf '%s\n' "${INPUT_RC:-}"; }
 tui_check() { printf 'xfce\n'; }
 tui_menu_no_tags() { printf '%s\n' "${MENU_RC:-back}"; }
 tui_capture_menu() { local -n _c=$1; _c=${MENU_RC:-back}; }
@@ -31,7 +32,7 @@ svc() { printf '%s %s\n' "$1" "$2" >> "$tmp/svc"; }
 pm_install() { printf '%s\n' "$*" >> "$tmp/pm"; }
 local_pkg_map() { printf '%s\n' "$*"; }
 parse_package_input() { local -n _arr=$2; read -ra _arr <<< "$1"; }
-export -f log warn tui_msg tui_text tui_yesno tui_radio tui_check tui_menu_no_tags \
+export -f log warn tui_msg tui_text tui_yesno tui_radio tui_input tui_check tui_menu_no_tags \
     tui_capture_menu tui_call_menu tui_hint_line systui_refresh_cmd_status svc
 
 # shellcheck source=../src/features/136-desktop-environments.sh
@@ -172,6 +173,64 @@ check 'smart desktop menu applies display mode through mocked dialog' bash -c '
     tui_radio() { printf "x11\n"; }
     menu_desktop_smart
     grep -Fxq "DISPLAY_SERVER=x11" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+' _ "$ROOT"
+
+check 'autologin validates usernames and session identifiers' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    systui_desktop_valid_username dillin
+    systui_desktop_valid_username _svc-user
+    ! systui_desktop_valid_username "root;echo pwned"
+    ! systui_desktop_valid_username "Upper"
+    systui_desktop_valid_session xfce4-session
+    ! systui_desktop_valid_session "xfce;rm -rf /"
+' _ "$ROOT"
+
+check 'autologin writes LightDM and SDDM dropins and rejects GDM' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    systui_desktop_write_autologin dillin xfce4-session
+    grep -Fxq "autologin-user=dillin" "$SYSTUI_DESKTOP_ROOT/etc/lightdm/lightdm.conf.d/99-systui-autologin.conf"
+    grep -Fxq "autologin-user-timeout=0" "$SYSTUI_DESKTOP_ROOT/etc/lightdm/lightdm.conf.d/99-systui-autologin.conf"
+    [ "$(systui_desktop_opt AUTOLOGIN_USER)" = dillin ] || exit 1
+    systui_desktop_dm() { printf "sddm (enabled)\n"; }
+    systui_desktop_write_autologin dillin plasma
+    grep -Fxq "User=dillin" "$SYSTUI_DESKTOP_ROOT/etc/sddm.conf.d/99-systui-autologin.conf"
+    grep -Fxq "Session=plasma" "$SYSTUI_DESKTOP_ROOT/etc/sddm.conf.d/99-systui-autologin.conf"
+    systui_desktop_dm() { printf "gdm (enabled)\n"; }
+    ! systui_desktop_write_autologin dillin gnome
+' _ "$ROOT"
+
+check 'clearing autologin removes managed dropins and config keys' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    systui_desktop_write_autologin dillin xfce4-session
+    systui_desktop_clear_autologin
+    [ ! -e "$SYSTUI_DESKTOP_ROOT/etc/lightdm/lightdm.conf.d/99-systui-autologin.conf" ]
+    [ ! -e "$SYSTUI_DESKTOP_ROOT/etc/sddm.conf.d/99-systui-autologin.conf" ]
+    [ -z "$(systui_desktop_opt AUTOLOGIN_USER)" ]
+    [ -z "$(systui_desktop_opt AUTOLOGIN_SESSION)" ]
+' _ "$ROOT"
+
+check 'smart switch updates autologin session when autologin is enabled' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    systui_desktop_dm() { printf "lightdm\n"; }
+    systui_desktop_write_autologin dillin xfce4-session
+    systui_desktop_smart_switch xfce auto
+    [ "$(systui_desktop_opt AUTOLOGIN_USER)" = dillin ] || exit 1
+    [ "$(systui_desktop_opt AUTOLOGIN_SESSION)" = xfce4-session ]
+' _ "$ROOT"
+
+check 'autologin menu wiring and mocked-dialog enable/disable flows' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    grep -Fq "autologin \"Automatic login" "$1/src/features/136-desktop-environments.sh"
+    declare -F menu_desktop_autologin >/dev/null || exit 1
+    tags="$SYSTUI_TMP/autologin-tags"
+    printf "enable\ndisable\nback\n" > "$tags"
+    tui_menu_no_tags() { local t; IFS= read -r t < "$tags"; tail -n +2 "$tags" > "$tags.n"; mv -f "$tags.n" "$tags"; printf "%s\n" "$t"; }
+    tui_input() {
+        if [ -n "$INPUT_SEEN" ]; then printf "xfce4-session\n"
+        else INPUT_SEEN=1; printf "dillin\n"; fi
+    }
+    menu_desktop_autologin
+    [ -z "$(systui_desktop_opt AUTOLOGIN_USER)" ]
 ' _ "$ROOT"
 
 printf 'smart desktop: all checks passed\n'

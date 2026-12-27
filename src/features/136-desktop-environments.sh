@@ -643,6 +643,143 @@ systui_desktop_write_xorg_conf() { # <driver>
         "$driver" | systui_desktop_write_dropin "$file"
 }
 
+# ---------------------------------------------------------------------------
+# Automatic login / user session preferences
+# ---------------------------------------------------------------------------
+
+systui_desktop_autologin_dropin() { # -> path for the active DM, or 1 if unsupported
+    local dm
+    dm=$(systui_desktop_dm); dm=${dm%% *}
+    case "$dm" in
+        lightdm) printf '%s/etc/lightdm/lightdm.conf.d/99-systui-autologin.conf\n' "${SYSTUI_DESKTOP_ROOT:-/}" ;;
+        sddm)    printf '%s/etc/sddm.conf.d/99-systui-autologin.conf\n' "${SYSTUI_DESKTOP_ROOT:-/}" ;;
+        *) return 1 ;;
+    esac
+}
+
+systui_desktop_valid_username() {
+    [[ "${1:-}" =~ ^[a-z_][a-z0-9_-]*$ ]]
+}
+
+systui_desktop_valid_session() {
+    [[ "${1:-}" =~ ^[A-Za-z0-9_.-]+$ ]]
+}
+
+systui_desktop_autologin_session() {
+    local stored session='' row
+    local IFS='|'; local -a fields=()
+    stored=$(systui_desktop_opt AUTOLOGIN_SESSION '')
+    if [ -n "$stored" ]; then
+        systui_desktop_valid_session "$stored" && { printf '%s\n' "$stored"; return 0; }
+    fi
+    session=$(systui_desktop_opt SESSION '')
+    [ -n "$session" ] && { printf '%s\n' "$session"; return 0; }
+    stored=$(systui_desktop_smart_recommend || true)
+    [ -n "$stored" ] || return 1
+    row=$(systui_desktop_row "$SYSTUI_DESKTOP_CATALOG" "$stored" "$(systui_desktop_family)") || return 1
+    read -ra fields <<< "$row"
+    printf '%s\n' "${fields[10]:-}"
+}
+
+systui_desktop_write_autologin() { # <user> [session]
+    local user="$1" session="${2:-}" dm dropin
+    systui_desktop_valid_username "$user" || {
+        tui_msg "Automatic login" "Invalid username. Use lowercase letters, digits, '_' or '-'."
+        return 1
+    }
+    if [ "${SYSTUI_DESKTOP_ROOT:-/}" = / ] && ! id -u "$user" >/dev/null 2>&1; then
+        tui_msg "Automatic login" "User '$user' does not exist on this system."
+        return 1
+    fi
+    dm=$(systui_desktop_dm); dm=${dm%% *}
+    dropin=$(systui_desktop_autologin_dropin) || {
+        tui_msg "Automatic login" "Automatic login is not supported by display manager '$dm' (supported: LightDM, SDDM)."
+        return 1
+    }
+    [ -n "$session" ] || session=$(systui_desktop_autologin_session || true)
+    if [ -n "$session" ]; then
+        systui_desktop_valid_session "$session" || {
+            tui_msg "Automatic login" "Invalid session identifier."
+            return 1
+        }
+    fi
+    mkdir -p "$(dirname "$dropin")" || return 1
+    case "$dm" in
+        lightdm)
+            printf '[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\n' "$user" ;;
+        sddm)
+            { printf '[Autologin]\nUser=%s\n' "$user"
+              [ -z "$session" ] || printf 'Session=%s\n' "$session" ; } ;;
+        *) return 1 ;;
+    esac | systui_desktop_write_dropin "$dropin" || return 1
+    systui_desktop_set_opt AUTOLOGIN_USER "$user" || return 1
+    if [ -n "$session" ]; then
+        systui_desktop_set_opt AUTOLOGIN_SESSION "$session" || return 1
+    else
+        systui_desktop_set_opt AUTOLOGIN_SESSION ''
+    fi
+    return 0
+}
+
+systui_desktop_clear_autologin() {
+    local dropin
+    dropin=$(systui_desktop_autologin_dropin) || dropin=''
+    if [ -n "$dropin" ] && [ -f "$dropin" ]; then
+        rm -f -- "$dropin" || return 1
+    else
+        # Clear any previously managed dropin even if the DM changed.
+        local base="${SYSTUI_DESKTOP_ROOT:-/}"
+        rm -f -- "$base/etc/lightdm/lightdm.conf.d/99-systui-autologin.conf" \
+                "$base/etc/sddm.conf.d/99-systui-autologin.conf" 2>/dev/null || true
+    fi
+    systui_desktop_set_opt AUTOLOGIN_USER ''
+    systui_desktop_set_opt AUTOLOGIN_SESSION ''
+}
+
+systui_desktop_autologin_report() { # <output-file>
+    local user session dm dropin supported
+    user=$(systui_desktop_opt AUTOLOGIN_USER '')
+    session=$(systui_desktop_opt AUTOLOGIN_SESSION '')
+    dm=$(systui_desktop_dm); dm=${dm%% *}
+    dropin=$(systui_desktop_autologin_dropin) || dropin=''
+    case "$dm" in lightdm|sddm) supported=yes ;; *) supported=no ;; esac
+    {
+        printf 'AUTOMATIC LOGIN\n'
+        printf 'Display manager : %s\n' "$dm"
+        printf 'Supported       : %s\n' "$supported"
+        printf 'Autologin user  : %s\n' "${user:-disabled}"
+        printf 'Session         : %s\n' "${session:-auto}"
+        printf 'Managed dropin  : %s\n' "${dropin:-none}"
+    } > "$1"
+}
+
+menu_desktop_autologin() {
+    local c user session
+    while true; do
+        c=$(tui_menu_no_tags "Automatic Login" \
+            "Current: $(systui_desktop_opt AUTOLOGIN_USER 'disabled')  ·  DM: $(systui_desktop_dm)" \
+            enable  "Configure automatic login for a user" \
+            disable "Disable automatic login" \
+            status  "Inspect autologin configuration" \
+            back    "Back") || return 0
+        case "$c" in
+            enable)
+                user=$(tui_input "Automatic Login" "Username to log in automatically (blank cancels):" \
+                    "$(systui_desktop_opt AUTOLOGIN_USER '')") || continue
+                [ -n "$user" ] || continue
+                session=$(systui_desktop_autologin_session || true)
+                session=$(tui_input "Automatic Login" "Session identifier (blank = current/recommended):" "$session") || continue
+                systui_desktop_write_autologin "$user" "$session" ;;
+            disable) systui_desktop_clear_autologin ;;
+            status)
+                local report="${SYSTUI_TMP:-/tmp}/systui-desktop-autologin"
+                systui_desktop_autologin_report "$report"
+                tui_text "Automatic Login" "$report" ;;
+            back|'') return 0 ;;
+        esac
+    done
+}
+
 systui_desktop_write_sddm_session() { # <mode:wayland|x11> <session>
     local mode="$1" session="$2" file
     file="${SYSTUI_DESKTOP_ROOT:-/}/etc/sddm.conf.d/10-systui-session.conf"
@@ -766,6 +903,9 @@ systui_desktop_smart_switch() { # <environment tag> [auto|x11|wayland]
     if [ "$dm" = sddm ]; then
         systui_desktop_write_sddm_session "$mode" "$session" || true
     fi
+    if [ -n "$(systui_desktop_opt AUTOLOGIN_USER '')" ]; then
+        systui_desktop_write_autologin "$(systui_desktop_opt AUTOLOGIN_USER '')" "$session" || true
+    fi
     if [ "${SYSTUI_DESKTOP_LIVE_RESTART:-$(systui_desktop_opt LIVE_RESTART 0)}" = 1 ] && \
        systui_desktop_live_supported && [ "$dm" != none ]; then
         if tui_yesno "Apply desktop switch now" "Restart '$dm' now?\n\nThis ends the current graphical session. Your session preference is already saved."; then
@@ -793,6 +933,7 @@ systui_desktop_smart_report() { # <output-file>
         printf 'Managed root      : %s\n' "${SYSTUI_DESKTOP_ROOT:-/}"
         printf 'Active display    : %s\n' "$mode"
         printf 'Display manager   : %s\n' "$dm"
+        printf 'Auto-login user   : %s\n' "$(systui_desktop_opt AUTOLOGIN_USER 'disabled')"
         printf 'Wayland policy    : %s\n' "$wayland"
         printf 'Xorg driver       : %s\n' "$driver"
         printf 'Installed envs    : %s\n' "${installed:-none}"
@@ -816,6 +957,7 @@ menu_desktop_smart_settings() {
         c=$(tui_menu_no_tags "Smart Desktop Settings" \
             "Automatic display manager: $(systui_desktop_opt AUTO_DM 1)  ·  live restart: $(systui_desktop_opt LIVE_RESTART 0)$(tui_hint_line Change)" \
             autodm      "Automatically switch display manager to match the session" \
+            autologin   "Configure automatic login and user session" \
             liverestart "Ask to restart the display manager immediately on switch" \
             wayland     "Wayland policy — auto, on or off" \
             xorgdriver  "Xorg driver — auto or specific driver" \
@@ -828,6 +970,7 @@ menu_desktop_smart_settings() {
                 else
                     systui_desktop_set_opt "$([ "$c" = autodm ] && echo AUTO_DM || echo LIVE_RESTART)" 0
                 fi ;;
+            autologin) menu_desktop_autologin ;;
             wayland)
                 current=$(systui_desktop_opt WAYLAND auto)
                 val=$(tui_radio "Wayland Policy" "Choose Wayland availability:" \
@@ -865,6 +1008,7 @@ menu_desktop_smart() {
             detect   "Inspect detected desktop, display server and driver" \
             switch   "Switch desktop session (matching DM and display mode)" \
             display  "Switch display mode — auto, X11 or Wayland" \
+            autologin "Automatic login and user session" \
             settings "Smart desktop configuration options" \
             back     "Back") || return 0
         case "$c" in
@@ -892,6 +1036,7 @@ menu_desktop_smart() {
                 local applied
                 applied=$(systui_desktop_smart_display_mode "$val") || { tui_msg "Display Mode" "Could not apply display mode '$val'."; continue; }
                 tui_msg "Display Mode" "Display mode set to '$applied' (Xorg driver: $(systui_desktop_gpu_driver)).\nA display manager restart or re-login is required to take effect." ;;
+            autologin) menu_desktop_autologin ;;
             settings) menu_desktop_smart_settings ;;
             back|'') return 0 ;;
         esac
