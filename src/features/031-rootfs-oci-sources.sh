@@ -15,6 +15,26 @@ rootfs_oci_sanitize_name() {
     printf '%s' "$1" | sed 's|^[a-zA-Z0-9+.-]*://||; s|[^A-Za-z0-9_.-]|-|g'
 }
 
+# Apply one OCI whiteout entry to the files unpacked from earlier layers.
+rootfs_oci_apply_whiteout() { # <target> <layer-entry>
+    local target="$1" entry="${2#./}" base dir real root
+    base=${entry##*/}
+    case "$base" in .wh.?*) ;; *) return 0 ;; esac
+    dir=.
+    [ "$entry" = "$base" ] || dir=${entry%/*}
+    # A layer must not be able to reach outside the rootfs, by name or symlink.
+    root=$(cd -P -- "$target" 2>/dev/null && pwd) || return 0
+    real=$(cd -P -- "$target/$dir" 2>/dev/null && pwd) || return 0
+    case "$real/" in "$root"/*) ;; *) return 0 ;; esac
+    if [ "$base" = .wh..wh..opq ]; then
+        find "$real" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+        return 0
+    fi
+    base=${base#.wh.}
+    case "$base" in ''|.|..) return 0 ;; esac
+    rm -rf -- "${real:?}/$base"
+}
+
 rootfs_oci_export_with_engine() { # <engine> <image> <target-dir>
     local engine="$1" image="$2" target="$3" cid
     mkdir -p "$target" || return 1
@@ -47,15 +67,17 @@ rootfs_oci_export_with_engine() { # <engine> <image> <target-dir>
                 while IFS= read -r digest; do
                     [ -n "$digest" ] || continue
                     layerfile="$tmp/image/${digest#sha256:}"
-                    [ -r "$layerfile" ] || continue
+                    [ -r "$layerfile" ] || { rm -rf "$tmp"; return 1; }
+                    tar -tf "$layerfile" > "$tmp/list" || { rm -rf "$tmp"; return 1; }
+                    while IFS= read -r wh; do
+                        rootfs_oci_apply_whiteout "$target" "$wh"
+                    done < "$tmp/list"
                     tar -xf "$layerfile" -C "$target" || { rm -rf "$tmp"; return 1; }
                     while IFS= read -r wh; do
-                        case "$(basename "$wh")" in
-                            .wh..wh..opq) find "$(dirname "$target/$wh")" -mindepth 1 -maxdepth 1 ! -name '.wh.*' -exec rm -rf -- {} + 2>/dev/null || true ;;
-                            .wh.*) rm -rf -- "$(dirname "$target/$wh")/$(basename "$wh" | sed 's/^\.wh\.//')" 2>/dev/null || true ;;
+                        case "${wh##*/}" in
+                            .wh.*) case "/$wh/" in */../*) ;; *) rm -f -- "$target/$wh" ;; esac ;;
                         esac
-                        rm -f -- "$target/$wh" 2>/dev/null || true
-                    done < <(find "$target" -name '.wh.*' -print 2>/dev/null)
+                    done < "$tmp/list"
                 done < <(jq -r '.layers[].digest' "$manifest")
             else
                 rm -rf "$tmp"

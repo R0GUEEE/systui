@@ -179,17 +179,26 @@ menu_services_provider() { # <provider>
 }
 
 rootfs_wb_init_wire() { # <target> <init>
-    local t="$1" init="$2" link tmp
+    local t="$1" init="$2" tmp
     mkdir -p "$t/sbin" || return 1
     if [ "$init" = systemd ] && declare -F rootfs_install_ish_systemd_compat >/dev/null 2>&1; then
         SYSTUI_ISH_COMPAT_SKIP_COREUTILS_MIGRATION=1 rootfs_install_ish_systemd_compat "$t"
         return $?
     fi
-    link=$(rootfs_wb_init_link_target "$t" "$init") || return $?
-    tmp="$t/sbin/.init.systui-new.$$"
+    # sysvinit-core installs its binary as /sbin/init itself.
+    local path real_dir rel
+    path=$(rootfs_init_binary "$t" "$init") || return 1
+    [ "$path" != /sbin/init ] || return 0
+    # Resolve the real directory that holds init: on merged-/usr systems
+    # $t/sbin is a symlink to usr/sbin, so a link computed relative to $t/sbin
+    # would be relative to the wrong directory and dangle.
+    real_dir=$(cd -P -- "$t/sbin" 2>/dev/null && pwd) || return 1
+    rel=$(realpath --relative-to="$real_dir" "$t/$path" 2>/dev/null) || return 1
+    [ "$rel" != init ] || return 0
+    tmp="$real_dir/.init.systui-new.$$"
     rm -f "$tmp"
-    ln -s "$link" "$tmp" || return 1
-    mv -f "$tmp" "$t/sbin/init" || { rm -f "$tmp"; return 1; }
+    ln -s "$rel" "$tmp" || return 1
+    mv -fT "$tmp" "$real_dir/init" || { rm -f "$tmp"; return 1; }
 }
 
 rootfs_wb_init_commit_metadata() { # <target> <new> <old>

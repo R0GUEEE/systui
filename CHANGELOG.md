@@ -1,6 +1,24 @@
 Changelog
 =========
 
+## 1.41.0 — 2026-12-27
+
+Deep audit of every tool in systui, with reproducible fixes:
+
+- **Python dialog renderer** now matches `dialog` on yesno defaults, radio and
+  checklist status/quoting, UTF-8 input, literal `\n`, long scrolling, and
+  `--default-item`. The container config editor no longer saves curses escape
+  sequences into the config file.
+- **Rootfs safety:** delete refuses `ROOTFS_BASE` and paths outside it; `brl
+  import` validates names and stages inside the guest; `/sbin/init` links are
+  resolved relative to the real directory on merged-`/usr` systems; downloads
+  no longer fail on a terminal; Bedrock imports escape paths are rejected.
+- **Package managers:** desktop package selection splits argv; software
+  removal checks whether the tool actually disappeared; OCI image imports
+  apply whiteouts and opaque directories before unpacking each layer.
+- APT custom repository lines require a valid URI and suite; invalid shell
+  entries and unconfigured login.defs keys are handled honestly.
+
 ## 1.40.0 — 2026-12-27
 
 - **Ultimate Provision rebuilt.** It now builds and configures a separate rootfs through the shared rootfs engine: bootstrap when the target is empty, then packages, hostname, timezone, account, sudo and SSH.

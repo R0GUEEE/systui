@@ -7296,6 +7296,12 @@ safe_remove_shell() { # <shell>
     fi
     pkg=$(shell_pkg "$sh")
     [ -n "$pkg" ] && pm_remove "$pkg"
+    hash -r 2>/dev/null || true
+    # Only an uninstalled shell may leave /etc/shells, or its users are locked out.
+    if [ -x "$bin" ]; then
+        tui_msg "Not removed" "$sh is still installed at $bin. See $LOGFILE."
+        return 0
+    fi
     sed -i "\|^${bin}\$|d" /etc/shells 2>/dev/null || true
 }
 

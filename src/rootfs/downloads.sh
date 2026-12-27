@@ -182,9 +182,8 @@ systui_dl_fetch_file() { # <url> <destination> [timeout-seconds]
 
     if [ "$tool" = curl ]; then
         local -a a=(-4 -fL --retry 2 --retry-delay 1 --retry-all-errors
-                    --connect-timeout 10 --max-time "$max_time"
-                    --no-progress-meter -o "$tmp")
-        if [ -t 1 ]; then a=("${a[@]/--no-progress-meter/}"); fi
+                    --connect-timeout 10 --max-time "$max_time" -o "$tmp")
+        [ -t 1 ] || a+=(--no-progress-meter)
         attempt=1
         while [ "$attempt" -le 2 ]; do
             curl "${a[@]}" "$url" 2>/dev/null && { rc=0; break; }

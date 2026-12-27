@@ -295,7 +295,20 @@ This is a compatibility PID 1 for iSH-AOK; kernel features that iSH does not imp
 }
 
 rootfs_wb_delete() { # <target>
-    local t="$1"
+    local t="$1" base=${ROOTFS_BASE:-}
+    [ -n "$t" ] || return 1
+    case "$t" in
+        /|.|..|*../../*|*/..|../*|*/./*|*/.) tui_msg "Delete refused" "Unsafe path: $t"; return 1 ;;
+    esac
+    # Never delete the rootfs store itself or anything outside it.
+    if [ -n "$base" ]; then
+        base=${base%/}
+        case "$t" in
+            "$base"|"$base"/*) ;;
+            *) tui_msg "Delete refused" "Refusing to delete $t outside $base."; return 1 ;;
+        esac
+        case "$t" in "$base"|"$base/") tui_msg "Delete refused" "Refusing to delete the rootfs store itself."; return 1 ;; esac
+    fi
     rootfs_wb_detach_all "$t" >/dev/null 2>&1 || true
     if [ "$(rootfs_wb_mount_count "$t" 2>/dev/null || echo 0)" != 0 ]; then
         tui_msg "Delete rootfs" "Could not detach every mount under:\n$t\n\nThe rootfs was not deleted."

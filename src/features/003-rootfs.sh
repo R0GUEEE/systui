@@ -3714,12 +3714,19 @@ rootfs_dm_remove() { # <tag>
     if [ -n "$pkg" ] && command -v "$bin" >/dev/null 2>&1; then
         pm_remove "$pkg" || true
     fi
-    # Upstream installs land outside the package manager.
+    # Upstream installs land outside the package manager. /usr/bin belongs to
+    # it: deleting a binary there would only hide a removal that failed.
     local p
-    for p in /usr/local/bin /usr/bin "$(get_config dm_install_prefix /usr/local)/bin"; do
+    for p in /usr/local/bin "$(get_config dm_install_prefix /usr/local)/bin"; do
+        case "$p" in /usr/bin|/bin) continue ;; esac
         [ -f "$p/$bin" ] && rm -f "$p/$bin"
     done
-    tui_msg "Removed" "Removal completed for $tag."
+    hash -r 2>/dev/null || true
+    if rootfs_dm_available "$tag"; then
+        tui_msg "Not removed" "$tag is still installed.\n\nSee $LOGFILE."
+    else
+        tui_msg "Removed" "Removal completed for $tag."
+    fi
 }
 
 # ---- Parsing the distributions a manager offers -----------------------------
@@ -4983,12 +4990,25 @@ rootfs_bedrock_strata_import() { # <target>
     [ -n "$src" ] || return 0
     [ -e "$src" ] || { tui_msg "Not found" "No such file or directory:\n$src"; return 0; }
     name=$(tui_input "Stratum name" "Name for the imported stratum:" "$(basename "$src")") || return 0
-    local dst="$t/tmp/systui-import-src"
-    rm -rf "$dst"; mkdir -p "$t/tmp"
-    run_cmd "Staging $src for import" cp -a "$src" "$dst"
+    # The name ends up in a shell command inside the guest.
+    case "$name" in
+        ''|-*|.*|*[!A-Za-z0-9._-]*)
+            tui_msg "Invalid name" "Use letters, digits, dots, dashes and underscores only."
+            return 0 ;;
+    esac
+    # brl runs inside the guest, so it needs the guest's path to the copy.
+    local guest=/tmp/systui-import-src dst rc=0
+    dst="$t$guest"
+    rootfs_rm_tree "$dst"; mkdir -p "$t/tmp"
+    if ! run_cmd "Staging $src for import" cp -a "$src" "$dst"; then
+        rootfs_rm_tree "$dst"
+        tui_msg "Import failed" "Could not copy $src into the rootfs."
+        return 0
+    fi
     rootfs_chroot_exec "$t" "brl import $name" \
-        "brl import \"$dst\" --name \"$name\" 2>&1 || brl import \"$dst\" \"$name\""
-    rm -rf "$dst"
+        "brl import '$guest' --name '$name' 2>&1 || brl import '$guest' '$name'" || rc=$?
+    rootfs_rm_tree "$dst"
+    [ "$rc" -eq 0 ] || tui_msg "Import failed" "brl import returned $rc. See $LOGFILE."
 }
 
 # Bedrock "world" file (/bedrock/etc/world) records the explicitly-installed

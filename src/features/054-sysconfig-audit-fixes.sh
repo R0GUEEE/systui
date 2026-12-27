@@ -269,7 +269,16 @@ sysconfig_repo_add_custom() {
         apt)
             line=$(tui_input "Add apt repo" "Full deb/deb-src line:" "deb ") || return 0
             case "$line" in deb\ *|deb-src\ *) ;; *) tui_msg "Invalid repository" "APT entries must begin with 'deb ' or 'deb-src '."; return 0;; esac
-            [ "$line" != *$'\n'* ] && [ "$line" != *$'\r'* ] || { tui_msg "Invalid repository" "Repository entries must be one line."; return 0; }
+            [[ "$line" != *$'\n'* && "$line" != *$'\r'* ]] || { tui_msg "Invalid repository" "Repository entries must be one line."; return 0; }
+            local rest uri suite
+            rest=${line#deb-src }; [ "$rest" = "$line" ] && rest=${line#deb }
+            uri=${rest%% *}
+            suite=${rest#* }; suite=${suite%% *}
+            case "$uri" in
+                http://*|https://*|ftp://*|file:*) ;;
+                *) tui_msg "Invalid repository" "Enter a valid http(s), ftp or file URI after deb/deb-src."; return 0 ;;
+            esac
+            case "$suite" in ''|*[!A-Za-z0-9._+-]*) tui_msg "Invalid repository" "Enter a release suite after the URI."; return 0 ;; esac
             name=$(tui_input "Add apt repo" "Short name for the .list file:" "custom") || return 0
             sysconfig_valid_repo_name "$name" || { tui_msg "Invalid name" "Use letters, digits, dots, underscores and dashes only."; return 0; }
             mkdir -p /etc/apt/sources.list.d
@@ -284,7 +293,7 @@ sysconfig_repo_add_custom() {
             name=$(tui_input "Add pacman repo" "Repository name:" "custom") || return 0
             sysconfig_valid_repo_name "$name" || { tui_msg "Invalid name" "Unsafe pacman repository name."; return 0; }
             url=$(tui_input "Add pacman repo" "Server URL (\$repo/\$arch allowed):" "") || return 0
-            [ -n "$url" ] && [ "$url" != *$'\n'* ] && [ "$url" != *$'\r'* ] || return 0
+            [ -n "$url" ] && [[ "$url" != *$'\n'* && "$url" != *$'\r'* ]] || return 0
             printf '\n[%s]\nServer = %s\n' "$name" "$url" >> /etc/pacman.conf
             ;;
         dnf|yum)
@@ -417,7 +426,7 @@ menu_storage() {
             umount) mp=$(tui_input "Unmount" "Device or mountpoint:" "") || continue; [ -n "$mp" ] && run_cmd "umount $mp" umount -- "$mp" ;;
             bind) src=$(tui_input "Bind mount" "Source directory:" "") || continue; dst=$(tui_input "Bind mount" "Target directory:" "") || continue; sysconfig_valid_abs_path "$src" && sysconfig_valid_abs_path "$dst" && [ -d "$src" ] || { tui_msg "Invalid bind" "Source and target must be absolute paths and source must exist."; continue; }; mkdir -p -- "$dst" && run_cmd "bind $src -> $dst" mount --bind -- "$src" "$dst" ;;
             fstab) ff="${SYSTUI_FSTAB:-/etc/fstab}"; dev=$(tui_input "fstab" "Device/source:" "") || continue; case "$dev" in ''|*[[:space:]]*) tui_msg "Invalid fstab entry" "The device/source must be one field without spaces."; continue ;; esac; mp=$(tui_input "fstab" "Absolute mountpoint:" "/mnt/data") || continue; fs=$(tui_input "fstab" "Filesystem type:" "ext4") || continue; opts=$(tui_input "fstab" "Mount options:" "defaults,nofail") || continue; sysconfig_valid_abs_path "$mp" && sysconfig_valid_token "$fs" && [[ "$opts" =~ ^[A-Za-z0-9_.,=:-]+$ ]] && case "$mp" in *[[:space:]]*) false ;; *) true ;; esac || { tui_msg "Invalid fstab entry" "Mountpoint, filesystem type, or options are malformed."; continue; }; uuid=$(blkid -s UUID -o value "$dev" 2>/dev/null || true); [ -n "$uuid" ] && line="UUID=$uuid $mp $fs $opts 0 2" || line="$dev $mp $fs $opts 0 2"; cp -p "$ff" "$ff.bak.$(date +%s)" 2>/dev/null || true; printf '%s\n' "$line" >> "$ff"; mkdir -p -- "$mp"; mount -a 2>>"$LOGFILE" || tui_msg "fstab warning" "mount -a reported an error. A backup was kept." ;;
-            label) dev=$(tui_input "Label" "Device:" "") || continue; lbl=$(tui_input "Label" "New label:" "") || continue; [ -n "$dev" ] && [ -n "$lbl" ] && [ "$lbl" != *$'\n'* ] || continue; [ -b "$dev" ] || { tui_msg "Invalid device" "$dev is not a block device."; continue; }; fs=$(blkid -s TYPE -o value "$dev" 2>/dev/null || true); case "$fs" in ext2|ext3|ext4) run_cmd "e2label" e2label "$dev" "$lbl";; xfs) run_cmd "xfs_admin" xfs_admin -L "$lbl" "$dev";; vfat) run_cmd "fatlabel" fatlabel "$dev" "$lbl";; btrfs) run_cmd "btrfs label" btrfs filesystem label "$dev" "$lbl";; *) tui_msg "N/A" "Unsupported filesystem type: ${fs:-unknown}";; esac ;;
+            label) dev=$(tui_input "Label" "Device:" "") || continue; lbl=$(tui_input "Label" "New label:" "") || continue; [ -n "$dev" ] && [ -n "$lbl" ] && [[ "$lbl" != *$'\n'* ]] || continue; [ -b "$dev" ] || { tui_msg "Invalid device" "$dev is not a block device."; continue; }; fs=$(blkid -s TYPE -o value "$dev" 2>/dev/null || true); case "$fs" in ext2|ext3|ext4) run_cmd "e2label" e2label "$dev" "$lbl";; xfs) run_cmd "xfs_admin" xfs_admin -L "$lbl" "$dev";; vfat) run_cmd "fatlabel" fatlabel "$dev" "$lbl";; btrfs) run_cmd "btrfs label" btrfs filesystem label "$dev" "$lbl";; *) tui_msg "N/A" "Unsupported filesystem type: ${fs:-unknown}";; esac ;;
             swap) sz=$(tui_input "Swapfile" "Size (for example 2G):" "2G") || continue; sysconfig_create_swapfile "$sz" /swapfile && tui_msg "Swap" "Swapfile created, enabled and added to fstab." ;;
             tmpfs) mp=$(tui_input "tmpfs" "Mountpoint:" "/mnt/ramdisk") || continue; sz=$(tui_input "tmpfs" "Size:" "512M") || continue; sysconfig_valid_abs_path "$mp" && sysconfig_valid_size "$sz" || { tui_msg "Invalid tmpfs" "Use an absolute path and a size such as 512M."; continue; }; mkdir -p -- "$mp" && run_cmd "tmpfs $mp" mount -t tmpfs -o "size=$sz" tmpfs "$mp" ;;
             format) dev=$(tui_input "Format" "Partition/device to format:" "") || continue; [ -n "$dev" ] || continue; [ -b "$dev" ] || { tui_msg "Invalid device" "$dev is not a block device."; continue; }; mount | grep -Fq " $dev " && { tui_msg "Refused" "$dev appears to be mounted."; continue; }; fs=$(tui_radio "Filesystem" "Filesystem:" ext4 ext4 on xfs XFS off btrfs Btrfs off vfat FAT32 off) || continue; tui_yesno "DESTRUCTIVE" "Erase ALL DATA on $dev and create $fs?" || continue; typed=$(tui_input "Confirm" "Type the exact device path:" "") || continue; [ "$typed" = "$dev" ] || continue; case "$fs" in ext4) run_cmd "mkfs.ext4 $dev" mkfs.ext4 -F -- "$dev";; xfs) run_cmd "mkfs.xfs $dev" mkfs.xfs -f -- "$dev";; btrfs) run_cmd "mkfs.btrfs $dev" mkfs.btrfs -f -- "$dev";; vfat) run_cmd "mkfs.vfat $dev" mkfs.vfat -- "$dev";; esac ;;

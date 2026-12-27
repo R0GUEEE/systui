@@ -254,8 +254,7 @@ systui_desktop_configure_session() { # <environment tag>
 
 # Dynamic list of available desktop environments (installed status shown).
 menu_desktop_environment_list() {
-    local c tag title desc row
-    local IFS='|'
+    local c tag title desc row _rest
     local -a fields=() opts=()
     while true; do
         opts=()

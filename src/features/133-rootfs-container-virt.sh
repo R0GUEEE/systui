@@ -630,9 +630,16 @@ Images, containers and volumes stored on disk are NOT deleted." || return 0
         pkgs+=("$pkg")
     done <<< "$(cn_tool_packages "$tag")"
     for pkg in "${pkgs[@]}"; do
-        pm_remove "$pkg" >/dev/null 2>&1 || true
+        pm_remove "$pkg" >>"$LOGFILE" 2>&1 || true
     done
-    tui_msg "Uninstalled" "Removal completed for $tag."
+    hash -r 2>/dev/null || true
+    if cn_tool_installed "$tag"; then
+        tui_msg "Not removed" "$(cn_tool_label "$tag") is still installed.
+
+See $LOGFILE."
+    else
+        tui_msg "Uninstalled" "Removal completed for $tag."
+    fi
 }
 
 # ---------------------------------------------------------------------------
