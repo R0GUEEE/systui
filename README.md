@@ -48,7 +48,9 @@ and `--editbox`). No Bash menu logic is duplicated: the Python/curses front door
 loads the same Bash core modules and feature stack through a persistent bridge
 and calls the same `menu_*` functions, while every widget is rendered by Python
 instead of `dialog`. Set `SYSTUI_PYTHON_USE_DIALOG=1` to use the system `dialog`
-binary instead. Both the front door and the dialog renderer use framed panels,
+binary instead. Commands run from the menus display a curses progress panel
+with a visual bar and scrolling verbose output; set SYSTUI_TUI_PROGRESS=0
+to keep plain terminal output. Both the front door and the dialog renderer use framed panels,
 a colour palette, a highlighted selection bar, styled `[ OK ]`/`[ Cancel ]`
 buttons and a runtime sidebar on wider terminals.
 
