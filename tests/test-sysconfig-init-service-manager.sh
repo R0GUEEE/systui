@@ -7,7 +7,8 @@ grep -Fq 'initmgr "Init & services manager"' "$ROOT/src/features/108-tmux-shells
 grep -Fq 'config "Configure service"' "$F"
 grep -Fq 'menu_service_config' "$F"
 grep -Fq 'menu_services_manage' "$F"
-grep -Fq 'menu_init_manager' "$F"
+# The effective init manager is the later definition in the full-configuration layer.
+grep -Fq 'menu_init_manager() {' "$ROOT/src/features/113-services-init-full-configuration.sh"
 grep -Fq 'systemctl daemon-reload' "$F"
 grep -Fq '/etc/conf.d/$s' "$F"
 grep -Fq '/etc/sv/$s/run' "$F"

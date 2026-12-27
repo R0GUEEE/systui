@@ -95,26 +95,30 @@ _systui_pkg_policy_remove() { # <target> <created>
     rm -f -- "${1%/}/usr/sbin/policy-rc.d" 2>/dev/null || true
 }
 
-# Prepare the virtual filesystems needed by maintainer scripts. Reuses the
-# builder's mount helper and reports whether this call mounted anything.
-_systui_pkg_mounts_acquire() { # <target> -> prints 1 when acquired
+# Prepare the virtual filesystems needed by maintainer scripts. Must be called
+# directly, never in $(...): the mount list and DNS backup are shell variables,
+# and losing them leaves /proc, /sys and /dev mounted inside the target.
+_systui_pkg_mounts_acquire() { # <target> -> sets _SYSTUI_PKG_{ACQUIRED,MOUNTS,DNS}
     local t="${1%/}" before=0
+    _SYSTUI_PKG_ACQUIRED=0; _SYSTUI_PKG_MOUNTS=""; _SYSTUI_PKG_DNS=""
     if declare -F rootfs_wb_mount_count >/dev/null 2>&1; then
         before=$(rootfs_wb_mount_count "$t" 2>/dev/null || echo 0)
     fi
     if [ "${before:-0}" -eq 0 ] && declare -F rootfs_mount_chroot_fs >/dev/null 2>&1; then
         if rootfs_mount_chroot_fs "$t" >/dev/null 2>&1; then
-            printf '1\n'
-            return 0
+            _SYSTUI_PKG_ACQUIRED=1
+            _SYSTUI_PKG_MOUNTS="${ROOTFS_ACTIVE_MOUNTS:-}"
+            _SYSTUI_PKG_DNS="${ROOTFS_DNS_BACKUP:-}"
         fi
     fi
-    printf '0\n'
 }
 
-_systui_pkg_mounts_release() { # <target> <acquired>
+_systui_pkg_mounts_release() { # <target> <acquired> <mount-list> <dns-backup>
     [ "${2:-0}" = 1 ] || return 0
     if declare -F rootfs_unmount_chroot_fs >/dev/null 2>&1; then
-        rootfs_unmount_chroot_fs "$1" "${ROOTFS_ACTIVE_MOUNTS:-}" >/dev/null 2>&1 || true
+        # A nested chroot run replaces the globals, so restore ours first.
+        ROOTFS_ACTIVE_MOUNTS="${3:-}"; ROOTFS_DNS_BACKUP="${4:-}"
+        rootfs_unmount_chroot_fs "$1" "${3:-}" >/dev/null 2>&1 || true
     fi
 }
 
@@ -200,7 +204,7 @@ rootfs_deb_install_command() { # <cainfo-opts> <packages>
 #         one bounded repair pass)
 rootfs_install_deb_packages_split() { # <target> <required> [optional]
     local target="${1%/}" req="${2:-}" opt="${3:-}" script rc=0
-    local mounts=0 created=0 skipped_log="" temp_bundle="" cainfo="" trust_rc=0
+    local mounts=0 mount_list="" dns_backup="" created=0 skipped_log="" temp_bundle="" cainfo="" trust_rc=0
 
     [ -n "${req//[[:space:]]/}${opt//[[:space:]]/}" ] || return 0
     [ -d "$target" ] || return 1
@@ -232,7 +236,7 @@ rootfs_install_deb_packages_split() { # <target> <required> [optional]
     # Shared cleanup for every outcome (guard, mounts, temporary bundle).
     _systui_pkg_cleanup() {
         _systui_pkg_policy_remove "$target" "$created"
-        _systui_pkg_mounts_release "$target" "$mounts"
+        _systui_pkg_mounts_release "$target" "$mounts" "$mount_list" "$dns_backup"
         if declare -F rootfs_apt_release_trust >/dev/null 2>&1; then
             rootfs_apt_release_trust "$target"
         elif [ -n "$temp_bundle" ]; then
@@ -241,7 +245,8 @@ rootfs_install_deb_packages_split() { # <target> <required> [optional]
     }
 
     # 1) Virtual filesystems for maintainer scripts.
-    mounts=$(_systui_pkg_mounts_acquire "$target" 2>/dev/null) || mounts=0
+    _systui_pkg_mounts_acquire "$target"
+    mounts=$_SYSTUI_PKG_ACQUIRED mount_list=$_SYSTUI_PKG_MOUNTS dns_backup=$_SYSTUI_PKG_DNS
     rootfs_deb_runtime_prepare "$target" || true
 
     # 2) Service-start guard; never replace one the tree already has.

@@ -68,6 +68,14 @@ try:
             menu_seen = True
             os.write(master, b"\x1b\x1b")
             break
+    # Keep draining the pty: an unread terminal blocks the launcher's redraw.
+    deadline = time.monotonic() + 30
+    while process.poll() is None and time.monotonic() < deadline:
+        if select.select([master], [], [], 0.2)[0]:
+            try:
+                output.extend(os.read(master, 65536))
+            except OSError:
+                break
     try:
         rc = process.wait(timeout=5)
     except subprocess.TimeoutExpired:

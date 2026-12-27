@@ -1,6 +1,13 @@
 Changelog
 =========
 
+## 1.39.4 — 2026-12-26
+
+- **Package installer left `/proc`, `/sys` and `/dev` mounted in the target.**
+  The mount list was lost in a command substitution; it is now kept and released.
+- Updated outdated menu and init-manager assertions; the launcher test now drains
+  its terminal while waiting for exit. All test files pass.
+
 ## 1.39.3 — 2026-12-26
 
 ### Configuration tools — audit fixes

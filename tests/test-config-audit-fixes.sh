@@ -57,3 +57,14 @@ pm_remove() { printf '%s\n' "$#" > "$tmp/argc"; }
 PM=apt systui_bt_remove_one autotools
 [ "$(cat "$tmp/argc")" = 3 ] || fail 'packages passed as one argument'
 echo 'ok: multi-package removal'
+
+# The package installer must remember what it mounted, even after a nested run.
+rootfs_wb_mount_count() { echo 0; }
+rootfs_mount_chroot_fs() { ROOTFS_ACTIVE_MOUNTS="$1/proc "; ROOTFS_DNS_BACKUP=$tmp/dns; }
+rootfs_unmount_chroot_fs() { printf '%s|%s' "$2" "$ROOTFS_DNS_BACKUP" > "$tmp/released"; }
+_systui_pkg_mounts_acquire /t
+acq=$_SYSTUI_PKG_ACQUIRED list=$_SYSTUI_PKG_MOUNTS dns=$_SYSTUI_PKG_DNS
+ROOTFS_ACTIVE_MOUNTS='' ROOTFS_DNS_BACKUP=''
+_systui_pkg_mounts_release /t "$acq" "$list" "$dns"
+[ "$(cat "$tmp/released")" = "/t/proc |$tmp/dns" ] || fail 'installer mounts not released'
+echo 'ok: package installer releases its mounts'

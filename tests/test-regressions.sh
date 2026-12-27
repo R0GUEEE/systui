@@ -274,7 +274,7 @@ check "bootstrap multi-install uses Bedrock-aware installed detection" contains 
 # Rootfs bootstrap tools menu checks
 check "menu_rootfs_bootstrap_tools function exists" function_exists menu_rootfs_bootstrap_tools
 check "bootstrap tools menu wired into menu_rootfs" contains \
-    "$PROJECT_DIR/src/features/003-rootfs.sh" "bootstrap)  menu_rootfs_bootstrap_tools"
+    "$PROJECT_DIR/src/features/129-ish-aok-sysconfig-integration.sh" 'bootstrap) menu_rootfs_bootstrap_tools'
 check "bootstrap tools menu uses tui_menu with per-tool submenu" contains \
     "$PROJECT_DIR/src/features/003-rootfs.sh" "tui_menu \"Rootfs Bootstrap Tools\""
 check "bootstrap tools menu includes debootstrap" contains \
@@ -574,8 +574,10 @@ check "backend config menu cannot loop forever" contains "$ROOTFS" 'Backends wit
 check "release menu uses the portable menu widget" contains "$PROJECT_DIR/src/rootfs/releases.sh" 'tui_menu "Rootfs Builder 3/13"'
 
 # --- Chroot workbench wiring ------------------------------------------------
-check "workbench is on the Rootfs menu"      contains "$ROOTFS" 'workbench  "Chroot workbench'
-check "workbench menu entry is dispatched"   contains "$ROOTFS" 'workbench)  menu_rootfs_workbench'
+check "workbench is on the Rootfs menu" contains \
+    "$PROJECT_DIR/src/features/129-ish-aok-sysconfig-integration.sh" 'workbench "Chroot workbench'
+check "workbench menu entry is dispatched" contains \
+    "$PROJECT_DIR/src/features/129-ish-aok-sysconfig-integration.sh" 'workbench) menu_rootfs_workbench'
 check "workbench can pack any rootfs"        contains "$ROOTFS" 'rootfs_wb_pack() {'
 check "workbench can unpack a tarball"       contains "$ROOTFS" 'rootfs_wb_unpack() {'
 check "packing refuses a mounted tree"       contains "$ROOTFS" 'Archiving now would capture'
@@ -609,7 +611,8 @@ check "rinse rejects unsupported arches"     contains "$PROJECT_DIR/src/rootfs/b
 check "alpine-chroot-install is native only" contains "$PROJECT_DIR/src/rootfs/bootstrap.sh" 'builds a chroot for the HOST architecture'
 
 # --- Distro managers ---------------------------------------------------------
-check "distro managers are on the Rootfs menu" contains "$ROOTFS" 'distros    "Distro managers'
+check "distro managers are on the Rootfs menu" contains \
+    "$PROJECT_DIR/src/features/129-ish-aok-sysconfig-integration.sh" 'distros   "Distro managers'
 check "distro manager menu is dispatched"      contains "$PROJECT_DIR/src/features/129-ish-aok-sysconfig-integration.sh" 'distros)  tui_call_menu menu_rootfs_distro_managers'
 check "proot-distro is offered"                contains "$ROOTFS" 'proot-distro|proot-distro'
 check "chroot-distro is offered"               contains "$ROOTFS" 'chroot-distro|chroot-distro'
