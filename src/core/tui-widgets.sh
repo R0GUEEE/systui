@@ -269,8 +269,48 @@ tui_progress() {
 }
 
 ###############################################################################
-# COMMAND EXECUTION WITH OUTPUT
+# COMMAND EXECUTION WITH A FULL TUI PROGRESS PANEL
 ###############################################################################
+
+# systui_tui_progress_run <description> <log-file> <command...>
+# Runs a command with a curses progress bar and scrolling verbose output when
+# attached to a terminal; falls back to plain tee output otherwise. Always
+# returns the command's exit status. The viewer never kills the command.
+systui_tui_progress_run() {
+    local desc="$1" logfile="$2"; shift 2
+    local viewer="${SYSTUI_LIBDIR:-}/src/python/systui_progress.py"
+    local rc=0
+    if [ "${SYSTUI_TUI_PROGRESS:-1}" = 0 ] || [ ! -t 0 ] || [ ! -t 1 ] ||
+       [ -z "${TERM:-}" ] || ! command -v python3 >/dev/null 2>&1 ||
+       [ ! -r "$viewer" ]; then
+        "$@" </dev/null 2>&1 | tee -a "$logfile"
+        return "${PIPESTATUS[0]}"
+    fi
+
+    local work status_file pid_file
+    work=$(mktemp -d "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/systui-progress.XXXXXX") || {
+        "$@" </dev/null 2>&1 | tee -a "$logfile"
+        return "${PIPESTATUS[0]}"
+    }
+    status_file="$work/status"
+    pid_file="$work/pid"
+    printf 'running\n' > "$status_file"
+
+    # A single child writes the log and then marks the status file; the viewer
+    # reads both. The viewer never kills the child when it is dismissed.
+    (
+        "$@" </dev/null >> "$logfile" 2>&1
+        _rc=$?
+        if [ "$_rc" -eq 0 ]; then printf 'done\n' > "$status_file"
+        else printf 'failed\n' > "$status_file"; fi
+        exit "$_rc"
+    ) &
+    echo "$!" > "$pid_file"
+    python3 "$viewer" --title "$desc" --log "$logfile" --status-file "$status_file" </dev/tty >/dev/tty 2>/dev/null || true
+    wait "$(cat "$pid_file")" || rc=$?
+    rm -rf -- "$work" 2>/dev/null || true
+    return "$rc"
+}
 
 run_cmd() {
     local desc="$1"; shift
@@ -278,18 +318,8 @@ run_cmd() {
     case $- in *e*) had_errexit=1 ;; esac
 
     log "RUN: $desc :: $*"
-    # Do not require TERM/terminfo when commands are run from CI, pipes, or
-    # noninteractive provisioning. Clearing is cosmetic and only useful on a TTY.
-    if [ -t 1 ] && [ -n "${TERM:-}" ] && command -v clear >/dev/null 2>&1; then
-        clear 2>/dev/null || true
-    fi
-    echo ">>> $desc"
-    echo ">>> $*"
-    echo "================================================================="
-
-    set +e
-    "$@" 2>&1 | tee -a "$LOGFILE"
-    rc=${PIPESTATUS[0]}
+    systui_tui_progress_run "$desc" "$LOGFILE" "$@"
+    rc=$?
     if [ "$had_errexit" -eq 1 ]; then set -e; else set +e; fi
 
     if [ "$rc" -eq 0 ]; then
@@ -299,7 +329,9 @@ run_cmd() {
     fi
     echo "================================================================="
     log "FAILED ($rc): $desc"
-    if [ -t 0 ]; then
+    if [ "${SYSTUI_TUI_PROGRESS:-1}" = 1 ] && [ -t 0 ] && [ -t 1 ] && [ -n "${TERM:-}" ]; then
+        tui_msg "Command failed" "$desc (status $rc)\n\nThe verbose output was saved to $LOGFILE"
+    elif [ -t 0 ]; then
         read -rp "FAILED ($rc): $desc — see $LOGFILE  (press Enter)" _ || true
     else
         echo "FAILED ($rc): $desc — see $LOGFILE" >&2

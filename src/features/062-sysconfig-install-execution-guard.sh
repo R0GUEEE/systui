@@ -142,32 +142,26 @@ run_cmd() {
 
     timeout_s=$(systui_guard_timeout_seconds)
     log "RUN (guarded install, timeout=${timeout_s}s): $desc :: $*"
-    clear
-    echo ">>> $desc"
-    echo ">>> $*"
-    echo ">>> installer guard: non-interactive, timeout ${timeout_s}s"
-    echo "================================================================="
 
     set +e
-    systui_guard_exec "$timeout_s" "$@" </dev/null 2>&1 | tee -a "$LOGFILE"
-    rc=${PIPESTATUS[0]}
+    systui_tui_progress_run "$desc (timeout ${timeout_s}s)" "$LOGFILE" \
+        systui_guard_exec "$timeout_s" "$@"
+    rc=$?
 
     if [ "$had_errexit" -eq 1 ]; then set -e; else set +e; fi
 
     if [ "$rc" -eq 0 ]; then
-        echo "================================================================="
-        echo "Done: $desc"
+        log "DONE: $desc"
         return 0
     fi
 
-    echo "================================================================="
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ] || [ "$rc" -eq 143 ]; then
-        echo "Installer stopped after reaching the ${timeout_s}s safety limit."
         log "TIMEOUT ($rc): $desc"
+        tui_msg "Timed out" "$desc stopped after reaching the ${timeout_s}s safety limit.\n\nSee $LOGFILE"
     else
         log "FAILED ($rc): $desc"
+        tui_msg "Command failed" "$desc (status $rc)\n\nThe verbose output was saved to $LOGFILE"
     fi
-    read -rp "FAILED ($rc): $desc — see $LOGFILE  (press Enter)" _ || true
     return "$rc"
 }
 
