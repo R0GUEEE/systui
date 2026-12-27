@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# Smart desktop and display switching: detection, option persistence,
+# X11/Wayland mode application, session-to-DM matching and configuration menus.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+
+export SYSTUI_LIBDIR="$ROOT"
+export SYSTUI_TMP="$tmp"
+export SYSTUI_LOGFILE="$tmp/systui.log"
+export SYSTUI_DESKTOP_ROOT="$tmp/root"
+mkdir -p "$tmp/bin" "$tmp/root/etc/systui" "$tmp/root/etc/sddm.conf.d" "$tmp/root/etc/gdm3"
+export PATH="$tmp/bin:$PATH"
+: > "$SYSTUI_LOGFILE"
+
+log() { :; }
+warn() { :; }
+tui_msg() { :; }
+tui_text() { :; }
+tui_yesno() { return "${YESNO_RC:-1}"; }
+tui_radio() { printf '%s\n' "${RADIO_RC:-back}"; }
+tui_check() { printf 'xfce\n'; }
+tui_menu_no_tags() { printf '%s\n' "${MENU_RC:-back}"; }
+tui_capture_menu() { local -n _c=$1; _c=${MENU_RC:-back}; }
+tui_call_menu() { :; }
+tui_hint_line() { :; }
+systui_refresh_cmd_status() { :; }
+svc() { printf '%s %s\n' "$1" "$2" >> "$tmp/svc"; }
+pm_install() { printf '%s\n' "$*" >> "$tmp/pm"; }
+local_pkg_map() { printf '%s\n' "$*"; }
+parse_package_input() { local -n _arr=$2; read -ra _arr <<< "$1"; }
+export -f log warn tui_msg tui_text tui_yesno tui_radio tui_check tui_menu_no_tags \
+    tui_capture_menu tui_call_menu tui_hint_line systui_refresh_cmd_status svc
+
+# shellcheck source=../src/features/136-desktop-environments.sh
+. "$ROOT/src/features/136-desktop-environments.sh"
+
+check() { # <name> <condition...>
+    local name="$1"; shift
+    if "$@"; then printf 'ok - %s\n' "$name"
+    else printf 'FAIL - %s\n' "$name" >&2; exit 1; fi
+}
+
+check 'session types and display manager affinities are classified' bash -c '
+    . "$1"
+    [ "$(systui_desktop_session_type sway)" = wayland ]
+    [ "$(systui_desktop_session_type cosmic)" = wayland ]
+    [ "$(systui_desktop_session_type gnome)" = both ]
+    [ "$(systui_desktop_session_type plasma)" = both ]
+    [ "$(systui_desktop_session_type xfce)" = x11 ]
+    [ "$(systui_desktop_default_dm gnome)" = gdm ]
+    [ "$(systui_desktop_default_dm plasma)" = sddm ]
+    [ "$(systui_desktop_default_dm xfce)" = lightdm ]
+    [ "$(systui_desktop_default_dm sway)" = none ]
+' _ "$ROOT/src/features/136-desktop-environments.sh"
+
+check 'smart options persist and survive session reconfiguration' bash -c '
+    . "$1"
+    systui_desktop_set_opt DISPLAY_SERVER x11
+    systui_desktop_set_opt XORG_DRIVER modesetting
+    systui_desktop_set_opt AUTO_DM 1
+    systui_desktop_set_opt CUSTOM_FLAG keep-me
+    systui_desktop_configure_session xfce
+    grep -Fxq "SESSION=\"xfce4-session\"" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+    grep -Fxq "DISPLAY_SERVER=x11" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+    grep -Fxq "XORG_DRIVER=modesetting" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+    grep -Fxq "AUTO_DM=1" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+    grep -Fxq "CUSTOM_FLAG=keep-me" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+' _ "$ROOT/src/features/136-desktop-environments.sh"
+
+check 'GPU driver and Wayland policy honor overrides and fallbacks' bash -c '
+    . "$1"
+    [ "$(systui_desktop_gpu_driver)" = modesetting ] || exit 1
+    export SYSTUI_DESKTOP_XORG_DRIVER=amdgpu
+    [ "$(systui_desktop_gpu_driver)" = amdgpu ] || exit 1
+    unset SYSTUI_DESKTOP_XORG_DRIVER
+    [ "$(systui_desktop_wayland_mode)" = off ] || exit 1
+    systui_desktop_set_opt WAYLAND on
+    [ "$(systui_desktop_wayland_mode)" = on ]
+' _ "$ROOT/src/features/136-desktop-environments.sh"
+
+# Fixture with installed environments and a display manager.
+: > "$tmp/bin/xfce4-session"; chmod +x "$tmp/bin/xfce4-session"
+: > "$tmp/bin/gnome-shell";  chmod +x "$tmp/bin/gnome-shell"
+: > "$tmp/bin/sway";         chmod +x "$tmp/bin/sway"
+: > "$tmp/bin/lightdm";      chmod +x "$tmp/bin/lightdm"
+
+check 'smart recommendation matches installed DM and Wayland policy' bash -c '
+    . "$1"
+    systui_desktop_set_opt WAYLAND off
+    [ "$(systui_desktop_smart_recommend)" = xfce ] || exit 1
+    systui_desktop_set_opt WAYLAND on
+    [ "$(systui_desktop_smart_recommend)" = sway ]
+' _ "$ROOT/src/features/136-desktop-environments.sh"
+
+check 'X11 display mode writes Xorg driver and disables GDM Wayland' bash -c '
+    . "$1"
+    out=$(systui_desktop_smart_display_mode x11)
+    [ "$out" = x11 ] || exit 1
+    grep -Fxq "DISPLAY_SERVER=x11" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+    grep -Fxq "XORG_DRIVER=fbdev" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+    grep -Fq "Driver \"fbdev\"" "$SYSTUI_DESKTOP_ROOT/etc/X11/xorg.conf.d/10-systui.conf"
+    grep -Fxq "WaylandEnable=false" "$SYSTUI_DESKTOP_ROOT/etc/gdm3/custom.conf"
+' _ "$ROOT/src/features/136-desktop-environments.sh"
+
+check 'Wayland display mode enables GDM Wayland and creates a conditional Sway wrapper' bash -c '
+    . "$1"
+    out=$(systui_desktop_smart_display_mode wayland)
+    [ "$out" = wayland ] || exit 1
+    grep -Fxq "DISPLAY_SERVER=wayland" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+    grep -Fxq "WaylandEnable=true" "$SYSTUI_DESKTOP_ROOT/etc/gdm3/custom.conf"
+    grep -Fq "sway --unsupported-gpu" "$SYSTUI_DESKTOP_ROOT/usr/local/bin/systui-sway"
+' _ "$ROOT/src/features/136-desktop-environments.sh"
+
+check 'SDDM session dropin records mode-specific default session' bash -c '
+    . "$1"
+    systui_desktop_write_sddm_session wayland plasma
+    grep -Fxq "Session=plasma" "$SYSTUI_DESKTOP_ROOT/etc/sddm.conf.d/10-systui-session.conf"
+    grep -Fxq "[Wayland]" "$SYSTUI_DESKTOP_ROOT/etc/sddm.conf.d/10-systui-session.conf"
+' _ "$ROOT/src/features/136-desktop-environments.sh"
+
+check 'smart switch matches session, display mode and display manager' bash -c '
+    . "$1"
+    systui_desktop_set_dm() { printf "%s\n" "$1" >> "$2/dm-switch"; }
+    export SYSTUI_DESKTOP_ALLOW_DM_SWITCH=1
+    : > "$SYSTUI_DESKTOP_ROOT/dm-switch"
+    systui_desktop_smart_switch xfce auto
+    grep -Fxq "DISPLAY_SERVER=x11" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+    grep -Fxq "SESSION=\"xfce4-session\"" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+    grep -Fxq "lightdm" "$SYSTUI_DESKTOP_ROOT/dm-switch"
+    systui_desktop_smart_switch sway auto
+    grep -Fxq "DISPLAY_SERVER=wayland" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+    grep -Fxq "SESSION=\"sway\"" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+' _ "$ROOT/src/features/136-desktop-environments.sh"
+
+check 'smart report includes profile, recommended session and capabilities' bash -c '
+    . "$1"
+    systui_desktop_smart_report "$2/report"
+    grep -Fq "SMART DESKTOP & DISPLAY PROFILE" "$2/report"
+    grep -Fq "Recommended env" "$2/report"
+    grep -Fq "ENVIRONMENT CAPABILITIES" "$2/report"
+' _ "$ROOT/src/features/136-desktop-environments.sh" "$tmp"
+
+check 'desktop menu exposes smart switching and configuration options' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    grep -Fq "smart        \"Smart desktop switch" "$1/src/features/136-desktop-environments.sh"
+    declare -F menu_desktop_smart >/dev/null
+    declare -F menu_desktop_smart_settings >/dev/null
+    body=$(sed -n "/^menu_desktop_smart_settings()/,/^}/p" "$1/src/features/136-desktop-environments.sh")
+    for tag in autodm liverestart wayland xorgdriver; do
+        grep -Fq "$tag" <<< "$body" || exit 1
+    done
+' _ "$ROOT"
+
+check 'smart settings menu persists Wayland policy through mocked dialog' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    tags="$SYSTUI_TMP/settings-tags"
+    printf "wayland\nback\n" > "$tags"
+    tui_menu_no_tags() { local t; IFS= read -r t < "$tags"; tail -n +2 "$tags" > "$tags.n"; mv -f "$tags.n" "$tags"; printf "%s\n" "$t"; }
+    tui_radio() { printf "on\n"; }
+    menu_desktop_smart_settings
+    grep -Fxq "WAYLAND=on" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+' _ "$ROOT"
+
+check 'smart desktop menu applies display mode through mocked dialog' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    tags="$SYSTUI_TMP/smart-tags"
+    printf "display\nback\n" > "$tags"
+    tui_menu_no_tags() { local t; IFS= read -r t < "$tags"; tail -n +2 "$tags" > "$tags.n"; mv -f "$tags.n" "$tags"; printf "%s\n" "$t"; }
+    tui_radio() { printf "x11\n"; }
+    menu_desktop_smart
+    grep -Fxq "DISPLAY_SERVER=x11" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+' _ "$ROOT"
+
+printf 'smart desktop: all checks passed\n'
