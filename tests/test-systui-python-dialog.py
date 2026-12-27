@@ -88,20 +88,44 @@ with tempfile.TemporaryDirectory() as td:
 
     rc, err, _ = run_widget(
         ["--checklist", "Pick", "10", "40", "3", "a", "First", "off", "b", "Second", "on"], b"\r")
-    check(rc == 0 and '"b"' in err, "checklist returns quoted tags")
+    check(rc == 0 and err == "b", "checklist quotes tags only when needed")
+    rc, err, _ = run_widget(
+        ["--checklist", "Pick", "10", "40", "3", "a b", "First", "on", "c", "Second", "on"], b"\r")
+    check(rc == 0 and err == '"a b" c', "checklist quotes tags with spaces")
+    radio = ["--radiolist", "Pick", "10", "40", "3", "a", "First", "off", "b", "Second", "on"]
+    rc, err, _ = run_widget(radio, b"\r")
+    check(rc == 0 and err == "b", "radiolist Enter keeps the current choice")
+    rc, err, _ = run_widget(radio, b"\x1b[A \r")
+    check(rc == 0 and err == "a", "radiolist Space changes the choice")
 
     rc, err, _ = run_widget(["--inputbox", "Value", "10", "40", "initial"], b"XY\r")
     check(rc == 0 and err == "initialXY", "inputbox edits text")
+
+    rc, err, _ = run_widget(["--inputbox", "Value", "10", "40", ""], "é日".encode() + b"\r")
+    check(rc == 0 and err == "é日", "inputbox accepts UTF-8")
+    rc, err, _ = run_widget(["--inputbox", "Value", "10", "40", "x"], b"\x1b[24;5~y\r")
+    check(rc == 0 and err == "xy", "an unknown key neither cancels nor types")
 
     rc, err, _ = run_widget(["--passwordbox", "Secret", "10", "40"], b"abc\r")
     check(rc == 0 and err == "abc", "passwordbox returns text")
 
     rc, err, _ = run_widget(["--yesno", "Continue?", "8", "40"], b"y")
     check(rc == 0, "yesno y accepts")
+    rc, err, _ = run_widget(["--yesno", "Continue?", "8", "40"], b"\r")
+    check(rc == 0, "yesno Enter accepts, like dialog")
+    rc, err, _ = run_widget(["--defaultno", "--yesno", "Continue?", "8", "40"], b"\r")
+    check(rc == 1, "yesno --defaultno Enter declines")
     rc, err, _ = run_widget(["--yesno", "Continue?", "8", "40"], b"n")
     check(rc == 1, "yesno n declines")
     rc, err, screen = run_widget(["--msgbox", "Hello", "8", "40"], b"\r")
     check(rc == 0 and "Hello" in screen, "msgbox displays text", screen)
+
+    rc, err, screen = run_widget(["--msgbox", "Hello\\nthere", "8", "40"], b"\r")
+    check("\\n" not in screen, "backslash-n becomes a line break", screen)
+    tf = tmp / "long.txt"
+    tf.write_text("line one\n" + "".join(f"row{i}\n" for i in range(500)) + "zz final zz\n")
+    rc, err, screen = run_widget(["--textbox", str(tf), "8", "40"], b"\x1b[F\r")
+    check("zz final zz" in screen, "textbox reaches the end of a long file", screen)
 
     tf = tmp / "info.txt"
     tf.write_text("line one\nline two\n")
@@ -113,9 +137,8 @@ with tempfile.TemporaryDirectory() as td:
 
     ef = tmp / "edit.txt"
     ef.write_text("alpha\n")
-    outf = tmp / "out.txt"
-    rc, err, _ = run_widget(["--editbox", str(ef), "12", "40"], b"\x13", stdout_file=outf)
-    check(rc == 0 and outf.read_text().strip() == "alpha", "editbox saves file")
+    rc, err, _ = run_widget(["--editbox", str(ef), "12", "40"], b"X\x13")
+    check(rc == 0 and err == "Xalpha", "editbox returns the text on stderr, like dialog")
 
     # Filter bar
     menu = ["--menu", "Choose", "10", "40", "3",

@@ -161,9 +161,12 @@ class Bridge:
     def _request(self, text: str) -> str:
         if self.commands is None:
             raise RuntimeError("bridge is not running")
-        self.commands.write(text + "\n")
-        self.commands.flush()
-        line = self.replies.readline().strip()
+        try:
+            self.commands.write(text + "\n")
+            self.commands.flush()
+            line = self.replies.readline().strip()
+        except OSError as exc:  # BrokenPipeError when the Bash side has gone
+            raise RuntimeError(f"bridge is gone: {exc}") from exc
         if not line:
             raise RuntimeError("bridge closed its reply channel")
         return line
@@ -419,12 +422,11 @@ class FrontDoor:
                     elif self.screen.wheel_down(bstate):
                         self.selected = min(max(0, len(shown) - 1), self.selected + 1)
                     elif my in self.row_map and bstate & curses.BUTTON1_PRESSED:
+                        already = self.selected == self.row_map[my]
                         self.selected = self.row_map[my]
                         # Entering the full classic menu is a bigger step; let
                         # one click select it and a second click or Enter open.
-                        if bstate & getattr(curses, "BUTTON1_DOUBLE_CLICKED", 0) or (
-                            SECTIONS[shown[self.selected]][0] != "main"
-                        ):
+                        if already or SECTIONS[shown[self.selected]][0] != "main":
                             key = 10
                 if key in (ord("/"),):
                     height, width = self.screen.size

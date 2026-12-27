@@ -1055,7 +1055,7 @@ cn_edit_raw_file() { # <title> <path>
 Apply the configuration once to generate it."; return 0; }
     tmp="$SYSTUI_TMP/editbox.$$"
     cp -- "$path" "$tmp" 2>/dev/null || return 1
-    "$DIALOG" --backtitle "$BACKTITLE" --title "$title" --editbox "$tmp" 22 90 3>&1 1>"$SYSTUI_TMP/edited.$$" 2>&3 || rc=$?
+    "$DIALOG" --backtitle "$BACKTITLE" --title "$title" --editbox "$tmp" 22 90 2>"$SYSTUI_TMP/edited.$$" || rc=$?
     tui_dialog_status "editbox" "$title" "$rc"
     if [ "$rc" -eq 0 ] && [ -s "$SYSTUI_TMP/edited.$$" ]; then
         cp -- "$path" "$path.systui-bak" 2>/dev/null || true
