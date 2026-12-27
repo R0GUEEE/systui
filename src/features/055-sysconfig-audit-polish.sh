@@ -16,6 +16,30 @@ sysconfig_valid_ip_or_host() {
     [[ "${1:-}" =~ ^[A-Za-z0-9][A-Za-z0-9:.%-]{0,253}$ ]]
 }
 
+# Numeric addresses only: resolv.conf and gateway directives do not accept hostnames.
+sysconfig_ip_family() {
+    python3 -c 'import ipaddress,sys
+try: print(ipaddress.ip_address(sys.argv[1]).version)
+except ValueError: sys.exit(1)' "$1" 2>/dev/null
+}
+
+sysconfig_cidr_family() {
+    python3 -c 'import ipaddress,sys
+try: print(ipaddress.ip_interface(sys.argv[1]).version)
+except ValueError: sys.exit(1)' "$1" 2>/dev/null
+}
+
+# Build in the destination directory, then replace only after a successful write.
+sysconfig_network_write() {
+    local destination="$1" temp
+    # Write through a symlinked resolv.conf instead of replacing the link.
+    if [ -L "$destination" ]; then destination=$(readlink -f -- "$destination") || return 1; fi
+    temp=$(mktemp "${destination}.tmp.XXXXXX") || return 1
+    if cat > "$temp" && chmod 0644 "$temp" && mv -f -- "$temp" "$destination"; then return 0; fi
+    rm -f -- "$temp"
+    return 1
+}
+
 sysconfig_user_defaults() {
     command -v useradd >/dev/null 2>&1 || { tui_msg "N/A" "useradd defaults are unavailable on this system."; return 0; }
     local sh_ current bstate=off sstate=off zstate=off
@@ -236,6 +260,7 @@ sysconfig_proxy_url_valid() {
 menu_network() {
     while true; do
         local c iface addr gw px npx f p n a d ns1 ns2
+        local family stanza
         # Reuse the startup init-state until something changes it (no D-Bus probe
         # on every redraw).
         if declare -F systui_init_refresh >/dev/null 2>&1; then
@@ -265,23 +290,25 @@ menu_network() {
             dns)
                 d=$(tui_radio "DNS" "Resolver set:" cloudflare "1.1.1.1 / 1.0.0.1" on google "8.8.8.8 / 8.8.4.4" off quad9 "9.9.9.9 / 149.112.112.112" off custom Custom off) || continue
                 case "$d" in cloudflare) ns1=1.1.1.1; ns2=1.0.0.1;; google) ns1=8.8.8.8; ns2=8.8.4.4;; quad9) ns1=9.9.9.9; ns2=149.112.112.112;; custom) ns1=$(tui_input "DNS" "Primary resolver:" "") || continue; ns2=$(tui_input "DNS" "Secondary resolver (optional):" "") || continue;; esac
-                sysconfig_valid_ip_or_host "$ns1" && { [ -z "$ns2" ] || sysconfig_valid_ip_or_host "$ns2"; } || { tui_msg "Invalid resolver" "Resolver is malformed."; continue; }
+                sysconfig_ip_family "$ns1" >/dev/null && { [ -z "$ns2" ] || sysconfig_ip_family "$ns2" >/dev/null; } || { tui_msg "Invalid resolver" "Resolvers must be numeric IPv4 or IPv6 addresses."; continue; }
                 cp -p /etc/resolv.conf "/etc/resolv.conf.bak.$(date +%s)" 2>/dev/null || true
-                { printf 'nameserver %s\n' "$ns1"; [ -n "$ns2" ] && printf 'nameserver %s\n' "$ns2"; } > /etc/resolv.conf ;;
+                { printf 'nameserver %s\n' "$ns1"; if [ -n "$ns2" ]; then printf 'nameserver %s\n' "$ns2"; fi; } \
+                    | sysconfig_network_write "${SYSTUI_RESOLV_CONF:-/etc/resolv.conf}" || tui_msg "Error" "Could not write the resolver file." ;;
             staticip)
                 iface=$(tui_input "Static IP" "Interface:" "eth0") || continue
                 sysconfig_valid_iface "$iface" || { tui_msg "Invalid interface" "Unsafe interface name."; continue; }
                 addr=$(tui_input "Static IP" "Address with CIDR:" "") || continue
                 gw=$(tui_input "Static IP" "Gateway (optional):" "") || continue
-                [[ "$addr" =~ ^[A-Fa-f0-9:.]+/[0-9]{1,3}$ ]] || { tui_msg "Invalid address" "Enter an IP address with CIDR prefix."; continue; }
-                [ -z "$gw" ] || sysconfig_valid_ip_or_host "$gw" || { tui_msg "Invalid gateway" "Gateway is malformed."; continue; }
+                [[ "$addr" == */* ]] && family=$(sysconfig_cidr_family "$addr") || { tui_msg "Invalid address" "Enter an IP address with CIDR prefix."; continue; }
+                [ -z "$gw" ] || [ "$(sysconfig_ip_family "$gw")" = "$family" ] || { tui_msg "Invalid gateway" "Gateway must be a numeric address of the same IP version."; continue; }
+                stanza=inet; [ "$family" = 6 ] && stanza=inet6
                 if [ "${INIT:-}" = systemd ] && command -v networkctl >/dev/null 2>&1; then
                     mkdir -p /etc/systemd/network
                     { printf '[Match]\nName=%s\n\n[Network]\nAddress=%s\n' "$iface" "$addr"; [ -n "$gw" ] && printf 'Gateway=%s\n' "$gw"; } > "/etc/systemd/network/90-systui-$iface.network"
                     tui_msg "Static IP" "Configuration written. Activate only if systemd-networkd owns this interface."
                 elif [ -d /etc/network ]; then
                     mkdir -p /etc/network/interfaces.d
-                    { printf 'auto %s\niface %s inet static\n    address %s\n' "$iface" "$iface" "$addr"; [ -n "$gw" ] && printf '    gateway %s\n' "$gw"; } > "/etc/network/interfaces.d/systui-$iface"
+                    { printf 'auto %s\niface %s %s static\n    address %s\n' "$iface" "$iface" "$stanza" "$addr"; [ -n "$gw" ] && printf '    gateway %s\n' "$gw"; } > "/etc/network/interfaces.d/systui-$iface"
                     tui_msg "Static IP" "Configuration written to interfaces.d."
                 else tui_msg "N/A" "No supported persistent network backend was found."; fi ;;
             proxy)

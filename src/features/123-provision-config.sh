@@ -83,36 +83,21 @@ script_provision_load() {
             esac
         done < "$config_file"
     fi
+    # Values edited by hand get the same checks as values typed in the menu.
+    case "${SCRIPT_PROV_EXTRA_PKGS-}" in *[!\ A-Za-z0-9_.:@+/-]*) SCRIPT_PROV_EXTRA_PKGS='' ;; esac
+    case "${SCRIPT_PROV_SKIP_PKGS-}" in *[!\ A-Za-z0-9_.:@+/-]*) SCRIPT_PROV_SKIP_PKGS='' ;; esac
+    case "${SCRIPT_PROV_SKIP_SERVICES-}" in 0|1) ;; *) SCRIPT_PROV_SKIP_SERVICES=0 ;; esac
     script_provision_defaults_extra
 }
 
-if declare -F script_provision_save >/dev/null 2>&1 \
-    && ! declare -F _systui_prov_base_save >/dev/null 2>&1; then
-    systui_alias_function script_provision_save _systui_prov_base_save
-fi
-script_provision_save() {
-    _systui_prov_base_save || return 1
-    local config_file tmp key value
-    config_file=$(script_provision_config_file)
-    tmp="${SYSTUI_TMP:-${TMPDIR:-/tmp}}/.systui-provision-conf.$$"
-    : > "$tmp" || return 1
+# Called by the base script_provision_save, which stages and renames the file.
+script_provision_save_extra() {
+    local key value
     for key in SCRIPT_PROV_EXTRA_PKGS SCRIPT_PROV_SKIP_PKGS SCRIPT_PROV_SKIP_SERVICES; do
-        eval "value=\${$key-}"
-        case "$key" in
-            SCRIPT_PROV_EXTRA_PKGS|SCRIPT_PROV_SKIP_PKGS)
-                # Package lists are space-separated; anything else is rejected.
-                case "$value" in *[!\ A-Za-z0-9_.:@+/-]*) continue ;; esac ;;
-        esac
-        printf '%s=%s\n' "$key" "$value" >> "$tmp"
+        value=${!key-}
+        case "$value" in *[!\ A-Za-z0-9_.:@+/-]*) return 1 ;; esac
+        printf '%s=%s\n' "$key" "$value" || return 1
     done
-    if [ -s "$tmp" ]; then
-        grep -v -E '^SCRIPT_PROV_(EXTRA_PKGS|SKIP_PKGS|SKIP_SERVICES)=' "$config_file" > "${tmp}.base" 2>/dev/null || : > "${tmp}.base"
-        cat "$tmp" >> "${tmp}.base"
-        chmod 0600 "${tmp}.base"
-        mv -f "${tmp}.base" "$config_file"
-    fi
-    rm -f -- "$tmp"
-    return 0
 }
 
 script_provision_packages_menu() {

@@ -9787,6 +9787,15 @@ EOF
 # ---- Advanced: Users ---------------------------------------------------------
 # System-wide password aging in /etc/login.defs. The values are numeric fields
 # of a sed replacement, so they are validated before they touch the file.
+# Replace a login.defs key, or append it when the file does not set it yet.
+sysconfig_login_defs_set() { # <file> <key> <value>
+    if grep -qE "^[[:space:]]*$2[[:space:]]" "$1"; then
+        sed -i -E "s/^[[:space:]]*$2[[:space:]]+.*/$2\t$3/" "$1"
+    else
+        printf '\n%s\t%s\n' "$2" "$3" >> "$1"
+    fi
+}
+
 sysconfig_user_policy_aging() {
     local f="${SYSTUI_LOGIN_DEFS:-/etc/login.defs}" mx mn wa
     [ -f "$f" ] || { tui_msg "N/A" "$f not found."; return 0; }
@@ -9797,9 +9806,9 @@ sysconfig_user_policy_aging() {
     [[ "$mn" =~ ^[0-9]+$ ]]   || { tui_msg "Invalid" "PASS_MIN_DAYS must be a non-negative integer."; return 0; }
     [[ "$wa" =~ ^[0-9]+$ ]]   || { tui_msg "Invalid" "PASS_WARN_AGE must be a non-negative integer."; return 0; }
     cp "$f" "$f.bak.$(date +%s)"
-    sed -i -E "s/^PASS_MAX_DAYS[[:space:]]+.*/PASS_MAX_DAYS\t$mx/;
-               s/^PASS_MIN_DAYS[[:space:]]+.*/PASS_MIN_DAYS\t$mn/;
-               s/^PASS_WARN_AGE[[:space:]]+.*/PASS_WARN_AGE\t$wa/" "$f"
+    sysconfig_login_defs_set "$f" PASS_MAX_DAYS "$mx" &&
+        sysconfig_login_defs_set "$f" PASS_MIN_DAYS "$mn" &&
+        sysconfig_login_defs_set "$f" PASS_WARN_AGE "$wa" || { tui_msg "Error" "Could not update $f."; return 1; }
     tui_msg "Done" "$f updated (applies to NEW accounts;\nuse the per-user Aging option for existing ones).\nBackup: $f.bak.*"
 }
 
@@ -9812,7 +9821,7 @@ sysconfig_user_policy_umask() {
         077 "077 — owner only" off) || return 0
     [ -z "$m" ] && return 0
     cp "$f" "$f.bak.$(date +%s)"
-    sed -i -E "s/^UMASK[[:space:]]+.*/UMASK\t\t$m/" "$f"
+    sysconfig_login_defs_set "$f" UMASK "$m" || { tui_msg "Error" "Could not update $f."; return 1; }
     tui_msg "Done" "UMASK $m set in login.defs."
 }
 

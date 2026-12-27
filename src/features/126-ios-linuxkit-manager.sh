@@ -665,6 +665,7 @@ systui_ioskit_build_jobs() {
     local kb cores
     case "${IOSKIT_BUILD_JOBS:-}" in
         ''|*[!0-9]*) ;;
+        0) printf '1\n'; return 0 ;; # ninja -j0 means unlimited concurrency
         *) printf '%s\n' "$IOSKIT_BUILD_JOBS"; return 0 ;;
     esac
     cores=$(nproc 2>/dev/null || printf '1')

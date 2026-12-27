@@ -147,7 +147,7 @@ systui_bt_config_set() { # <key> <value>
     done
     [ "$found" -eq 1 ] || return 2
     case "$value" in
-        *'$'*|*'`'*|*'\'*|*'"'*|*"'"*|*';'*|*'|'*|*'&'*|*'<'*|*'>'*|*'('*|*')'*) return 2 ;;
+        *'$'*|*'`'*|*'\'*|*'"'*|*"'"*|*';'*|*'|'*|*'&'*|*'<'*|*'>'*|*'('*|*')'*|*$'\n'*|*$'\r'*) return 2 ;;
     esac
     mkdir -p "${SYSTUI_BT_CONF%/*}" "${SYSTUI_BT_PROFILE%/*}" || return 1
     tmp="$SYSTUI_BT_CONF.tmp.$$"
@@ -276,7 +276,7 @@ systui_bt_pip_install() { # <package> [version]
 
 systui_bt_install_one() {
     case "$1" in
-        xcross) systui_bt_pip_install xcross "$(systui_bt_config_get XCROSS_VERSION latest)" ;;
+        xcross) systui_bt_install_deps xcross && systui_bt_pip_install xcross "$(systui_bt_config_get XCROSS_VERSION latest)" ;;
         xtool)
             if [ "$(uname -s)" != Darwin ]; then
                 tui_msg "xtool is macOS-hosted" \
@@ -292,7 +292,7 @@ systui_bt_remove_one() {
     case "$1" in
         xcross) python3 -m pip uninstall -y xcross ;;
         xtool) tui_msg "xtool" "Remove the macOS installation of xtool on the host."; return 0 ;;
-        *) local pkgs=''; systui_bt_pkgs_of "$1" || return 1; pkgs=$SYSTUI_BT_OUT; pm_remove "$pkgs" ;;
+        *) local pkgs=''; local -a args=(); systui_bt_pkgs_of "$1" || return 1; pkgs=$SYSTUI_BT_OUT; read -ra args <<< "$pkgs"; pm_remove "${args[@]}" ;;
     esac
 }
 

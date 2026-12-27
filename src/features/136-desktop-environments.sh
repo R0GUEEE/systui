@@ -200,21 +200,26 @@ systui_desktop_configure_session() { # <environment tag>
     row=$(systui_desktop_row "$SYSTUI_DESKTOP_CATALOG" "$1" "$(systui_desktop_family)") || return 1
     local IFS='|'; read -ra _fields <<< "$row"; session=${_fields[10]:-}
     [ -n "$session" ] || return 1
-    local root="${SYSTUI_DESKTOP_ROOT:-/}"
-    mkdir -p "$root/etc/systui" "$root/usr/share/xsessions" "$root/usr/share/wayland-sessions" 2>/dev/null || true
+    local root="${SYSTUI_DESKTOP_ROOT:-/}" dm
+    dm=$(systui_desktop_dm)
+    mkdir -p "$root/etc/systui" || return 1
+    if [ -d "$root/etc/lightdm" ]; then
+        mkdir -p "$root/etc/lightdm/lightdm.conf.d" || return 1
+        printf '[Seat:*]\nuser-session=%s\n' "$session" > "$root/etc/lightdm/lightdm.conf.d/99-systui.conf" || return 1
+    fi
     cat > "$root/etc/systui/desktop.conf" <<EOF
 # Managed by systui — Desktop environments
 ENVIRONMENT="$1"
 SESSION="$session"
-DISPLAY_MANAGER="$(systui_desktop_dm)"
+DISPLAY_MANAGER="$dm"
 EOF
-    if [ -d "$root/etc/lightdm" ]; then
-        printf '[Seat:*]\nuser-session=%s\n' "$session" > "$root/etc/lightdm/lightdm.conf.d/99-systui.conf" 2>/dev/null || true
+    if [ "$dm" = sddm ] || { [ -d "$root/etc/sddm.conf.d" ] && [ ! -d "$root/etc/lightdm" ]; }; then
+        tui_msg "Session preference" "Session '$session' saved in ${root%/}/etc/systui/desktop.conf. SDDM does not support a global default session setting here; choose the session at the login screen. Autologin was not changed."
+    elif [ -d "$root/etc/lightdm" ]; then
+        tui_msg "Default session" "LightDM default session set to '$session'.\nSaved in ${root%/}/etc/lightdm/lightdm.conf.d/99-systui.conf."
+    else
+        tui_msg "Session preference" "Session '$session' saved in ${root%/}/etc/systui/desktop.conf. No supported display-manager default session setting was applied."
     fi
-    if [ -d "$root/etc/sddm.conf.d" ]; then
-        printf '[Autologin]\nSession=%s\n' "$session" > "$root/etc/sddm.conf.d/99-systui.conf" 2>/dev/null || true
-    fi
-    tui_msg "Default session" "Default desktop session set to '$session'.\nSaved in ${root%/}/etc/systui/desktop.conf."
 }
 
 # Dynamic list of available desktop environments (installed status shown).

@@ -45,22 +45,37 @@ systui_bsc_get() { # <key> [default]
 }
 
 systui_bsc_set() { # <key> <value>
-    local key="$1" value="$2" file dir tmp line written=0
+    local key="$1" value="$2" file dir tmp line written=0 status=0
+    # A setting must occupy exactly one physical line (including its key).
+    case "$key" in ''|*[!a-zA-Z0-9_]*) return 1 ;; esac
+    case "$value" in *$'\n'*|*$'\r'*) return 1 ;; esac
     file=$(systui_bsc_file)
     dir=${file%/*}
-    mkdir -p "$dir" 2>/dev/null || return 1
-    tmp="${SYSTUI_TMP:-${TMPDIR:-/tmp}}/.systui-bootstrap-conf.$$"
+    mkdir -p -- "$dir" || return 1
+    tmp=$(mktemp "$dir/.rootfs-bootstrap.conf.XXXXXXXXXX") || return 1
+    if [ -e "$file" ] && [ ! -r "$file" ]; then
+        rm -f -- "$tmp"
+        return 1
+    fi
     if [ -r "$file" ]; then
         while IFS= read -r line || [ -n "$line" ]; do
             case "$line" in
-                "$key="*) [ "$written" -eq 1 ] && continue; printf '%s=%s\n' "$key" "$value" >> "$tmp"; written=1 ;;
-                *) printf '%s\n' "$line" >> "$tmp" ;;
+                "$key="*)
+                    [ "$written" -eq 1 ] && continue
+                    printf '%s=%s\n' "$key" "$value" >> "$tmp" || { status=1; break; }
+                    written=1 ;;
+                *) printf '%s\n' "$line" >> "$tmp" || { status=1; break; } ;;
             esac
         done < "$file"
     fi
-    [ "$written" -eq 1 ] || printf '%s=%s\n' "$key" "$value" >> "$tmp"
-    chmod 0644 "$tmp" 2>/dev/null || true
-    mv -f "$tmp" "$file"
+    if [ "$status" -eq 0 ] && [ "$written" -eq 0 ]; then
+        printf '%s=%s\n' "$key" "$value" >> "$tmp" || status=1
+    fi
+    if [ "$status" -eq 0 ]; then
+        chmod 0644 "$tmp" && mv -f -- "$tmp" "$file" && return 0
+    fi
+    rm -f -- "$tmp"
+    return 1
 }
 
 systui_bsc_automatic() {
@@ -234,7 +249,7 @@ systui_bsc_defaults_menu() {
             include "Bootstrap include: $(systui_bsc_get include none)" \
             exclude "Bootstrap exclude: $(systui_bsc_get exclude none)" \
             mirror "Default mirror: $(systui_bsc_get mirror auto)" \
-            mode "mmdebstrap mode: $(systui_bsc_get mmdebstrap_mode root)" \
+            mmdebstrap_mode "mmdebstrap mode: $(systui_bsc_get mmdebstrap_mode root)" \
             prune "mmdebstrap prune docs/locales: $(systui_bsc_get mmdebstrap_prune yes)" \
             tool "Preferred bootstrap tool: $(systui_bsc_default_tool || echo automatic)" \
             clear "Reset all build defaults" \

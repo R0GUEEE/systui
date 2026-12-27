@@ -1,6 +1,18 @@
 Changelog
 =========
 
+## 1.39.3 — 2026-12-26
+
+### Configuration tools — audit fixes
+
+- mmdebstrap mode entry now runs its handler; multiline values are rejected.
+- Provision and bootstrap settings are saved atomically; hand-edited values are validated.
+- DNS and static IP require numeric addresses; IPv6 is written as `inet6`.
+- UMASK and password aging keys are added when missing.
+- Build tools: multi-package removal, xcross dependencies, multiline settings.
+- Desktop: LightDM drop-in is created; SDDM no longer writes an autologin section.
+- Literal config key lookup; zero iOS build jobs is treated as one.
+
 ## 1.39.2 — 2026-12-26
 
 ### Build utilities — production loader fixes

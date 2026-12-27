@@ -287,29 +287,34 @@ systui_config_file() {
 }
 
 get_config() {
-    local key="$1" default="${2:-}" file value
+    local key="$1" default="${2:-}" file line
     file=$(systui_config_file)
     [ -f "$file" ] || { printf '%s\n' "$default"; return 0; }
-    value=$(grep -m1 "^$key=" "$file" 2>/dev/null) || value=""
-    if [ -z "$value" ]; then
-        printf '%s\n' "$default"
-    else
-        printf '%s\n' "${value#*=}"
-    fi
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "$key="*) printf '%s\n' "${line#*=}"; return 0 ;;
+        esac
+    done < "$file"
+    printf '%s\n' "$default"
 }
 
 set_config() {
     local key="$1" value="$2" file dir tmp
+    case "$key" in ''|*[!A-Za-z0-9_.-]*) return 2 ;; esac
+    case "$value" in *$'\n'*|*$'\r'*) return 2 ;; esac
     dir=$(systui_config_dir); file="$dir/config"
     mkdir -p "$dir" || return 1
-    [ -f "$file" ] || : > "$file"
     tmp=$(mktemp "$dir/.config.XXXXXX") || return 1
-    SYSTUI_CFG_KEY="$key" SYSTUI_CFG_VAL="$value" awk '
-        BEGIN { key = ENVIRON["SYSTUI_CFG_KEY"]; val = ENVIRON["SYSTUI_CFG_VAL"]; done = 0 }
-        index($0, key "=") == 1 { if (!done) { print key "=" val; done = 1 } ; next }
-        { print }
-        END { if (!done) print key "=" val }
-    ' "$file" > "$tmp" || { rm -f "$tmp"; return 1; }
+    if [ -f "$file" ]; then
+        SYSTUI_CFG_KEY="$key" SYSTUI_CFG_VAL="$value" awk '
+            BEGIN { key = ENVIRON["SYSTUI_CFG_KEY"]; val = ENVIRON["SYSTUI_CFG_VAL"]; done = 0 }
+            index($0, key "=") == 1 { if (!done) { print key "=" val; done = 1 } ; next }
+            { print }
+            END { if (!done) print key "=" val }
+        ' "$file" > "$tmp" || { rm -f "$tmp"; return 1; }
+    else
+        printf '%s=%s\n' "$key" "$value" > "$tmp" || { rm -f "$tmp"; return 1; }
+    fi
     chmod 0644 "$tmp" 2>/dev/null || true
     mv -f "$tmp" "$file"
 }

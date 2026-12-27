@@ -103,17 +103,43 @@ script_provision_load() {
 }
 
 script_provision_save() {
-    local config_file config_dir
+    local config_file config_dir tmp line key status=0
     config_file=$(script_provision_config_file)
     config_dir=$(dirname "$config_file")
-    mkdir -p "$config_dir"
-    {
-        printf 'SCRIPT_PROV_TZ=%s\n' "$SCRIPT_PROV_TZ"
-        printf 'SCRIPT_PROV_USER=%s\n' "$SCRIPT_PROV_USER"
-        printf 'SCRIPT_PROV_HOST=%s\n' "$SCRIPT_PROV_HOST"
-        printf 'SCRIPT_PROV_NOPASS=%s\n' "$SCRIPT_PROV_NOPASS"
-    } > "$config_file"
-    chmod 0600 "$config_file"
+    mkdir -p -- "$config_dir" || return 1
+    tmp=$(mktemp "$config_dir/.provision-ultimate.conf.XXXXXXXXXX") || return 1
+    if [ -e "$config_file" ] && [ ! -r "$config_file" ]; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+    if [ -r "$config_file" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            key=${line%%=*}
+            case "$key" in
+                SCRIPT_PROV_TZ|SCRIPT_PROV_USER|SCRIPT_PROV_HOST|SCRIPT_PROV_NOPASS) continue ;;
+            esac
+            if declare -F script_provision_save_extra >/dev/null 2>&1; then
+                case "$key" in
+                    SCRIPT_PROV_EXTRA_PKGS|SCRIPT_PROV_SKIP_PKGS|SCRIPT_PROV_SKIP_SERVICES) continue ;;
+                esac
+            fi
+            printf '%s\n' "$line" >> "$tmp" || { status=1; break; }
+        done < "$config_file"
+    fi
+    if [ "$status" -eq 0 ]; then
+        {
+            printf 'SCRIPT_PROV_TZ=%s\n' "$SCRIPT_PROV_TZ" &&
+            printf 'SCRIPT_PROV_USER=%s\n' "$SCRIPT_PROV_USER" &&
+            printf 'SCRIPT_PROV_HOST=%s\n' "$SCRIPT_PROV_HOST" &&
+            printf 'SCRIPT_PROV_NOPASS=%s\n' "$SCRIPT_PROV_NOPASS" &&
+            { ! declare -F script_provision_save_extra >/dev/null 2>&1 || script_provision_save_extra; }
+        } >> "$tmp" || status=1
+    fi
+    if [ "$status" -eq 0 ]; then
+        chmod 0600 "$tmp" && mv -f -- "$tmp" "$config_file" && return 0
+    fi
+    rm -f -- "$tmp"
+    return 1
 }
 
 script_provision_review() {

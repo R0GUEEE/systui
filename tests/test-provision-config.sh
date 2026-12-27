@@ -42,7 +42,7 @@ check "extra and excluded packages are configurable" bash -c '
 check "the service pass can be disabled" bash -c '
     grep -q "SCRIPT_PROV_SKIP_SERVICES" "$1"' _ "$FEATURE"
 check "settings are persisted with the other provision options" bash -c '
-    body=$(awk "/^script_provision_save\(\)/,/^}/" "$1")
+    body=$(awk "/^script_provision_save_extra\(\)/,/^}/" "$1")
     grep -q "SCRIPT_PROV_EXTRA_PKGS" <<<"$body"' _ "$FEATURE"
 check "the run passes the tuning through the environment" bash -c '
     grep -q "EXTRA_PKGS=\"\${SCRIPT_PROV_EXTRA_PKGS:-}\"" "$1" &&
