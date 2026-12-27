@@ -35,7 +35,7 @@ sysconfig_network_write() {
     # Write through a symlinked resolv.conf instead of replacing the link.
     if [ -L "$destination" ]; then destination=$(readlink -f -- "$destination") || return 1; fi
     temp=$(mktemp "${destination}.tmp.XXXXXX") || return 1
-    if cat > "$temp" && chmod 0644 "$temp" && mv -f -- "$temp" "$destination"; then return 0; fi
+    if cat > "$temp" && chmod 0644 "$temp" && mv -fT -- "$temp" "$destination"; then return 0; fi
     rm -f -- "$temp"
     return 1
 }
@@ -257,6 +257,23 @@ sysconfig_proxy_url_valid() {
     return 0
 }
 
+sysconfig_static_save() { # <etc dir> <backend> <iface> <address> <gateway> <inet|inet6>
+    local etc="$1" backend="$2" iface="$3" addr="$4" gw="$5" stanza="$6" dir
+    case "$backend" in
+        networkd)
+            dir="$etc/systemd/network"
+            mkdir -p -- "$dir" || return 1
+            { printf '[Match]\nName=%s\n\n[Network]\nAddress=%s\n' "$iface" "$addr"; if [ -n "$gw" ]; then printf 'Gateway=%s\n' "$gw"; fi; } |
+                sysconfig_network_write "$dir/90-systui-$iface.network" ;;
+        ifupdown)
+            dir="$etc/network/interfaces.d"
+            mkdir -p -- "$dir" || return 1
+            { printf 'auto %s\niface %s %s static\n    address %s\n' "$iface" "$iface" "$stanza" "$addr"; if [ -n "$gw" ]; then printf '    gateway %s\n' "$gw"; fi; } |
+                sysconfig_network_write "$dir/systui-$iface" ;;
+        *) return 2 ;;
+    esac
+}
+
 menu_network() {
     while true; do
         local c iface addr gw px npx f p n a d ns1 ns2
@@ -302,15 +319,16 @@ menu_network() {
                 [[ "$addr" == */* ]] && family=$(sysconfig_cidr_family "$addr") || { tui_msg "Invalid address" "Enter an IP address with CIDR prefix."; continue; }
                 [ -z "$gw" ] || [ "$(sysconfig_ip_family "$gw")" = "$family" ] || { tui_msg "Invalid gateway" "Gateway must be a numeric address of the same IP version."; continue; }
                 stanza=inet; [ "$family" = 6 ] && stanza=inet6
-                if [ "${INIT:-}" = systemd ] && command -v networkctl >/dev/null 2>&1; then
-                    mkdir -p /etc/systemd/network
-                    { printf '[Match]\nName=%s\n\n[Network]\nAddress=%s\n' "$iface" "$addr"; [ -n "$gw" ] && printf 'Gateway=%s\n' "$gw"; } > "/etc/systemd/network/90-systui-$iface.network"
-                    tui_msg "Static IP" "Configuration written. Activate only if systemd-networkd owns this interface."
-                elif [ -d /etc/network ]; then
-                    mkdir -p /etc/network/interfaces.d
-                    { printf 'auto %s\niface %s %s static\n    address %s\n' "$iface" "$iface" "$stanza" "$addr"; [ -n "$gw" ] && printf '    gateway %s\n' "$gw"; } > "/etc/network/interfaces.d/systui-$iface"
-                    tui_msg "Static IP" "Configuration written to interfaces.d."
-                else tui_msg "N/A" "No supported persistent network backend was found."; fi ;;
+                local backend
+                backend=$(tui_menu "Static IP backend" "Choose the backend that manages $iface. This saves a file only; it does not activate it." \
+                    networkd "systemd-networkd (.network file)" \
+                    ifupdown "ifupdown (interfaces.d; must be included)" back "Back") || continue
+                case "$backend" in networkd|ifupdown) ;; *) continue ;; esac
+                if sysconfig_static_save /etc "$backend" "$iface" "$addr" "$gw" "$stanza"; then
+                    tui_msg "Static IP saved" "Configuration saved for $backend. The running interface was not changed."
+                else
+                    tui_msg "Save failed" "Could not write the static IP configuration. The running interface was not changed."
+                fi ;;
             proxy)
                 a=$(tui_radio "Proxy" "Action:" set Set on unset Remove off) || continue
                 if [ "$a" = unset ]; then rm -f /etc/profile.d/92-systui-proxy.sh /etc/apt/apt.conf.d/95systui-proxy; continue; fi

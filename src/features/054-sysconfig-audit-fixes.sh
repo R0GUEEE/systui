@@ -174,13 +174,27 @@ sysconfig_set_hostname() {
     [[ "$h" =~ ^[A-Za-z0-9][A-Za-z0-9.-]{0,252}[A-Za-z0-9]$|^[A-Za-z0-9]$ ]] || {
         tui_msg "Invalid hostname" "Use letters, digits, dots and dashes; do not begin or end with punctuation."; return 0;
     }
-    printf '%s\n' "$h" > /etc/hostname || return 1
-    hostname "$h" 2>/dev/null || true
-    if sysconfig_systemd_usable && command -v hostnamectl >/dev/null 2>&1; then hostnamectl set-hostname "$h" 2>>"$LOGFILE" || true; fi
-    if ! grep -qE "^[[:space:]]*127\\.0\\.1\\.1[[:space:]].*([[:space:]]|^)$h([[:space:]]|$)" /etc/hosts 2>/dev/null; then
-        printf '127.0.1.1\t%s\n' "$h" >> /etc/hosts
+    if ! printf '%s\n' "$h" > /etc/hostname; then
+        tui_msg "Save failed" "Could not write /etc/hostname."
+        return 1
     fi
-    tui_msg "Hostname" "Hostname set to $h."
+    if sysconfig_systemd_usable && command -v hostnamectl >/dev/null 2>&1; then
+        hostnamectl set-hostname "$h" 2>>"$LOGFILE" || hostname "$h" 2>/dev/null || :
+    else
+        hostname "$h" 2>/dev/null || :
+    fi
+    if ! grep -qE "^[[:space:]]*127\\.0\\.1\\.1[[:space:]].*([[:space:]]|^)$h([[:space:]]|$)" /etc/hosts 2>/dev/null; then
+        if ! printf '127.0.1.1\t%s\n' "$h" >> /etc/hosts; then
+            tui_msg "Hostname partially saved" "Saved $h in /etc/hostname, but could not update /etc/hosts. Running hostname: $(hostname 2>/dev/null || printf unknown)."
+            return 1
+        fi
+    fi
+    if [ "$(hostname 2>/dev/null)" = "$h" ]; then
+        tui_msg "Hostname applied" "Saved $h and verified the running hostname."
+    else
+        tui_msg "Hostname saved, not applied" "Saved $h in /etc/hostname, but could not verify it as the running hostname."
+        return 1
+    fi
 }
 
 sysconfig_set_timezone() {
@@ -190,10 +204,20 @@ sysconfig_set_timezone() {
     [ -n "$tz" ] || return 0
     case "$tz" in *..*|/*|*\\*) tui_msg "Error" "Invalid timezone path."; return 0;; esac
     [ -f "/usr/share/zoneinfo/$tz" ] || { tui_msg "Error" "Unknown timezone: $tz"; return 0; }
-    ln -sfn "/usr/share/zoneinfo/$tz" /etc/localtime
-    printf '%s\n' "$tz" > /etc/timezone 2>/dev/null || true
-    if sysconfig_systemd_usable && command -v timedatectl >/dev/null 2>&1; then timedatectl set-timezone "$tz" 2>>"$LOGFILE" || true; fi
-    tui_msg "Done" "Timezone set to $tz."
+    if sysconfig_systemd_usable && command -v timedatectl >/dev/null 2>&1; then
+        if ! timedatectl set-timezone "$tz" 2>>"$LOGFILE"; then
+            tui_msg "Timezone change failed" "timedatectl could not set $tz. See $LOGFILE."
+            return 1
+        fi
+    elif ! ln -sfnT -- "/usr/share/zoneinfo/$tz" /etc/localtime; then
+        tui_msg "Timezone change failed" "Could not update /etc/localtime."
+        return 1
+    fi
+    if [ -e /etc/timezone ] && ! printf '%s\n' "$tz" > /etc/timezone; then
+        tui_msg "Timezone partially applied" "Applied $tz, but could not update the existing /etc/timezone file."
+        return 1
+    fi
+    tui_msg "Timezone applied" "System timezone set to $tz."
 }
 
 # Do not offer a real init replacement where there is no real bootable init

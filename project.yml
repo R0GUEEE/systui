@@ -26,5 +26,5 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.r0gueee.systui-rootfs
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
-        MARKETING_VERSION: "1.39.4"
-        CURRENT_PROJECT_VERSION: "56"
+        MARKETING_VERSION: "1.39.5"
+        CURRENT_PROJECT_VERSION: "57"

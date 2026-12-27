@@ -160,7 +160,7 @@ systui_bt_config_set() { # <key> <value>
         fi
         printf '%s=%s\n' "$key" "$value"
     } > "$tmp" || return 1
-    mv -f -- "$tmp" "$SYSTUI_BT_CONF" || return 1
+    mv -fT -- "$tmp" "$SYSTUI_BT_CONF" || { rm -f -- "$tmp"; return 1; }
     SYSTUI_BT_CFG["$key"]=$value
     out="$SYSTUI_BT_PROFILE.tmp.$$"
     {
@@ -174,7 +174,9 @@ systui_bt_config_set() { # <key> <value>
 $SYSTUI_BT_KEYS
 EOF
     } > "$out" || return 1
-    chmod 0644 "$out" && mv -f -- "$out" "$SYSTUI_BT_PROFILE"
+    if chmod 0644 "$out" && mv -fT -- "$out" "$SYSTUI_BT_PROFILE"; then return 0; fi
+    rm -f -- "$out"
+    return 1
 }
 
 systui_bt_config_menu() {
@@ -365,16 +367,25 @@ EOF
     if [ -n "$defaults" ]; then
         for pair in $defaults; do
             key=${pair%%=*}; val=${pair#*=}
-            systui_bt_config_set "$key" "$val" || true
+            if ! systui_bt_config_set "$key" "$val"; then
+                tui_msg "Preset partially applied" "The package step finished, but saving $key failed. Earlier defaults may have been saved."
+                return 1
+            fi
         done
     fi
     local tag
     for tag in $SYSTUI_BT_TOOLS; do
         case "$tag" in
             xcross|xtool)
-                tui_yesno "Install $tag" "Install $tag as part of this preset?" && systui_bt_install_one "$tag" ;;
+                if tui_yesno "Install $tag" "Install $tag as part of this preset?"; then
+                    systui_bt_install_one "$tag" || {
+                        tui_msg "Preset partially applied" "The native package step finished, but $tag installation failed."
+                        return 1
+                    }
+                fi ;;
         esac
     done
+    return 0
 }
 
 # --- menus -------------------------------------------------------------------

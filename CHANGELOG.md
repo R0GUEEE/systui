@@ -1,6 +1,13 @@
 Changelog
 =========
 
+## 1.39.5 — 2026-12-27
+
+- Report failed desktop preference saves and restore the previous preference if the LightDM write fails.
+- Report partial toolchain preset failures; declining optional tools remains successful.
+- Save static IP settings with an explicitly chosen backend and distinguish saved from active settings.
+- Report failed and partial hostname and timezone changes instead of unconditional success.
+
 ## 1.39.4 — 2026-12-26
 
 - **Package installer left `/proc`, `/sys` and `/dev` mounted in the target.**

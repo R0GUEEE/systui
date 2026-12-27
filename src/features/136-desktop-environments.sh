@@ -195,6 +195,14 @@ systui_desktop_set_dm() { # <dm tag> -> enable chosen, disable others
 }
 
 # Write a display-manager / greeter selection and default session.
+systui_desktop_write_dropin() {
+    local file="$1" tmp
+    tmp=$(mktemp "${file}.tmp.XXXXXX") || return 1
+    if cat > "$tmp" && chmod 0644 "$tmp" && mv -fT -- "$tmp" "$file"; then return 0; fi
+    rm -f -- "$tmp"
+    return 1
+}
+
 systui_desktop_configure_session() { # <environment tag>
     local session="" row
     row=$(systui_desktop_row "$SYSTUI_DESKTOP_CATALOG" "$1" "$(systui_desktop_family)") || return 1
@@ -202,17 +210,39 @@ systui_desktop_configure_session() { # <environment tag>
     [ -n "$session" ] || return 1
     local root="${SYSTUI_DESKTOP_ROOT:-/}" dm
     dm=$(systui_desktop_dm)
-    mkdir -p "$root/etc/systui" || return 1
-    if [ -d "$root/etc/lightdm" ]; then
-        mkdir -p "$root/etc/lightdm/lightdm.conf.d" || return 1
-        printf '[Seat:*]\nuser-session=%s\n' "$session" > "$root/etc/lightdm/lightdm.conf.d/99-systui.conf" || return 1
+    mkdir -p "$root/etc/systui" || { tui_msg "Save failed" "Could not create the desktop configuration directory."; return 1; }
+    local conf="$root/etc/systui/desktop.conf" staged backup='' lightdm=''
+    if [ "$dm" != sddm ] && [ -d "$root/etc/lightdm" ]; then
+        lightdm="$root/etc/lightdm/lightdm.conf.d/99-systui.conf"
+        mkdir -p "${lightdm%/*}" || { tui_msg "Save failed" "Could not create the LightDM configuration directory."; return 1; }
     fi
-    cat > "$root/etc/systui/desktop.conf" <<EOF
-# Managed by systui — Desktop environments
-ENVIRONMENT="$1"
-SESSION="$session"
-DISPLAY_MANAGER="$dm"
-EOF
+    staged=$(mktemp "${conf}.tmp.XXXXXX") || { tui_msg "Save failed" "Could not stage the desktop preference."; return 1; }
+    if ! printf '# Managed by systui — Desktop environments\nENVIRONMENT="%s"\nSESSION="%s"\nDISPLAY_MANAGER="%s"\n' "$1" "$session" "$dm" > "$staged" || ! chmod 0644 "$staged"; then
+        rm -f -- "$staged"
+        tui_msg "Save failed" "Could not write the desktop preference."
+        return 1
+    fi
+    if [ -n "$lightdm" ] && { [ -e "$conf" ] || [ -L "$conf" ]; }; then
+        if ! { [ -f "$conf" ] && backup=$(mktemp "${conf}.backup.XXXXXX") && cp -Pp -- "$conf" "$backup"; }; then
+            rm -f -- "$staged" ${backup:+"$backup"}
+            tui_msg "Save failed" "Could not back up the current desktop preference."
+            return 1
+        fi
+    fi
+    if ! mv -fT -- "$staged" "$conf"; then
+        rm -f -- "$staged" ${backup:+"$backup"}
+        tui_msg "Save failed" "Could not replace the desktop preference. No display-manager changes were made."
+        return 1
+    fi
+    if [ -n "$lightdm" ] && ! printf '[Seat:*]\nuser-session=%s\n' "$session" | systui_desktop_write_dropin "$lightdm"; then
+        if { [ -n "$backup" ] && mv -fT -- "$backup" "$conf"; } || { [ -z "$backup" ] && rm -f -- "$conf"; }; then
+            tui_msg "Save failed" "Could not save the LightDM default. The previous desktop preference was restored."
+        else
+            tui_msg "Partial save" "Could not save the LightDM default or restore the previous desktop preference. Backup: ${backup:-none}."
+        fi
+        return 1
+    fi
+    if [ -n "$backup" ]; then rm -f -- "$backup"; fi
     if [ "$dm" = sddm ] || { [ -d "$root/etc/sddm.conf.d" ] && [ ! -d "$root/etc/lightdm" ]; }; then
         tui_msg "Session preference" "Session '$session' saved in ${root%/}/etc/systui/desktop.conf. SDDM does not support a global default session setting here; choose the session at the login screen. Autologin was not changed."
     elif [ -d "$root/etc/lightdm" ]; then

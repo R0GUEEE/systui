@@ -68,3 +68,77 @@ ROOTFS_ACTIVE_MOUNTS='' ROOTFS_DNS_BACKUP=''
 _systui_pkg_mounts_release /t "$acq" "$list" "$dns"
 [ "$(cat "$tmp/released")" = "/t/proc |$tmp/dns" ] || fail 'installer mounts not released'
 echo 'ok: package installer releases its mounts'
+
+# Exercise failed saves without touching the running machine.
+(
+    export SYSTUI_DESKTOP_ROOT="$tmp/desktop-fixture"
+    PM=apt
+    pref="$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+    drop="$SYSTUI_DESKTOP_ROOT/etc/lightdm/lightdm.conf.d/99-systui.conf"
+    mkdir -p "$pref" "${drop%/*}"
+    printf 'keep old LightDM setting\n' > "$drop"
+    tui_msg() { printf '%s\n' "$1" > "$tmp/desktop-message"; }
+    systui_desktop_dm() { printf 'lightdm\n'; }
+    systui_desktop_configure_session xfce && fail 'desktop directory accepted as a config file'
+    [ "$(cat "$tmp/desktop-message")" = 'Save failed' ] || fail 'desktop showed success on failure'
+    [ "$(cat "$drop")" = 'keep old LightDM setting' ] || fail 'desktop failure changed LightDM'
+    rmdir "$pref"; printf 'old desktop\n' > "$pref"
+    systui_desktop_write_dropin() { return 1; }
+    systui_desktop_configure_session xfce && fail 'failed LightDM save reported success'
+    [ "$(cat "$pref")" = 'old desktop' ] || fail 'desktop preference not restored'
+) || fail 'desktop failure tests'
+echo 'ok: failed desktop and LightDM saves preserve previous settings'
+
+(
+    PM=apt
+    pm_install() { return 0; }
+    tui_msg() { printf '%s\n' "$1" > "$tmp/preset-message"; }
+    systui_bt_config_set() { return 1; }
+    systui_bt_preset_install c-cpp all && fail 'preset swallowed failed default save'
+    [ "$(cat "$tmp/preset-message")" = 'Preset partially applied' ] || fail 'preset did not report partial save'
+    tui_yesno() { return 1; }
+    systui_bt_preset_install ios all || fail 'declined optional xcross treated as failure'
+    tui_yesno() { return 0; }
+    systui_bt_install_one() { return 1; }
+    systui_bt_preset_install ios all && fail 'preset swallowed failed xcross install'
+    :
+) || fail 'preset failure tests'
+echo 'ok: presets report partial failure and accept optional cancellation'
+
+fixture="$tmp/static"
+sysconfig_static_save "$fixture" ifupdown eth0 2001:db8::2/64 '' inet6 || fail 'static IPv6 save'
+grep -qx 'iface eth0 inet6 static' "$fixture/network/interfaces.d/systui-eth0" || fail 'IPv6 stanza missing'
+sysconfig_static_save "$fixture" networkd eth1 192.0.2.2/24 192.0.2.1 inet || fail 'networkd save'
+grep -qx 'Gateway=192.0.2.1' "$fixture/systemd/network/90-systui-eth1.network" || fail 'networkd gateway missing'
+mkdir "$fixture/systemd/network/90-systui-eth2.network"
+sysconfig_static_save "$fixture" networkd eth2 192.0.2.2/24 '' inet && fail 'networkd accepted directory as file'
+: > "$tmp/blocked"
+sysconfig_static_save "$tmp/blocked" ifupdown eth0 192.0.2.2/24 '' inet && fail 'static accepted failed directory creation'
+echo 'ok: static IP writes use explicit backend and report failed saves'
+
+(
+    mkdir "$tmp/basics"
+    # Run the actual handlers with only their file paths redirected to fixtures.
+    body=$(declare -f sysconfig_set_hostname)
+    body=${body//\/etc\/hostname/$tmp\/basics\/hostname}
+    body=${body//\/etc\/hosts/$tmp\/basics\/hosts}
+    eval "$body"
+    sysconfig_systemd_usable() { return 1; }
+    tui_input() { printf 'fixture-host\n'; }
+    tui_msg() { printf '%s\n' "$1" > "$tmp/basics-message"; }
+    hostname() { if [ "$#" = 0 ]; then printf 'original\n'; else return 1; fi; }
+    sysconfig_set_hostname && fail 'hostname that did not apply reported success'
+    [ "$(cat "$tmp/basics-message")" = 'Hostname saved, not applied' ] || fail 'wrong hostname failure feedback'
+    [ "$(cat "$tmp/basics/hostname")" = 'fixture-host' ] || fail 'persistent hostname not saved'
+    body=$(declare -f sysconfig_set_timezone)
+    body=${body//\/etc\/localtime/$tmp\/basics\/localtime}
+    body=${body//\/etc\/timezone/$tmp\/basics\/timezone}
+    body=${body//\/usr\/share\/zoneinfo/$tmp\/basics\/zoneinfo}
+    eval "$body"
+    mkdir -p "$tmp/basics/localtime" "$tmp/basics/zoneinfo"
+    : > "$tmp/basics/zoneinfo/UTC"
+    tui_input() { printf 'UTC\n'; }
+    sysconfig_set_timezone && fail 'failed timezone change reported success'
+    [ "$(cat "$tmp/basics-message")" = 'Timezone change failed' ] || fail 'wrong timezone failure feedback'
+) || fail 'System Basics failure tests'
+echo 'ok: hostname and timezone distinguish saved from applied'
