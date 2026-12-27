@@ -166,18 +166,126 @@ script_provision_preview() {
     tui_text "Provision package set (dry run)" "$out" || true
 }
 
-# --- menu and run integration ------------------------------------------------
+# --- guided rootfs provisioning ---------------------------------------------
 
-if declare -F menu_ultimate_provision >/dev/null 2>&1 \
-    && ! declare -F _systui_prov_base_menu >/dev/null 2>&1; then
-    systui_alias_function menu_ultimate_provision _systui_prov_base_menu
-fi
+script_provision_guided() {
+    local mode="$1" title target distro release profile hostname timezone user='' password='' again=''
+    local script="$SYSTUI_LIBDIR/src/provision/provision-ultimate.sh"
+    local out plan_title rc=0 view_rc=0
+    local -a args
+
+    case "$mode" in
+        create) title="Create a new rootfs" ;;
+        existing) title="Install into an existing rootfs" ;;
+        auto) title="Preview provisioning plan" ;;
+        *) return 0 ;;
+    esac
+    if [[ ! -r "$script" ]]; then
+        tui_msg "Ultimate Provision unavailable" "Cannot read the bundled provisioning script: $script"
+        return 0
+    fi
+
+    target=$(tui_input "$title" "Absolute target directory (not /):" "") || return 0
+    if [[ "$target" != /* || "$target" -ef / || "$target" == *[[:cntrl:]]* ]]; then
+        tui_msg "Invalid target" "Enter an absolute directory path other than the running system root."
+        return 0
+    fi
+    distro=$(tui_menu "Target distribution" "Use automatic detection or choose a distribution. For an empty target, automatic uses native Alpine." \
+        auto "Detect the existing system or default to Alpine" \
+        alpine "Alpine" debian "Debian" ubuntu "Ubuntu" devuan "Devuan" kali "Kali" \
+        back "Cancel provisioning") || return 0
+    case "$distro" in
+        auto) distro='' ;;
+        alpine|debian|ubuntu|devuan|kali) ;;
+        *) return 0 ;;
+    esac
+    release=$(tui_input "Target release" "Release or suite (blank to use the detected or default release):" "") || return 0
+    profile=$(tui_radio "Package profile" "Choose the package profile for the target:" \
+        standard "Standard package set" on minimal "Minimal package set" off) || return 0
+    case "$profile" in standard|minimal) ;; *) return 0 ;; esac
+    hostname=$(tui_input "Target hostname" "Hostname for the target (optional):" "") || return 0
+    timezone=$(tui_input "Target timezone" "Timezone, e.g. UTC or America/New_York (optional):" "") || return 0
+
+    user=$(tui_input "Guest account" "User to create in the target (blank for none):" "") || return 0
+
+    args=(--target "$target" --mode "$mode" --profile "$profile")
+    if [[ -n "$user" ]]; then
+        args+=(--user "$user")
+        if tui_yesno "Administrator" "Give $user sudo rights in the target?"; then args+=(--admin); fi
+        if [[ "$mode" != auto ]]; then
+            password=$(tui_password "Password for $user" "Password (blank to leave it unset):") || return 0
+            if [[ -n "$password" ]]; then
+                again=$(tui_password "Password for $user" "Repeat the password:") || return 0
+                if [[ "$password" != "$again" ]]; then tui_msg "Passwords differ" "Nothing was changed."; return 0; fi
+                args+=(--password-stdin)
+            fi
+        fi
+    fi
+    if tui_yesno "SSH server" "Install the SSH server and enable it when the target boots?"; then args+=(--ssh); fi
+    [[ -z "$distro" ]] || args+=(--distro "$distro")
+    [[ -z "$release" ]] || args+=(--release "$release")
+    [[ -z "$hostname" ]] || args+=(--hostname "$hostname")
+    [[ -z "$timezone" ]] || args+=(--timezone "$timezone")
+
+    if ! out=$(mktemp "${SYSTUI_TMP:-${TMPDIR:-/tmp}}/provision-plan.XXXXXX"); then
+        tui_msg "Provision plan unavailable" "Could not create a temporary file for the plan."
+        return 0
+    fi
+    bash "$script" plan "${args[@]}" </dev/null >"$out" 2>&1 || rc=$?
+    plan_title="Provision plan (no changes)"
+    if (( rc != 0 )); then
+        plan_title="Provision plan failed (exit $rc)"
+    fi
+    [[ -s "$out" ]] || printf '%s\n' "The provisioning script returned no plan output." >"$out"
+    tui_text "$plan_title" "$out" || view_rc=$?
+    rm -f -- "$out"
+    if (( rc != 0 || view_rc != 0 )) || [[ "$mode" == auto ]]; then
+        return 0
+    fi
+
+    DIALOGOPTS="${DIALOGOPTS:+$DIALOGOPTS }--defaultno" tui_yesno "Confirm target provisioning" \
+        "$title?\n\nTarget: $target\nProfile: $profile\n\nApply the plan and make changes in this target?" || return 0
+
+    if [[ -t 1 ]]; then clear || true; fi
+    printf '%s\n' "$password" | bash "$script" apply "${args[@]}" --yes || rc=$?
+    if (( rc == 0 )); then
+        printf '\nProvisioning completed: %s\n' "$target"
+    else
+        printf '\nProvisioning failed (exit %s): %s\n' "$rc" "$target" >&2
+    fi
+    if [[ -t 0 && -t 1 ]]; then
+        read -r -p "Press Enter to return to Ultimate Provision..." _ || true
+    fi
+    return 0
+}
+
 menu_ultimate_provision() {
+    local choice
+    while true; do
+        choice=$(tui_menu "Ultimate Provision" \
+            "Provision a separate Linux rootfs or preview its plan. To work on the running system, use the legacy tools." \
+            create "Create a new Linux rootfs, or resume an interrupted one" \
+            existing "Install into an existing rootfs" \
+            assess "Preview provisioning plan (no changes)" \
+            legacy "Legacy: current-system provisioning tools" \
+            back "Back to main menu") || return 0
+        case "$choice" in
+            create|existing) script_provision_guided "$choice" ;;
+            assess) script_provision_guided auto ;;
+            legacy) script_provision_legacy_menu ;;
+            back|'') return 0 ;;
+        esac
+    done
+}
+
+# --- legacy current-system provisioning -------------------------------------
+
+script_provision_legacy_menu() {
     local choice
     script_provision_load
     while true; do
-        choice=$(tui_menu "Ultimate Provision" \
-            "Tool: $(script_provision_tool_status) | System: $(script_provision_system_status)" \
+        choice=$(tui_menu "Ultimate Provision — Legacy tools" \
+            "These tools provision the running system.\nTool: $(script_provision_tool_status) | System: $(script_provision_system_status)" \
             quick "Quick setup (install/update, configure, and run)" \
             install "Install or update Ultimate Provision" \
             packages "Package set — extra and excluded packages, service pass" \
@@ -185,16 +293,16 @@ menu_ultimate_provision() {
             status "Show status and current settings" \
             run "Run Ultimate Provision now" \
             remove "Remove installed Ultimate Provision" \
-            back "Back to main menu") || return 0
+            back "Back to Ultimate Provision") || return 0
         case "$choice" in
             packages) script_provision_packages_menu ;;
+            back|'') return 0 ;;
             *) _systui_prov_base_menu_from "$choice" ;;
         esac
     done
 }
 
-# Dispatch one already-chosen entry through the previous menu implementation so
-# every original action keeps working unchanged.
+# Keep dispatch to the original actions unchanged.
 _systui_prov_base_menu_from() {
     local choice="$1"
     case "$choice" in

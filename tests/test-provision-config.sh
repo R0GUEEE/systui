@@ -5,7 +5,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 FEATURE="$ROOT/src/features/123-provision-config.sh"
-SCRIPT="$ROOT/src/provision/provision-ultimate.sh"
+SCRIPT="$ROOT/src/provision/provision-legacy.sh"
 MENU="$ROOT/src/features/007-ultimate-provision.sh"
 LOAD="$ROOT/src/features/.load-order"
 

@@ -29,10 +29,10 @@ unset PM
 # for every package-manager family exposed by the menu.
 for manager in apt apk pacman dnf yum zypper xbps portage; do
     grep -Eq "(^|[|[:space:]])${manager}([|)])" \
-        "$PROJECT_DIR/src/provision/provision-ultimate.sh"
+        "$PROJECT_DIR/src/provision/provision-legacy.sh"
 done
 grep -q 'skipped: \$p (unavailable or timed out)' \
-    "$PROJECT_DIR/src/provision/provision-ultimate.sh"
+    "$PROJECT_DIR/src/provision/provision-legacy.sh"
 
 # Provision is nested under the iSH-AOK Tools entry.
 grep -q 'ish_aok "iSH-AOK Tools"' "$PROJECT_DIR/install.sh"

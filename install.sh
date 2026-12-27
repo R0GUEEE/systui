@@ -742,6 +742,20 @@ PYWRAPPER
         rm -f -- "$py_wrapper"
         success "Alternative Python front door installed at $BIN_DIR/systui-python"
     fi
+    if [ -f "$LIB_DIR/src/provision/provision-ultimate.sh" ]; then
+        local prov_wrapper="$BIN_DIR/.systui-provision.$$"
+        cat > "$prov_wrapper" <<'PROVWRAPPER'
+#!/bin/sh
+# systui-provision: build and configure a rootfs with this installation's engine.
+SYSTUI_LIBDIR="__SYSTUI_LIBDIR__"
+export SYSTUI_LIBDIR
+exec bash "$SYSTUI_LIBDIR/src/provision/provision-ultimate.sh" "$@"
+PROVWRAPPER
+        sed -i "s|__SYSTUI_LIBDIR__|$lib_dir_escaped|g" "$prov_wrapper"
+        install -m 0755 "$prov_wrapper" "$BIN_DIR/systui-provision"
+        rm -f -- "$prov_wrapper"
+        success "Rootfs provisioner installed at $BIN_DIR/systui-provision"
+    fi
 }
 
 create_manpage() {

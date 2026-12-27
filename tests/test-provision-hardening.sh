@@ -19,7 +19,7 @@ set -eu
 # extracted from the shipped script (never a copy of them).
 
 PROJECT_DIR=$(cd "$(dirname "$0")/.." && pwd)
-SCRIPT="$PROJECT_DIR/src/provision/provision-ultimate.sh"
+SCRIPT="$PROJECT_DIR/src/provision/provision-legacy.sh"
 RUNNER_FEATURE="$PROJECT_DIR/src/features/052-ultimate-provision-install-rescue.sh"
 TMPDIR_TEST="${TMPDIR:-/tmp}/systui-provision-hardening.$$"
 mkdir -p "$TMPDIR_TEST"

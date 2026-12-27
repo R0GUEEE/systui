@@ -137,7 +137,8 @@ jobs:
           # These were only syntax-checked before. tests/*.sh is deliberately
           # excluded: dynamic `source "$VAR"` is intentional there (SC1090).
           shellcheck -S warning -x tools/*.sh
-          shellcheck -S warning -s sh src/provision/provision-ultimate.sh
+          shellcheck -S warning -s sh src/provision/provision-legacy.sh
+          shellcheck -S warning src/provision/provision-ultimate.sh
 
       - name: Core runtime invariants
         shell: bash

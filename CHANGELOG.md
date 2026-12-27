@@ -1,6 +1,14 @@
 Changelog
 =========
 
+## 1.40.0 — 2026-12-27
+
+- **Ultimate Provision rebuilt.** It now builds and configures a separate rootfs through the shared rootfs engine: bootstrap when the target is empty, then packages, hostname, timezone, account, sudo and SSH.
+- New `systui-provision plan|apply` command. `plan` changes nothing; `apply` needs `--yes`.
+- Interrupted builds resume from their last checkpoint; repeat runs on a finished guest are safe.
+- Supports Alpine, Debian, Ubuntu, Devuan and Kali on the host's own architecture.
+- The previous script, which provisions the running system, is kept as `provision-legacy.sh` under the Legacy menu entry.
+
 ## 1.39.5 — 2026-12-27
 
 - Report failed desktop preference saves and restore the previous preference if the LightDM write fails.

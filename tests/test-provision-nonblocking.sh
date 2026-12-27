@@ -21,7 +21,7 @@ set -eu
 # it is opt-in.
 
 PROJECT_DIR=$(cd "$(dirname "$0")/.." && pwd)
-SCRIPT="$PROJECT_DIR/src/provision/provision-ultimate.sh"
+SCRIPT="$PROJECT_DIR/src/provision/provision-legacy.sh"
 TMPDIR_TEST="${TMPDIR:-/tmp}/systui-provision-nonblocking.$$"
 mkdir -p "$TMPDIR_TEST"
 trap 'rm -rf -- "$TMPDIR_TEST"' EXIT

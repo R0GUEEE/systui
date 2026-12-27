@@ -111,7 +111,8 @@ systui/
 │   │
 │   ├── provision/            # Multi-distro quick-setup provisioning
 │   │   ├── runtime.sh        # Shared distro adapters, sshd + config helpers
-│   │   └── provision-ultimate.sh # Portable multi-distribution quick setup
+│   │   ├── provision-ultimate.sh # Build and configure a rootfs (systui-provision)
+│   │   └── provision-legacy.sh # Provision the running system
 │   │
 │   └── features/             # Feature modules, NNN- prefix = load order
 │       ├── .load-order       # Authoritative load manifest
@@ -342,6 +343,19 @@ hits show the program a package provides. The `Search managers` checklist
 ### Provisioning Modules
 
 #### `src/provision/provision-ultimate.sh`
+Builds and configures a separate rootfs, installed as `systui-provision`:
+
+```sh
+systui-provision plan  --target /opt/rootfs/dev --distro debian
+systui-provision apply --target /opt/rootfs/dev --distro debian \
+    --hostname dev --user me --admin --ssh --yes
+```
+
+An empty target is bootstrapped first, an interrupted build is resumed, and an
+existing guest is only configured. Alpine, Debian, Ubuntu, Devuan and Kali are
+supported on the host's own architecture. Run it with `--help` for all options.
+
+#### `src/provision/provision-legacy.sh`
 Portable, single quick-setup path for Alpine, Arch, Debian, Devuan, and other
 package-manager families (apt/apk/pacman/dnf/yum/zypper/xbps/portage), driven
 by the package-manager family detected at runtime rather than a dedicated
@@ -542,7 +556,7 @@ menu_myfeature() {
 
 ### Adding a New Distro
 
-`provision-ultimate.sh` provisions by detected package-manager family, not by
+`provision-legacy.sh` provisions by detected package-manager family, not by
 a per-distro script, so a new distro usually needs no new provisioning code —
 only:
 
@@ -551,7 +565,7 @@ only:
 2. Extend the package-name map in `src/core/common.sh` if it needs
    distro-specific package names.
 3. Add any distro-specific package-manager branch to
-   `src/provision/provision-ultimate.sh` if its family isn't already handled
+   `src/provision/provision-legacy.sh` if its family isn't already handled
    (apt/apk/pacman/dnf/yum/zypper/xbps/portage).
 
 ## Troubleshooting
