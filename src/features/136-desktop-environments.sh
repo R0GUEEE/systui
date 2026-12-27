@@ -94,9 +94,10 @@ systui_desktop_row() { # <catalog> <tag> <family> -> prints the row
 # Zero-subshell lookup: sets <outvar> to the native package list for <tag>,
 # or to '*' if the environment is unavailable for this package manager.
 systui_desktop_pkgs_of() { # <catalog> <tag> <outvar>
-    local _row="" _col=4 _family
+    local _row="" _col=4 _family _offset=4
     if [ "$1" = "$SYSTUI_DESKTOP_UTILITY_CATALOG" ]; then
         _row=${SYSTUI_DESKTOP_UTILS[$2]:-}
+        _offset=3   # utility rows have no description column
     else
         _row=${SYSTUI_DESKTOP_ROWS[$2]:-}
     fi
@@ -106,12 +107,12 @@ systui_desktop_pkgs_of() { # <catalog> <tag> <outvar>
         xbps) _family=xbps ;; *) _family=apt ;;
     esac
     case "$_family" in
-        apt)    _col=4 ;;
-        apk)    _col=5 ;;
-        pacman) _col=6 ;;
-        dnf)    _col=7 ;;
-        zypper) _col=8 ;;
-        xbps)   _col=9 ;;
+        apt)    _col=$_offset ;;
+        apk)    _col=$((_offset + 1)) ;;
+        pacman) _col=$((_offset + 2)) ;;
+        dnf)    _col=$((_offset + 3)) ;;
+        zypper) _col=$((_offset + 4)) ;;
+        xbps)   _col=$((_offset + 5)) ;;
     esac
     local IFS='|'
     local -a _fields=()
@@ -316,6 +317,7 @@ menu_desktop_environments() {
         tui_capture_menu c tui_menu_no_tags "Desktop Environments" \
             "$msg" \
             install      "Install a desktop environment" \
+            variants     "Install a desktop variant (minimal, desktop, standard, full)" \
             environments "Open a specific desktop environment" \
             smart        "Smart desktop switch and display configuration" \
             configure    "Configure display manager and default session" \
@@ -324,6 +326,7 @@ menu_desktop_environments() {
             back         "Back to System Configuration"
         case "$c" in
             environments) menu_desktop_environment_list ;;
+            variants) menu_desktop_variant_install ;;
             smart) menu_desktop_smart ;;
             install)
                 local -a choices=()
@@ -476,6 +479,133 @@ EOF
 }
 
 # ---------------------------------------------------------------------------
+# VARIANT INSTALLS (minimal / desktop / standard / full)
+# ---------------------------------------------------------------------------
+# tag|title|description|utility-tags
+# '*' includes every entry from SYSTUI_DESKTOP_UTILITY_CATALOG.
+SYSTUI_DESKTOP_VARIANTS='
+minimal|Minimal|Core desktop session and its display manager only|
+desktop|Desktop|Core session plus terminal, file manager and fonts|terminals,filemgrs,fonts
+standard|Standard|Desktop plus network, audio, Bluetooth, power and screenshots|network,audio,bluetooth,power,screenshots
+full|Full|Standard plus printing, display servers and every desktop utility|*
+'
+
+systui_desktop_variant_row() { # <variant tag>
+    local line
+    while IFS= read -r line; do
+        [ "${line%%|*}" = "$1" ] && { printf '%s\n' "$line"; return 0; }
+    done <<EOF
+$SYSTUI_DESKTOP_VARIANTS
+EOF
+    return 1
+}
+
+systui_desktop_variant_default() {
+    local val="${SYSTUI_DESKTOP_VARIANT:-$(systui_desktop_opt VARIANT desktop)}"
+    case "$val" in minimal|desktop|standard|full) printf '%s\n' "$val" ;; *) printf 'desktop\n' ;; esac
+}
+
+systui_desktop_variant_utility_tags() { # <variant tag> <outvar>
+    local -n _out="$2"
+    local row spec
+    row=$(systui_desktop_variant_row "$1") || return 1
+    IFS='|' read -r _ _ _ spec <<< "$row"
+    if [ "$spec" = '*' ]; then
+        _out="${!SYSTUI_DESKTOP_UTILS[*]}"
+    else
+        _out="${spec//,/ }"
+    fi
+}
+
+systui_desktop_variant_packages() { # <env-tag> <variant-tag> <outvar>
+    local -n _result="$3"
+    local env_tag="$1" variant="$2" core='' utils='' tag util_pkgs='' seen=' ' token
+    local -a bundle=()
+    systui_desktop_pkgs_of "$SYSTUI_DESKTOP_CATALOG" "$env_tag" core || return 1
+    [ "$core" != '*' ] && [ -n "${core// }" ] || return 1
+    systui_desktop_variant_utility_tags "$variant" utils || return 1
+    for token in $core; do
+        case " $seen " in *" $token "*) ;; *) bundle+=("$token"); seen+="$token " ;; esac
+    done
+    for tag in $utils; do
+        util_pkgs=''
+        systui_desktop_pkgs_of "$SYSTUI_DESKTOP_UTILITY_CATALOG" "$tag" util_pkgs || continue
+        [ "$util_pkgs" != '*' ] || continue
+        for token in $util_pkgs; do
+            case " $seen " in *" $token "*) ;; *) bundle+=("$token"); seen+="$token " ;; esac
+        done
+    done
+    ((${#bundle[@]})) || return 1
+    _result="${bundle[*]}"
+}
+
+systui_desktop_variant_report() { # <report-file> <variant> <env-tag...>
+    local report_file="$1" variant="$2" env_tag variant_pkgs count
+    shift 2
+    {
+        printf 'DESKTOP VARIANT INSTALL PREVIEW\n'
+        printf 'Variant   : %s\n' "$variant"
+        printf 'Package mgr: %s\n' "${PM:-unknown}"
+        printf 'Environments: %s\n\n' "$*"
+        for env_tag in "$@"; do
+            variant_pkgs=''
+            if systui_desktop_variant_packages "$env_tag" "$variant" variant_pkgs; then
+                count=$(printf '%s\n' "$variant_pkgs" | wc -w)
+                printf '  %-10s %s packages\n' "$env_tag" "$count"
+            else
+                printf '  %-10s unavailable for %s\n' "$env_tag" "${PM:-native}"
+            fi
+        done
+    } > "$report_file"
+}
+
+menu_desktop_variant_install() {
+    local variant c sel tag p all_pkgs='' dm_list='' dm first report
+    local -a choices=() env_list=() fields=()
+    variant=$(systui_desktop_variant_default)
+    c=$(tui_radio "Desktop Variant" "Choose an installation profile:" \
+        minimal  "$(systui_desktop_variant_row minimal | cut -d'|' -f3)" "$([ "$variant" = minimal ] && echo on || echo off)" \
+        desktop  "$(systui_desktop_variant_row desktop | cut -d'|' -f3)" "$([ "$variant" = desktop ] && echo on || echo off)" \
+        standard "$(systui_desktop_variant_row standard | cut -d'|' -f3)" "$([ "$variant" = standard ] && echo on || echo off)" \
+        full     "$(systui_desktop_variant_row full | cut -d'|' -f3)" "$([ "$variant" = full ] && echo on || echo off)") || return 0
+    case "$c" in minimal|desktop|standard|full) variant="$c" ;; *) return 0 ;; esac
+    while IFS= read -r tag _rest; do
+        [ -n "$tag" ] || continue
+        systui_desktop_available "$tag" || continue
+        choices+=("$tag" "$tag" off)
+    done <<EOF
+$SYSTUI_DESKTOP_CATALOG
+EOF
+    sel=$(tui_check "Desktop Variant" "Select environments for the '$variant' variant (SPACE toggles):" "${choices[@]}") || return 0
+    sel=${sel//\"/}; sel=${sel//$'\n'/ }
+    [ -n "${sel// }" ] || return 0
+    read -r -a env_list <<< "$sel"
+    report="${SYSTUI_TMP:-/tmp}/systui-desktop-variant"
+    systui_desktop_variant_report "$report" "$variant" "${env_list[@]}"
+    tui_text "Variant Preview" "$report"
+    tui_yesno "Install $variant variant" "Install '$variant' packages for: ${env_list[*]}?\n\nUse the preview above to review the package counts." || return 0
+    for tag in "${env_list[@]}"; do
+        p=''
+        systui_desktop_variant_packages "$tag" "$variant" p || continue
+        all_pkgs+="${all_pkgs:+ }$p"
+        local row
+        row=$(systui_desktop_row "$SYSTUI_DESKTOP_CATALOG" "$tag" "$(systui_desktop_family)") || continue
+        IFS='|' read -ra fields <<< "$row"
+        [ "${fields[9]:-}" = none ] || dm_list+="${dm_list:+ }${fields[9]:-}"
+    done
+    [ -n "${all_pkgs// }" ] || { tui_msg "Desktop Variant" "No packages available for this variant."; return 1; }
+    if systui_desktop_install_packages "$all_pkgs"; then
+        systui_desktop_set_opt VARIANT "$variant"
+        first="${env_list[0]}"
+        dm=${dm_list%% *}
+        if [ -n "$dm" ] && [ "$dm" != none ] && command -v "$dm" >/dev/null 2>&1; then
+            tui_yesno "Enable display manager" "Enable '$dm' at boot?" && systui_desktop_set_dm "$dm"
+        fi
+        systui_desktop_configure_session "$first" || true
+    fi
+}
+
+# ---------------------------------------------------------------------------
 # SMART DESKTOP AND DISPLAY SWITCHING
 #
 # Detects installed environments, the active display server and graphics
@@ -587,11 +717,11 @@ systui_desktop_wayland_mode() { # -> on|off
 }
 
 systui_desktop_installed_list() {
-    local tag out=''
+    local tag installed_tags=''
     for tag in gnome plasma xfce lxqt cinnamon mate budgie deepin cosmic i3 sway; do
-        systui_desktop_installed "$tag" && out+="${out:+ }$tag"
+        systui_desktop_installed "$tag" && installed_tags+="${installed_tags:+ }$tag"
     done
-    printf '%s\n' "$out"
+    printf '%s\n' "$installed_tags"
 }
 
 systui_desktop_live_supported() {
@@ -938,6 +1068,7 @@ systui_desktop_smart_report() { # <output-file>
         printf 'Xorg driver       : %s\n' "$driver"
         printf 'Installed envs    : %s\n' "${installed:-none}"
         printf 'Recommended env   : %s\n' "${recommend:-none}"
+        printf 'Variant           : %s\n' "$(systui_desktop_variant_default)"
         printf 'Auto-switch DM    : %s\n' "$auto_dm"
         printf 'Live DM restart   : %s\n' "$live"
         printf 'Live switching    : %s\n' "$(systui_desktop_live_supported && echo available || echo config-only)"

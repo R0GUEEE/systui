@@ -6,6 +6,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
+export tmp
 
 export SYSTUI_LIBDIR="$ROOT"
 export SYSTUI_TMP="$tmp"
@@ -33,7 +34,8 @@ pm_install() { printf '%s\n' "$*" >> "$tmp/pm"; }
 local_pkg_map() { printf '%s\n' "$*"; }
 parse_package_input() { local -n _arr=$2; read -ra _arr <<< "$1"; }
 export -f log warn tui_msg tui_text tui_yesno tui_radio tui_input tui_check tui_menu_no_tags \
-    tui_capture_menu tui_call_menu tui_hint_line systui_refresh_cmd_status svc
+    tui_capture_menu tui_call_menu tui_hint_line systui_refresh_cmd_status svc \
+    pm_install local_pkg_map parse_package_input
 
 # shellcheck source=../src/features/136-desktop-environments.sh
 . "$ROOT/src/features/136-desktop-environments.sh"
@@ -231,6 +233,66 @@ check 'autologin menu wiring and mocked-dialog enable/disable flows' bash -c '
     }
     menu_desktop_autologin
     [ -z "$(systui_desktop_opt AUTOLOGIN_USER)" ]
+' _ "$ROOT"
+
+check 'variant catalogue defines minimal, desktop, standard and full' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    for v in minimal desktop standard full; do
+        systui_desktop_variant_row "$v" >/dev/null || exit 1
+    done
+    util_tags=''
+    systui_desktop_variant_utility_tags full util_tags
+    utils=$util_tags
+    [ "$(printf "%s\n" "$utils" | wc -w)" -eq "${#SYSTUI_DESKTOP_UTILS[@]}" ] || exit 1
+    systui_desktop_variant_utility_tags minimal util_tags
+    [ -z "$util_tags" ]
+' _ "$ROOT"
+
+check 'variant packages grow monotonically without duplicates' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    PM=apt
+    counts=()
+    for v in minimal desktop standard full; do
+        pkgs=''
+        systui_desktop_variant_packages xfce "$v" pkgs || exit 1
+        total=$(printf "%s\n" "$pkgs" | wc -w)
+        unique=$(printf "%s\n" "$pkgs" | tr " " "\n" | sort -u | wc -l)
+        [ "$total" -eq "$unique" ] || { echo "duplicate packages in $v" >&2; exit 1; }
+        counts+=("$total")
+    done
+    [ "${counts[0]}" -lt "${counts[1]}" ] && [ "${counts[1]}" -lt "${counts[2]}" ] && [ "${counts[2]}" -lt "${counts[3]}" ]
+' _ "$ROOT"
+
+check 'variant packages resolve on every supported package manager' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    for family in apt apk pacman dnf zypper xbps; do
+        PM=$family
+        for v in minimal desktop standard full; do
+            pkgs=''
+            systui_desktop_variant_packages xfce "$v" pkgs || { echo "$family/$v unavailable" >&2; exit 1; }
+            [ -n "${pkgs// }" ] || exit 1
+        done
+    done
+' _ "$ROOT"
+
+check 'variant install applies packages and persists the chosen profile' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    PM=apt
+    RADIO_RC=standard YESNO_RC=0
+    : > "$SYSTUI_TMP/pm"
+    menu_desktop_variant_install
+    grep -q "xfce4-session" "$SYSTUI_TMP/pm" || exit 1
+    grep -q "network-manager" "$SYSTUI_TMP/pm" || exit 1
+    grep -q "pipewire" "$SYSTUI_TMP/pm" || exit 1
+    [ "$(systui_desktop_opt VARIANT)" = standard ] || exit 1
+    grep -Fxq "SESSION=\"xfce4-session\"" "$SYSTUI_DESKTOP_ROOT/etc/systui/desktop.conf"
+' _ "$ROOT"
+
+check 'desktop menu exposes variant installs' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    grep -Fq "variants     \"Install a desktop variant" "$1/src/features/136-desktop-environments.sh"
+    grep -Fq "variants) menu_desktop_variant_install" "$1/src/features/136-desktop-environments.sh"
+    declare -F menu_desktop_variant_install >/dev/null
 ' _ "$ROOT"
 
 printf 'smart desktop: all checks passed\n'
