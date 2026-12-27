@@ -1,6 +1,18 @@
 Changelog
 =========
 
+## 1.41.2 — 2026-12-27
+
+Build utilities — complete per-tool management:
+
+- Every individual tool menu now offers install/update, remove, configure,
+  reset settings, dependency check/install, binary verification, tool-specific
+  management and detailed status.
+- Tool-specific actions: ccache stats/clear, sccache stats/clear, xcross SDK
+  check and PyPI upgrade, xtool host check and path configuration.
+- Global menu gained verify-all and reset-all settings.
+- Regression checks added to `tests/test-build-utilities.sh`.
+
 ## 1.41.1 — 2026-12-27
 
 System Configuration broken-command fixes:
