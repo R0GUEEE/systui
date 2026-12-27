@@ -220,7 +220,10 @@ package-manager family), and persistent settings stored in
 `/etc/systui/build-tools.conf` and exported by
 `/etc/profile.d/systui-build-tools.sh` (jobs, `MAKEFLAGS`, `CMAKE_GENERATOR`,
 `CC`/`CXX`, `PKG_CONFIG_PATH`, `XCROSS_*`, `XTOOL_*`, cache sizes).
-`xtool` is macOS-hosted and `xcross` installs via `python3 -m pip`.
+`xtool` is macOS-hosted and `xcross` installs via `python3 -m pip`. The
+**Presets** option installs ready-made stacks (Standard C/C++, Clang/LLVM,
+Minimal, iOS cross-build, Compiler caches) with "install missing only" or
+"install/verify all" plus preset config defaults.
 
 ### Desktop environments
 

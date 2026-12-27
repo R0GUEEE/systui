@@ -61,6 +61,15 @@ XTOOL_SWIFT_PATH|Swift toolchain path|
 XTOOL_IOS_SDK|iOS SDK path|
 '
 
+# Presets: tag|title|description|tools|config defaults (key=value,space separated)
+SYSTUI_BT_PRESETS='
+c-cpp|Standard C/C++ toolchain|make, cmake, ninja, meson, GCC, pkg-config, Autotools, source tools|make cmake ninja meson gcc pkg-config autotools source-tools|BT_JOBS=1
+llvm|Clang/LLVM toolchain|Clang, make, ninja, meson, CMake, pkg-config, source tools|clang make ninja meson cmake pkg-config source-tools|CC=clang CXX=clang++
+minimal|Minimal build stack|make, GCC, pkg-config and source tools|make gcc pkg-config source-tools|
+ios|iOS cross-build tools|xcross plus source tools and LLVM|xcross source-tools clang|
+caches|Compiler caches|ccache and sccache|ccache sccache|RUSTC_WRAPPER=sccache
+'
+
 systui_bt_family() {
     case "${PM:-}" in
         apk) printf 'apk' ;; pacman) printf 'pacman' ;;
@@ -287,6 +296,87 @@ systui_bt_remove_one() {
     esac
 }
 
+# --- presets ------------------------------------------------------------------
+
+# Collect native packages for a preset. Sets SYSTUI_BT_OUT and SYSTUI_BT_TOOLS.
+systui_bt_preset_pkgs() { # <preset-tag>
+    local row='' tag out='' p
+    while IFS='|' read -r t title desc tools defaults; do
+        [ "$t" = "$1" ] && { row=$1; SYSTUI_BT_TOOLS=$tools; break; }
+    done <<EOF
+$SYSTUI_BT_PRESETS
+EOF
+    [ -n "$row" ] || return 1
+    for tag in $SYSTUI_BT_TOOLS; do
+        case "$tag" in
+            xcross|xtool) continue ;;
+            *) systui_bt_pkgs_of "$tag" || continue
+               out="$out $SYSTUI_BT_OUT" ;;
+        esac
+    done
+    # Deduplicate while preserving order (pure bash).
+    local -a seen=()
+    local -a uniq=()
+    # shellcheck disable=SC2206
+    seen=($out)
+    for p in "${seen[@]}"; do
+        case " ${uniq[*]} " in *" $p "*) continue ;; esac
+        uniq+=("$p")
+    done
+    SYSTUI_BT_OUT=${uniq[*]}
+    return 0
+}
+
+systui_bt_preset_missing() { # <preset-tag> -> missing native packages in SYSTUI_BT_OUT
+    local all='' p='' missing_pkgs=''
+    systui_bt_preset_pkgs "$1" || return 1
+    all=$SYSTUI_BT_OUT
+    for p in $all; do
+        is_pkg_installed "$p" || missing_pkgs="$missing_pkgs $p"
+    done
+    SYSTUI_BT_OUT=${missing_pkgs# }
+}
+
+systui_bt_preset_install() { # <preset-tag> <missing|all>
+    local mode="$2" pkgs='' pair key val
+    local -a args=()
+    if [ "$mode" = missing ]; then
+        systui_bt_preset_missing "$1" || return 1
+        pkgs=$SYSTUI_BT_OUT
+    else
+        systui_bt_preset_pkgs "$1" || return 1
+        pkgs=$SYSTUI_BT_OUT
+    fi
+    if declare -F local_pkg_map >/dev/null 2>&1; then
+        pkgs=$(local_pkg_map "$pkgs")
+    fi
+    read -ra args <<< "$pkgs"
+    if ((${#args[@]})); then
+        pm_install "${args[@]}" || return 1
+    else
+        printf 'All packages in this preset are already installed.\n'
+    fi
+    local defaults=''
+    while IFS='|' read -r t title desc tools defs; do
+        [ "$t" = "$1" ] && { defaults=$defs; break; }
+    done <<EOF
+$SYSTUI_BT_PRESETS
+EOF
+    if [ -n "$defaults" ]; then
+        for pair in $defaults; do
+            key=${pair%%=*}; val=${pair#*=}
+            systui_bt_config_set "$key" "$val" || true
+        done
+    fi
+    local tag
+    for tag in $SYSTUI_BT_TOOLS; do
+        case "$tag" in
+            xcross|xtool)
+                tui_yesno "Install $tag" "Install $tag as part of this preset?" && systui_bt_install_one "$tag" ;;
+        esac
+    done
+}
+
 # --- menus -------------------------------------------------------------------
 
 systui_bt_report() { # <file>
@@ -333,6 +423,7 @@ menu_build_utilities() {
         msg="Package manager: ${PM:-unknown}  ·  Tools: $(systui_bt_count_installed)/$(systui_bt_count_total) installed"
         tui_capture_menu c tui_menu_no_tags "Build Utilities" \
             "$msg$(tui_hint_line Open)" \
+            presets      "Install a ready-made build toolchain preset" \
             install      "Install multiple build tools (SPACE to select)" \
             tools        "Manage an individual build tool" \
             config       "Configure global build settings" \
@@ -340,6 +431,7 @@ menu_build_utilities() {
             status       "Show all tools, packages and settings" \
             back         "Back to System Configuration"
         case "$c" in
+            presets) menu_build_utilities_presets ;;
             install) menu_build_utilities_install ;;
             tools) menu_build_utilities_list ;;
             config) systui_bt_config_menu ;;
@@ -533,6 +625,45 @@ $SYSTUI_BT_CATALOG
 EOF
                 tui_msg "Dependencies" "Dependency check complete." ;;
             back|'') return 0 ;;
+        esac
+    done
+}
+
+menu_build_utilities_presets() {
+    local c tag title desc tools defs missing_pkgs='' all_pkgs=''
+    while true; do
+        local -a opts=()
+        while IFS='|' read -r tag title desc tools defs; do
+            [ -n "$tag" ] || continue
+            systui_bt_preset_missing "$tag" || continue
+            opts+=("$tag" "$title — $desc")
+        done <<EOF
+$SYSTUI_BT_PRESETS
+EOF
+        opts+=(back "Back")
+        c=$(tui_menu_no_tags "Build toolchain presets" "One-click stacks with dependency and config setup:" "${opts[@]}") || return 0
+        case "$c" in
+            back|'') return 0 ;;
+        esac
+        local sel=$c
+        # Show the preset and ask which mode to run.
+        title=''; desc=''; tools=''; defs=''
+        while IFS='|' read -r t a b d e; do
+            [ "$t" = "$sel" ] && { title=$a; desc=$b; tools=$d; defs=$e; }
+        done <<EOF
+$SYSTUI_BT_PRESETS
+EOF
+        systui_bt_preset_pkgs "$sel" || continue
+        all_pkgs=$SYSTUI_BT_OUT
+        systui_bt_preset_missing "$sel" || continue
+        missing_pkgs=$SYSTUI_BT_OUT
+        c=$(tui_menu_no_tags "$title" "$desc\n\nTools: $tools\nPackages: $all_pkgs\nMissing: ${missing_pkgs:-none}\nConfig defaults: ${defs:-none}" \
+            only-missing "Install missing packages only" \
+            all-packages "Install / verify all packages" \
+            back         "Back") || continue
+        case "$c" in
+            only-missing) systui_bt_preset_install "$sel" missing ;;
+            all-packages) systui_bt_preset_install "$sel" all ;;
         esac
     done
 }

@@ -5,6 +5,20 @@ All notable changes to systui. The version shown in the TUI, `install.sh
 --version`, the man page and the iOS companion app all come from
 `src/VERSION` + `project.yml`; a release tag must match it.
 
+## 1.39.0 — 2026-12-26
+
+### Build utilities — toolchain presets
+
+- **New Presets option** in System Configuration → Build utilities with five
+  stacks: Standard C/C++, Clang/LLVM, Minimal, iOS cross-build, and Compiler
+  caches. Each preset shows its tools, native packages, missing packages and
+  config defaults, and supports "Install missing packages only" or
+  "Install / verify all packages".
+- Preset installation applies associated defaults (e.g. `CC=clang` for LLVM,
+  `BT_JOBS=1` for C/C++) and offers optional pip/host-only tools.
+- **Tests:** preset package collection, missing-only install and config
+  defaults added to `tests/test-build-utilities.sh`; menu audit clean.
+
 ## 1.38.0 — 2026-12-26
 
 ### System Configuration — Build utilities

@@ -101,4 +101,25 @@ grep -Fq 'menu_build_utilities' "$ROOT/src/features/101-menu-consolidation.sh" |
 grep -Fqx '137-build-utilities.sh' "$ROOT/src/features/.load-order" || fail 'manifest missing'
 ok 'status report and System Configuration wiring'
 
+# Presets: catalogue, package collection, missing detection, targeted install
+for tag in c-cpp llvm minimal ios caches; do
+    row=$(awk -F'|' -v t="$tag" '$1==t' <<< "$SYSTUI_BT_PRESETS")
+    [ -n "$row" ] || fail "missing preset $tag"
+done
+systui_bt_preset_pkgs c-cpp
+case " $SYSTUI_BT_OUT " in *' make '*|*' cmake '*|*' ninja-build '*|*' gcc '*) ;; *) fail "c-cpp preset packages: $SYSTUI_BT_OUT" ;; esac
+printf 'make
+build-essential
+' > "$tmp/pkgs"
+: > "$tmp/installed"
+systui_bt_preset_install c-cpp missing
+grep -q 'cmake' "$tmp/installed" || fail 'preset did not install missing cmake'
+! grep -qE '(^| )make( |$)' "$tmp/installed" || fail 'preset reinstalled make'
+[ "$(systui_bt_config_get BT_JOBS)" = 1 ] || fail 'preset config default not applied'
+systui_bt_preset_install llvm all
+grep -q 'clang' "$tmp/installed" || fail 'llvm preset did not install clang'
+[ "$(systui_bt_config_get CC)" = clang ] || fail 'llvm preset did not set CC'
+grep -Fq 'presets      "Install a ready-made build toolchain preset"' "$ROOT/src/features/137-build-utilities.sh" || fail 'presets menu entry missing'
+ok 'presets install missing packages and apply defaults'
+
 printf 'build utilities: all checks passed\n'
