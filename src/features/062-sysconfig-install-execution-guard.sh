@@ -157,9 +157,11 @@ run_cmd() {
 
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ] || [ "$rc" -eq 143 ]; then
         log "TIMEOUT ($rc): $desc"
+        [ "${SYSTUI_SMART_QUIET_FAIL:-0}" != 1 ] || return "$rc"
         tui_msg "Timed out" "$desc stopped after reaching the ${timeout_s}s safety limit.\n\nSee $LOGFILE"
     else
         log "FAILED ($rc): $desc"
+        [ "${SYSTUI_SMART_QUIET_FAIL:-0}" != 1 ] || return "$rc"
         tui_msg "Command failed" "$desc (status $rc)\n\nThe verbose output was saved to $LOGFILE"
     fi
     return "$rc"

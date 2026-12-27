@@ -1,0 +1,753 @@
+# shellcheck shell=bash
+###############################################################################
+# SMART ADJUSTABLE TOOLS — automatic failure classification and repair
+#
+# Every tool in systui runs its commands through run_cmd. This layer wraps the
+# final run_cmd definition so a failed command is classified against a rule
+# table, a conservative fix is issued automatically, and the command is retried.
+# Every tool can be tuned individually through its description slug (or an
+# explicit SYSTUI_SMART_TAG set before calling run_cmd).
+#
+# Settings (in $(systui_config_dir)/config; env overrides in uppercase):
+#   smart_mode=auto|ask|off                    SYSTUI_SMART_MODE
+#   smart_retries=0..5                         SYSTUI_SMART_RETRIES
+#   smart_scope=all|install|network|rootfs     SYSTUI_SMART_SCOPE
+#   smart_rules=rule1,rule2,...                SYSTUI_SMART_RULES
+#   smart_notify=0|1                           SYSTUI_SMART_NOTIFY
+#   smart_log=0|1                              SYSTUI_SMART_LOG
+#   smart_backoff=seconds                      SYSTUI_SMART_BACKOFF
+#   smart_tool.<slug>=auto|ask|off             SYSTUI_SMART_MODE / SYSTUI_SMART_TAG
+#   smart_tool_retries.<slug>=0..5             SYSTUI_SMART_RETRIES
+#
+# All fixes are idempotent and guarded; no rule touches a resource held by a
+# live process, and the original failing command's status is always preserved
+# when a fix cannot be applied or does not resolve the problem.
+###############################################################################
+
+if ! declare -F systui_config_dir >/dev/null 2>&1; then
+    systui_config_dir() {
+        if [ -n "${SYSTUI_CONFIG_DIR:-}" ]; then
+            printf '%s\n' "$SYSTUI_CONFIG_DIR"
+        elif [ "$(id -u)" -eq 0 ]; then
+            printf '%s\n' /etc/systui
+        else
+            printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/systui"
+        fi
+    }
+fi
+
+# Builtin-only config lookup: no awk/sed fork on the failure path.
+systui_smart_cfg() { # <key> [default]
+    local file line
+    file="$(systui_config_dir)/config"
+    [ -f "$file" ] || { printf '%s\n' "${2:-}"; return 0; }
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "$1="*) printf '%s\n' "${line#*=}"; return 0 ;;
+        esac
+    done < "$file"
+    printf '%s\n' "${2:-}"
+}
+
+systui_smart_slug() { # <description>
+    local slug="${1,,}"
+    slug=${slug//[^a-z0-9]/-}
+    while [[ "$slug" == *--* ]]; do slug=${slug//--/-}; done
+    slug=${slug#-}; slug=${slug%-}
+    printf '%s\n' "${slug:-tool}"
+}
+
+systui_smart_rule_ids() {
+    printf '%s\n' 'lock,index,missing_cmd,network,perms,timeout,disk,dpkg,broken_pkg,service,transient'
+}
+
+systui_smart_whole_number() { # <value> <min> <max> <default>
+    local v="$1" lo="$2" hi="$3" def="$4"
+    case "$v" in ''|*[!0-9]*) printf '%s\n' "$def"; return 0 ;; esac
+    [ "$v" -ge "$lo" ] 2>/dev/null || v="$lo"
+    [ "$v" -le "$hi" ] 2>/dev/null || v="$hi"
+    printf '%s\n' "$v"
+}
+
+systui_smart_mode_for() { # <slug>
+    local mode
+    mode="${SYSTUI_SMART_MODE:-}"
+    [ -n "$mode" ] || mode=$(systui_smart_cfg "smart_tool.$1")
+    [ -n "$mode" ] || mode="${SYSTUI_SMART_MODE_GLOBAL:-$(systui_smart_cfg smart_mode auto)}"
+    case "$mode" in auto|ask|off) printf '%s\n' "$mode" ;; *) printf 'auto\n' ;; esac
+}
+
+systui_smart_retries_for() { # <slug>
+    local n="${SYSTUI_SMART_RETRIES:-}"
+    [ -n "$n" ] || n=$(systui_smart_cfg "smart_tool_retries.$1")
+    [ -n "$n" ] || n=$(systui_smart_cfg smart_retries 2)
+    systui_smart_whole_number "$n" 0 5 2
+}
+
+systui_smart_scope_for() {
+    local scope="${SYSTUI_SMART_SCOPE:-$(systui_smart_cfg smart_scope all)}"
+    case "$scope" in all|install|network|rootfs) printf '%s\n' "$scope" ;; *) printf 'all\n' ;; esac
+}
+
+systui_smart_backoff() {
+    systui_smart_whole_number "${SYSTUI_SMART_BACKOFF:-$(systui_smart_cfg smart_backoff 2)}" 0 30 2
+}
+
+systui_smart_enabled() { # <rule-id>
+    local list="${SYSTUI_SMART_RULES:-$(systui_smart_cfg smart_rules "$(systui_smart_rule_ids)")}" item
+    local -a items=()
+    case ",${list}," in
+        *,all,*) return 0 ;;
+    esac
+    IFS=, read -r -a items <<< "$list"
+    for item in "${items[@]}"; do
+        [ "${item//[[:space:]]/}" = "$1" ] && return 0
+    done
+    return 1
+}
+
+systui_smart_scope_match() { # <scope> <desc> [argv...]
+    local scope="$1" text
+    shift
+    [ "$scope" = all ] && return 0
+    text="${*,}"
+    text="${text,,}"
+    case "$scope" in
+        install)
+            case "$text" in
+                *install*|*add*|*update*|*upgrade*|*refresh*|*package*|*apt*|*apk*|*pacman*|*dnf*|*yum*|*zypper*|*xbps*|*emerge*|*pip*|*npm*|*cargo*|*brew*|*dep*|*catalogue*) return 0 ;;
+            esac ;;
+        network)
+            case "$text" in
+                *curl*|*wget*|*git*|*download*|*fetch*|*clone*|*network*|*dns*|*ssh*|*sync*|*mirror*|*http*|*url*) return 0 ;;
+            esac ;;
+        rootfs)
+            case "$text" in
+                *rootfs*|*chroot*|*bootstrap*|*mount*|*image*|*archive*|*guest*) return 0 ;;
+            esac ;;
+    esac
+    return 1
+}
+
+systui_smart_log() {
+    [ "${SYSTUI_SMART_LOG:-$(systui_smart_cfg smart_log 1)}" != 0 ] || return 0
+    if declare -F log >/dev/null 2>&1; then
+        log "[smart-fix] $*"
+    else
+        printf '[smart-fix] %s\n' "$*" >&2
+    fi
+}
+
+# Classify a failure using only the command's exit status and its recent log
+# output (lowercased). Prints one rule id, or nothing when no rule matches.
+systui_smart_classify() { # <rc> <desc> <excerpt>
+    local rc="$1" text="${2,,} ${3,,}"
+    case "$rc" in
+        124|137|143) printf 'timeout\n'; return 0 ;;
+    esac
+    case "$text" in
+        *'no space left'*|*'disk quota exceeded'*|*'out of space'*|*enospc*) printf 'disk\n'; return 0 ;;
+        *'dpkg: error'*|*'dpkg was interrupted'*|*'sub-process /usr/bin/dpkg returned an error'*|*'half-installed'*|*'half-configured'*|*'files list file for package'*) printf 'dpkg\n'; return 0 ;;
+        *'could not get lock'*|*'unable to lock'*|*'database is locked'*|*'another instance'*|*'lock-frontend'*|*'db.lck'*|*'waiting for lock'*|*'lock file'*) printf 'lock\n'; return 0 ;;
+        *'broken packages'*|*'unmet dependencies'*|*'dependency problems'*|*'unsatisfiable'*|*'conflicting packages'*|*'could not satisfy dependencies'*) printf 'broken_pkg\n'; return 0 ;;
+        *'unable to locate package'*|*'has no installation candidate'*|*'failed to fetch'*|*'hash sum mismatch'*|*'checksum mismatch'*|*'not valid yet'*|*'404 not found'*|*'no release file'*|*'not signed'*|*'release file'*|*'not found in'*|*'no such package'*) printf 'index\n'; return 0 ;;
+    esac
+    case "$rc" in
+        127) printf 'missing_cmd\n'; return 0 ;;
+    esac
+    case "$text" in
+        *'command not found'*|*'no such file or directory'*|*'not found'*) printf 'missing_cmd\n'; return 0 ;;
+        *'could not resolve host'*|*'temporary failure in name resolution'*|*'connection timed out'*|*'connection refused'*|*'network is unreachable'*|*'ssl certificate problem'*|*'tls handshake'*|*'certificate verify failed'*|*'failed to connect'*|*'unable to resolve host'*|*'getaddrinfo'*|*'curl: (6)'*|*'curl: (7)'*|*'curl: (28)'*) printf 'network\n'; return 0 ;;
+    esac
+    case "$rc" in
+        126) printf 'perms\n'; return 0 ;;
+    esac
+    case "$text" in
+        *'permission denied'*|*'not executable'*|*'operation not permitted'*) printf 'perms\n'; return 0 ;;
+        *'failed to start'*|*'job for '*' failed'*|*'failed with result'*|*'unit '*) printf 'service\n'; return 0 ;;
+    esac
+    printf 'transient\n'
+}
+
+systui_smart_fix_description() { # <rule-id>
+    case "$1" in
+        lock)        printf 'Clear a stale package-manager lock and retry' ;;
+        index)       printf 'Refresh package indexes and retry' ;;
+        missing_cmd) printf 'Install the package that provides the missing command' ;;
+        network)     printf 'Restore DNS/TLS trust defaults and retry with backoff' ;;
+        perms)       printf 'Restore the executable bit on the local script and retry' ;;
+        timeout)     printf 'Retry with a longer execution timeout' ;;
+        disk)        printf 'Clean Systui-owned temporary files and package caches' ;;
+        dpkg)        printf 'Finish interrupted dpkg configuration and repair dependencies' ;;
+        broken_pkg)  printf 'Repair broken package dependencies' ;;
+        service)     printf 'Reload service manager configuration and retry' ;;
+        transient)   printf 'Wait briefly and retry the command once' ;;
+        *)           printf 'Apply automatic recovery' ;;
+    esac
+}
+
+systui_smart_history_file() {
+    printf '%s/smart-fix.log\n' "$(systui_config_dir)"
+}
+
+systui_smart_history_append() { # <desc> <rule> <status:fixed|failed|skipped> [detail]
+    local file detail="${4:-}"
+    file=$(systui_smart_history_file)
+    mkdir -p "$(dirname "$file")" 2>/dev/null || return 0
+    case "$detail" in *'|'*|$'\n'*|*$'\r'*) detail='' ;; esac
+    printf '%s|%s|%s|%s|%s\n' "$(date '+%F %T')" "$1" "$2" "$3" "$detail" >> "$file" 2>/dev/null || return 0
+    # Keep the history bounded with a builtin-only rewrite (no external tail).
+    local -a lines=()
+    local line
+    while IFS= read -r line || [ -n "$line" ]; do
+        lines+=("$line")
+    done < "$file"
+    if [ "${#lines[@]}" -gt 200 ]; then
+        : > "$file" 2>/dev/null || return 0
+        local start=$(( ${#lines[@]} - 200 ))
+        printf '%s\n' "${lines[@]:start}" >> "$file" 2>/dev/null || true
+    fi
+}
+
+systui_smart_notify() { # <message>
+    [ "${SYSTUI_SMART_NOTIFY:-$(systui_smart_cfg smart_notify 1)}" != 0 ] || return 0
+    if [ -t 0 ] && [ -t 1 ] && [ -n "${TERM:-}" ] && \
+       declare -F tui_msg >/dev/null 2>&1 && command -v "${DIALOG:-dialog}" >/dev/null 2>&1; then
+        tui_msg "Smart Auto-Fix" "$1" || true
+    else
+        printf 'smart-fix: %s\n' "$1" >&2
+    fi
+}
+
+# Run a repair command through the underlying runner: logged, quiet on failure,
+# and never re-entering the smart-fix wrapper.
+systui_smart_run_fix() { # <desc> <argv...>
+    SYSTUI_SMART_QUIET_FAIL=1 SYSTUI_SMART_INTERNAL=1 \
+        _systui_base_run_cmd_smart_autofix "$@"
+}
+
+_systui_smart_pm_running() {
+    local f name
+    for f in /proc/[0-9]*/comm; do
+        [ -r "$f" ] || continue
+        IFS= read -r name < "$f" 2>/dev/null || continue
+        case "$name" in
+            apt|apt-get|aptitude|dpkg|apk|pacman|dnf|yum|rpm|zypper|xbps-install|emerge) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+_systui_smart_lock_paths() {
+    case "${PM:-}" in
+        apt)  printf '%s\n' /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock ;;
+        apk)  printf '%s\n' /var/lib/apk/lock /lib/apk/db/lock ;;
+        pacman) printf '%s\n' /var/lib/pacman/db.lck ;;
+        dnf|yum) printf '%s\n' /var/lib/rpm/.rpm.lock /var/cache/dnf/*/lock ;;
+        zypper) printf '%s\n' /var/run/zypp.pid ;;
+        xbps) printf '%s\n' /var/db/xbps/.xbps-install.flock ;;
+        *) return 1 ;;
+    esac
+}
+
+systui_smart_fix_lock() { # <rc> <desc> <excerpt> <argv...>
+    local path age now max_age=${SYSTUI_SMART_LOCK_AGE:-600}
+    if _systui_smart_pm_running; then
+        systui_smart_log 'lock: package manager is active; waiting before retry'
+        sleep 3
+        return 0
+    fi
+    now=$(date +%s)
+    while IFS= read -r path; do
+        [ -e "$path" ] || continue
+        age=$(( now - $(stat -c %Y "$path" 2>/dev/null || printf '%s' "$now") ))
+        if [ "$age" -ge "$max_age" ]; then
+            rm -f -- "$path" 2>/dev/null && systui_smart_log "lock: removed stale lock $path (age ${age}s)"
+        else
+            systui_smart_log "lock: $path is recent (${age}s); waiting before retry"
+            sleep 3
+        fi
+    done < <(_systui_smart_lock_paths)
+    return 0
+}
+
+systui_smart_fix_index() { # <rc> <desc> <excerpt> <argv...>
+    if declare -F systui_pm_refresh_indexes >/dev/null 2>&1; then
+        systui_smart_log 'index: refreshing package indexes'
+        SYSTUI_SMART_QUIET_FAIL=1 SYSTUI_SMART_INTERNAL=1 systui_pm_refresh_indexes
+        return $?
+    fi
+    case "${PM:-}" in
+        apt)  systui_smart_run_fix "Refresh APT indexes" apt-get update ;;
+        apk)  systui_smart_run_fix "Refresh APK indexes" apk update ;;
+        pacman) systui_smart_run_fix "Refresh Pacman databases" pacman -Syu --noconfirm ;;
+        dnf)  systui_smart_run_fix "Refresh DNF metadata" dnf makecache --refresh -y ;;
+        yum)  systui_smart_run_fix "Refresh YUM metadata" yum makecache -y ;;
+        zypper) systui_smart_run_fix "Refresh Zypper repositories" zypper --non-interactive refresh --force ;;
+        xbps) systui_smart_run_fix "Refresh XBPS repositories" xbps-install -S ;;
+        emerge) systui_smart_run_fix "Sync Portage repositories" emerge --sync ;;
+        *) return 1 ;;
+    esac
+}
+
+_systui_smart_package_for_command() { # <cmd>
+    local cmd="$1" entry deb alpine arch fedora
+    case "$cmd" in
+        sshd) printf 'openssh-server\n'; return 0 ;;
+        ss|ip) printf 'iproute2\n'; return 0 ;;
+        systemctl|journalctl) printf 'systemd\n'; return 0 ;;
+        ssh-keygen|ssh) printf 'openssh-client\n'; return 0 ;;
+        unzip) printf 'unzip\n'; return 0 ;;
+        tar|gzip|bzip2|xz|curl|wget|git|jq|make|python3|perl|rsync|tmux|vim|nano|dialog|openssl) printf '%s\n' "$cmd"; return 0 ;;
+    esac
+    if declare -F systui_map_package_name >/dev/null 2>&1; then
+        systui_map_package_name "$cmd" && return 0
+    fi
+    entry="${PKG_MAP[$cmd]:-}"
+    [ -n "$entry" ] || return 1
+    read -r deb alpine arch fedora <<< "$entry"
+    case "${PM:-}" in
+        apt)  printf '%s\n' "$deb" ;;
+        apk)  printf '%s\n' "$alpine" ;;
+        pacman) printf '%s\n' "$arch" ;;
+        dnf|yum|zypper) printf '%s\n' "$fedora" ;;
+        *) printf '%s\n' "$deb" ;;
+    esac
+}
+
+systui_smart_fix_missing_cmd() { # <rc> <desc> <excerpt> <argv...>
+    local cmd pkg
+    shift 3
+    cmd="${1:-}"
+    case "$cmd" in */*|'') return 1 ;; esac
+    command -v "$cmd" >/dev/null 2>&1 && return 0
+    pkg=$(_systui_smart_package_for_command "$cmd") || return 1
+    [ -n "$pkg" ] && [ "$pkg" != SKIP ] || return 1
+    systui_smart_log "missing_cmd: installing '$pkg' for '$cmd'"
+    if declare -F systui_pm_install_batch >/dev/null 2>&1; then
+        SYSTUI_SMART_QUIET_FAIL=1 SYSTUI_SMART_INTERNAL=1 systui_pm_install_batch "$pkg"
+    elif declare -F pm_install >/dev/null 2>&1; then
+        SYSTUI_SMART_QUIET_FAIL=1 SYSTUI_SMART_INTERNAL=1 pm_install "$pkg"
+    else
+        return 1
+    fi
+}
+
+systui_smart_fix_network() { # <rc> <desc> <excerpt> <argv...>
+    local text="${3,,}"
+    case "$text" in
+        *'ssl certificate'*|*'certificate verify failed'*|*'tls handshake'*)
+            if declare -F systui_pm_install_batch >/dev/null 2>&1; then
+                SYSTUI_SMART_QUIET_FAIL=1 SYSTUI_SMART_INTERNAL=1 \
+                    systui_pm_install_batch ca-certificates || true
+            fi
+            if command -v update-ca-certificates >/dev/null 2>&1; then
+                systui_smart_run_fix "Refresh CA certificates" update-ca-certificates --fresh || true
+            fi ;;
+        *'could not resolve host'*|*'name resolution'*|*'unable to resolve host'*|*getaddrinfo*)
+            if [ -f /etc/resolv.conf ] && [ -w /etc/resolv.conf ] && \
+               ! grep -q '^[[:space:]]*nameserver' /etc/resolv.conf 2>/dev/null; then
+                printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' >> /etc/resolv.conf 2>/dev/null && \
+                    systui_smart_log 'network: added fallback nameservers to /etc/resolv.conf'
+            fi ;;
+    esac
+    sleep "$(systui_smart_backoff)"
+    return 0
+}
+
+systui_smart_fix_perms() { # <rc> <desc> <excerpt> <argv...>
+    local target
+    shift 3
+    target="${1:-}"
+    case "$target" in
+        ''|/*etc/*|/usr/*|/bin/*|/sbin/*|/lib/*|/lib64/*|/boot/*|/*..*/*) return 1 ;;
+    esac
+    [ -f "$target" ] && [ ! -x "$target" ] || return 1
+    chmod +x -- "$target" 2>/dev/null && \
+        systui_smart_log "perms: restored executable bit on $target"
+}
+
+systui_smart_fix_timeout() { # <rc> <desc> <excerpt> <argv...>
+    local current
+    current=$(systui_smart_whole_number "${SYSTUI_INSTALL_TIMEOUT:-2700}" 60 7200 2700)
+    SYSTUI_SMART_RETRY_TIMEOUT=$(systui_smart_whole_number "$(( current + current / 2 ))" 60 7200 2700)
+    systui_smart_log "timeout: retrying with ${SYSTUI_SMART_RETRY_TIMEOUT}s limit"
+    return 0
+}
+
+systui_smart_fix_disk() { # <rc> <desc> <excerpt> <argv...>
+    local dir
+    for dir in "${SYSTUI_TMP_ROOT:-${TMPDIR:-/tmp}}"/systui.*; do
+        [ -d "$dir" ] || continue
+        [ "$dir" = "${SYSTUI_TMP:-}" ] && continue
+        [ -f "$dir/.systui-owned" ] || continue
+        rm -rf -- "$dir" 2>/dev/null && systui_smart_log "disk: cleaned stale workspace $dir"
+    done
+    if [ -n "${LOGFILE:-}" ] && [ -f "${LOGFILE}.1" ]; then
+        : > "${LOGFILE}.1" 2>/dev/null && systui_smart_log 'disk: cleared rotated log'
+    fi
+    case "${PM:-}" in
+        apt)  systui_smart_run_fix "Clean APT cache" apt-get clean || true ;;
+        apk)  systui_smart_run_fix "Clean APK cache" apk cache clean || true ;;
+        pacman) systui_smart_run_fix "Clean Pacman cache" pacman -Sc --noconfirm || true ;;
+    esac
+    return 0
+}
+
+systui_smart_fix_dpkg() { # <rc> <desc> <excerpt> <argv...>
+    [ "${PM:-}" = apt ] || return 1
+    systui_smart_run_fix "Configure interrupted dpkg packages" dpkg --configure -a || return 1
+    systui_smart_run_fix "Repair APT dependencies" apt-get -f install -y
+}
+
+systui_smart_fix_broken_pkg() { # <rc> <desc> <excerpt> <argv...>
+    case "${PM:-}" in
+        apt)  systui_smart_run_fix "Repair APT dependencies" apt-get -f install -y ;;
+        apk)  systui_smart_run_fix "Repair APK dependencies" apk fix ;;
+        pacman) systui_smart_run_fix "Reinstall Pacman packages with missing dependencies" bash -c 'mapfile -t p < <(pacman -Qqtt); [ ${#p[@]} -eq 0 ] || pacman -S --noconfirm "${p[@]}"' ;;
+        dnf)  systui_smart_run_fix "Repair DNF dependencies" dnf install --best --allowerasing -y ;;
+        yum)  systui_smart_run_fix "Repair YUM dependencies" yum check ;;
+        zypper) systui_smart_run_fix "Repair Zypper dependencies" zypper --non-interactive verify ;;
+        *) return 1 ;;
+    esac
+}
+
+systui_smart_fix_service() { # <rc> <desc> <excerpt> <argv...>
+    if declare -F systui_detect_init >/dev/null 2>&1; then
+        case "${SYSTUI_INIT_PROVIDER:-${INIT:-}}" in
+            systemd) systui_smart_run_fix "Reload systemd manager configuration" systemctl daemon-reload ;;
+            openrc)  systui_smart_run_fix "Refresh OpenRC service state" rc-service --list >/dev/null ;;
+            *) return 1 ;;
+        esac
+    else
+        command -v systemctl >/dev/null 2>&1 || return 1
+        systui_smart_run_fix "Reload systemd manager configuration" systemctl daemon-reload
+    fi
+}
+
+systui_smart_fix_transient() { # <rc> <desc> <excerpt> <argv...>
+    sleep "$(systui_smart_backoff)"
+    return 0
+}
+
+systui_smart_apply_fix() { # <rule> <rc> <desc> <excerpt> <argv...>
+    local rule="$1" fn="systui_smart_fix_$1"
+    shift
+    declare -F "$fn" >/dev/null 2>&1 || return 1
+    "$fn" "$@"
+}
+
+# The single wrapping point: everything that runs through run_cmd becomes a
+# smart, adjustable tool. The previous implementation (install guard runner)
+# is preserved so its timeouts and noninteractive environment stay intact.
+if declare -F run_cmd >/dev/null 2>&1 && ! declare -F _systui_base_run_cmd_smart_autofix >/dev/null 2>&1; then
+    _systui_smart_run_cmd_def=$(declare -f run_cmd)
+    _systui_smart_run_cmd_def=${_systui_smart_run_cmd_def/#run_cmd ()/_systui_base_run_cmd_smart_autofix ()}
+    _systui_smart_run_cmd_def=${_systui_smart_run_cmd_def/#run_cmd()/_systui_base_run_cmd_smart_autofix()}
+    eval "$_systui_smart_run_cmd_def"
+    unset _systui_smart_run_cmd_def
+fi
+
+systui_smart_excerpt() { # <byte-offset>
+    local logfile="${LOGFILE:-}" start="$1"
+    [ -f "$logfile" ] || return 0
+    tail -c "+$((start + 1))" "$logfile" 2>/dev/null | tail -c 16384
+}
+
+systui_smart_save_last() { # <rc> <desc> <rule>
+    local dir="${SYSTUI_TMP:-${TMPDIR:-/tmp}}"
+    [ -d "$dir" ] || return 0
+    printf '%s|%s|%s\n' "$1" "$2" "$3" > "$dir/smart-fix-last" 2>/dev/null || true
+}
+
+systui_smart_report_failure() { # <desc> <rc> <rule>
+    local desc="$1" rc="$2" rule="$3"
+    if declare -F log >/dev/null 2>&1; then
+        log "FAILED ($rc) after smart auto-fix${rule:+ [rule=$rule]}: $desc"
+    fi
+    if [ "${SYSTUI_TUI_PROGRESS:-1}" = 1 ] && [ -t 0 ] && [ -t 1 ] && [ -n "${TERM:-}" ] && \
+       declare -F tui_msg >/dev/null 2>&1 && command -v "${DIALOG:-dialog}" >/dev/null 2>&1; then
+        tui_msg "Command failed" "$desc (status $rc)\n\nSmart auto-fix could not repair this failure${rule:+ (rule: $rule)}.\n\nThe verbose output was saved to $LOGFILE" || true
+    elif [ -t 0 ]; then
+        read -rp "FAILED ($rc): $desc — see $LOGFILE  (press Enter)" _ || true
+    else
+        printf 'FAILED (%s): %s — see %s\n' "$rc" "$desc" "${LOGFILE:-unknown}" >&2
+    fi
+}
+
+run_cmd() {
+    local desc="${1:-}" rc=0 start=0 excerpt rule fix_desc fix_rc round mode retries scope
+    local had_errexit=0 applied_rule='' slug
+    case $- in *e*) had_errexit=1 ;; esac
+
+    # Fixes and their retries bypass the wrapper so no rule can recurse.
+    if [ "${SYSTUI_SMART_INTERNAL:-0}" = 1 ]; then
+        _systui_base_run_cmd_smart_autofix "$desc" "$@"
+        return $?
+    fi
+
+    slug=$(systui_smart_slug "$desc")
+    mode=$(systui_smart_mode_for "$slug")
+    retries=$(systui_smart_retries_for "$slug")
+    scope=$(systui_smart_scope_for "$slug")
+
+    # When auto-fix is disabled or out of scope, keep the original runner's
+    # behavior and error reporting byte-for-byte.
+    if [ "$mode" = off ] || [ "$retries" -le 0 ] || ! systui_smart_scope_match "$scope" "$desc" "$@"; then
+        _systui_base_run_cmd_smart_autofix "$desc" "$@"
+        return $?
+    fi
+
+    [ -f "${LOGFILE:-}" ] && start=$(wc -c < "$LOGFILE" 2>/dev/null || printf '0')
+    SYSTUI_SMART_QUIET_FAIL=1 _systui_base_run_cmd_smart_autofix "$desc" "$@"
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+        [ "$had_errexit" = 1 ] && set -e || set +e
+        return 0
+    fi
+    systui_smart_save_last "$rc" "$desc" ''
+
+    set +e
+    for ((round=1; round<=retries; round++)); do
+        excerpt=$(systui_smart_excerpt "$start")
+        rule=$(systui_smart_classify "$rc" "$desc" "$excerpt")
+        [ -n "$rule" ] || break
+        systui_smart_enabled "$rule" || break
+        [ "$rule" != "$applied_rule" ] || break
+        fix_desc=$(systui_smart_fix_description "$rule")
+
+        if [ "$mode" = ask ]; then
+            if ! tui_yesno "Smart Auto-Fix" "'$desc' failed (status $rc).\n\nDetected: $rule\nProposed fix: $fix_desc\n\nApply the fix and retry?"; then
+                systui_smart_log "ask: fix declined for '$desc' ($rule)"
+                systui_smart_history_append "$desc" "$rule" skipped
+                break
+            fi
+        fi
+
+        systui_smart_log "applying '$rule' for '$desc' (status $rc)"
+        SYSTUI_SMART_RETRY_TIMEOUT=''
+        SYSTUI_SMART_INTERNAL=1 systui_smart_apply_fix "$rule" "$rc" "$desc" "$excerpt" "$@"
+        fix_rc=$?
+        if [ "$fix_rc" -ne 0 ]; then
+            systui_smart_log "fix '$rule' failed (status $fix_rc) for '$desc'"
+            systui_smart_history_append "$desc" "$rule" failed "fix status $fix_rc"
+            applied_rule="$rule"
+            break
+        fi
+
+        [ -f "${LOGFILE:-}" ] && start=$(wc -c < "$LOGFILE" 2>/dev/null || printf '0')
+        if [ -n "${SYSTUI_SMART_RETRY_TIMEOUT:-}" ]; then
+            SYSTUI_INSTALL_TIMEOUT="$SYSTUI_SMART_RETRY_TIMEOUT" \
+            SYSTUI_SMART_QUIET_FAIL=1 SYSTUI_SMART_INTERNAL=1 \
+                _systui_base_run_cmd_smart_autofix "$desc" "$@"
+        else
+            SYSTUI_SMART_QUIET_FAIL=1 SYSTUI_SMART_INTERNAL=1 \
+                _systui_base_run_cmd_smart_autofix "$desc" "$@"
+        fi
+        rc=$?
+        if [ "$rc" -eq 0 ]; then
+            systui_smart_log "fixed '$desc' with rule '$rule' on retry $round"
+            systui_smart_history_append "$desc" "$rule" fixed "retry $round"
+            systui_smart_save_last 0 "$desc" "$rule"
+            systui_smart_notify "Repaired '$desc' automatically.\n\nFix: $fix_desc"
+            break
+        fi
+        applied_rule="$rule"
+        systui_smart_log "retry $round failed ($rc) for '$desc' (rule $rule)"
+    done
+
+    systui_smart_save_last "$rc" "$desc" "${rule:-}"
+    if [ "$rc" -ne 0 ]; then
+        systui_smart_history_append "$desc" "${rule:-transient}" failed "status $rc"
+        systui_smart_report_failure "$desc" "$rc" "${rule:-}"
+    fi
+    [ "$had_errexit" = 1 ] && set -e || set +e
+    return "$rc"
+}
+
+export -n -f run_cmd 2>/dev/null || true
+
+###############################################################################
+# ADJUSTABLE SMART TOOL SETTINGS (TUI)
+###############################################################################
+
+systui_smart_status_report() { # <output-file>
+    local out="$1" file rule history_file slug mode retries scope rules notify log
+    slug=$(systui_smart_slug "${SYSTUI_SMART_TAG:-all tools}")
+    mode=$(systui_smart_mode_for "$slug")
+    retries=$(systui_smart_retries_for "$slug")
+    scope=$(systui_smart_scope_for "$slug")
+    rules="${SYSTUI_SMART_RULES:-$(systui_smart_cfg smart_rules "$(systui_smart_rule_ids)")}"
+    notify="${SYSTUI_SMART_NOTIFY:-$(systui_smart_cfg smart_notify 1)}"
+    log="${SYSTUI_SMART_LOG:-$(systui_smart_cfg smart_log 1)}"
+    {
+        printf 'SMART ADJUSTABLE TOOLS — CURRENT SETTINGS\n'
+        printf 'Generated: %s\n\n' "$(date '+%F %T')"
+        printf 'Mode:            %s (auto | ask | off)\n' "$mode"
+        printf 'Max fix rounds:  %s\n' "$retries"
+        printf 'Scope:           %s (all | install | network | rootfs)\n' "$scope"
+        printf 'Enabled rules:   %s\n' "$rules"
+        printf 'Notifications:   %s\n' "$notify"
+        printf 'Fix logging:     %s\n' "$log"
+        printf 'Backoff:         %ss\n' "$(systui_smart_backoff)"
+        printf 'Config file:     %s\n' "$(systui_config_file)"
+        printf '\nRULES\n'
+        for rule in $(systui_smart_rule_ids | tr ',' ' '); do
+            printf '  %-12s %s  %s\n' "$rule" \
+                "$(systui_smart_enabled "$rule" && echo on || echo off)" \
+                "$(systui_smart_fix_description "$rule")"
+        done
+        file="${SYSTUI_TMP:-/tmp}/smart-fix-last"
+        if [ -f "$file" ]; then
+            printf '\nLAST FAILURE\n'
+            printf '  %s\n' "$(cat -- "$file" 2>/dev/null)"
+        fi
+        history_file=$(systui_smart_history_file)
+        if [ -f "$history_file" ]; then
+            printf '\nRECENT AUTOMATIC FIXES (newest last, max 200)\n'
+            tail -n 20 -- "$history_file" 2>/dev/null
+        fi
+    } > "$out"
+}
+
+systui_smart_diagnose_last() {
+    local file="${SYSTUI_TMP:-/tmp}/smart-fix-last" rc desc rule excerpt out
+    out="${SYSTUI_TMP:-/tmp}/smart-fix-diagnose"
+    if [ ! -f "$file" ]; then
+        tui_msg "Smart Auto-Fix" "No failed command has been recorded in this session yet."
+        return 0
+    fi
+    IFS='|' read -r rc desc rule < "$file"
+    excerpt=$(systui_smart_excerpt 0)
+    rule=$(systui_smart_classify "$rc" "$desc" "$excerpt")
+    {
+        printf 'Last failed tool: %s (status %s)\n' "$desc" "$rc"
+        printf 'Detected rule:    %s\n' "$rule"
+        printf 'Rule enabled:     %s\n' "$(systui_smart_enabled "$rule" && echo yes || echo no)"
+        printf 'Proposed fix:     %s\n\n' "$(systui_smart_fix_description "$rule")"
+        printf 'Recent log output:\n'
+        printf '%s\n' "$excerpt" | tail -n 30
+    } > "$out"
+    tui_text "Smart Auto-Fix Diagnosis" "$out"
+}
+
+systui_smart_tool_choices() {
+    local history_file line slug
+    history_file=$(systui_smart_history_file)
+    printf 'all|All tools (global default)\n'
+    [ -f "$history_file" ] || return 0
+    while IFS='|' read -r _ desc _ _ _; do
+        [ -n "${desc:-}" ] || continue
+        slug=$(systui_smart_slug "$desc")
+        printf '%s|%s\n' "$slug" "$desc"
+    done < "$history_file" | sort -u
+}
+
+systui_smart_settings_menu() {
+    local val choice mode
+    while true; do
+        mode=$(systui_smart_mode_for "$(systui_smart_slug 'all tools')")
+        choice=$(tui_menu "Smart Tools Settings" \
+            "Auto-fix mode: $mode  ·  retries: $(systui_smart_retries_for "$(systui_smart_slug 'all tools')")  ·  scope: $(systui_smart_scope_for)\n\nEvery tool executes through the smart runner.$(tui_hint_line Change)" \
+            mode   "Auto-fix mode — auto apply, ask, or off" \
+            retry  "Number of automatic fix rounds (0-5)" \
+            scope  "Which tools are covered" \
+            rules  "Enable/disable individual repair rules" \
+            tool   "Adjust a single tool" \
+            notify "Toggle fix notifications" \
+            back   "Back") || return 0
+        case "$choice" in
+            mode)
+                val=$(tui_radio "Smart Auto-Fix Mode" "Choose how failures are handled:" \
+                    auto "Apply a matching fix automatically" "${mode:-auto}" \
+                    ask  "Ask before applying a fix" "$([ "$mode" = ask ] && echo on || echo off)" \
+                    off  "Never apply automatic fixes" "$([ "$mode" = off ] && echo on || echo off)") || continue
+                [ -n "$val" ] || continue
+                set_config smart_mode "$val" || tui_msg "Error" "Could not write config."
+                ;;
+            retry)
+                val=$(tui_input "Fix Rounds" "Maximum fix-and-retry rounds (0-5):" \
+                    "$(systui_smart_retries_for "$(systui_smart_slug 'all tools')")") || continue
+                val=$(systui_smart_whole_number "$val" 0 5 2)
+                set_config smart_retries "$val" || tui_msg "Error" "Could not write config."
+                ;;
+            scope)
+                val=$(tui_radio "Auto-Fix Scope" "Limit which kinds of tools may auto-repair:" \
+                    all     "Every tool" "$([ "$(systui_smart_scope_for)" = all ] && echo on || echo off)" \
+                    install "Package installation and updates" "$([ "$(systui_smart_scope_for)" = install ] && echo on || echo off)" \
+                    network "Downloads, network and repository tools" "$([ "$(systui_smart_scope_for)" = network ] && echo on || echo off)" \
+                    rootfs  "Rootfs build and management tools" "$([ "$(systui_smart_scope_for)" = rootfs ] && echo on || echo off)") || continue
+                [ -n "$val" ] || continue
+                set_config smart_scope "$val" || tui_msg "Error" "Could not write config."
+                ;;
+            rules)
+                local -a rule_opts=() rule
+                for rule in $(systui_smart_rule_ids | tr ',' ' '); do
+                    rule_opts+=("$rule" "$(systui_smart_fix_description "$rule")" \
+                        "$([ "$(systui_smart_enabled "$rule" && echo on || echo off)" = on ] && echo on || echo off)")
+                done
+                val=$(tui_check "Repair Rules" "SPACE toggles a rule; ENTER saves:" "${rule_opts[@]}") || continue
+                val=${val//\"/}; val=${val//$'\n'/ }
+                [ -n "${val//[[:space:]]/}" ] || { tui_msg "Repair Rules" "At least one rule must stay enabled."; continue; }
+                set_config smart_rules "${val// /,}" || tui_msg "Error" "Could not write config."
+                ;;
+            tool)
+                local -a tool_opts=() line slug label
+                while IFS='|' read -r slug label; do
+                    tool_opts+=("$slug" "$label")
+                done < <(systui_smart_tool_choices)
+                choice=$(tui_menu_no_tags "Adjust One Tool" "Pick a tool to tune individually:" "${tool_opts[@]}") || continue
+                [ -n "$choice" ] || continue
+                if [ "$choice" = all ]; then
+                    tui_msg "Adjust One Tool" "Use the Mode / Rounds options for the global default."
+                    continue
+                fi
+                val=$(tui_radio "Tool Mode: $choice" "Override auto-fix for this tool:" \
+                    inherit "Use global setting" "$([ -z "$(systui_smart_cfg "smart_tool.$choice")" ] && echo on || echo off)" \
+                    auto    "Always auto-fix" "$([ "$(systui_smart_cfg "smart_tool.$choice")" = auto ] && echo on || echo off)" \
+                    ask     "Ask before fixing" "$([ "$(systui_smart_cfg "smart_tool.$choice")" = ask ] && echo on || echo off)" \
+                    off     "Never auto-fix this tool" "$([ "$(systui_smart_cfg "smart_tool.$choice")" = off ] && echo on || echo off)") || continue
+                [ -n "$val" ] || continue
+                if [ "$val" = inherit ]; then
+                    sed -i "/^smart_tool\.$choice=/d" "$(systui_config_file)" 2>/dev/null || true
+                else
+                    set_config "smart_tool.$choice" "$val" || tui_msg "Error" "Could not write config."
+                fi
+                val=$(tui_input "Tool Fix Rounds: $choice" "Override fix rounds (blank = global):" \
+                    "$(systui_smart_cfg "smart_tool_retries.$choice")") || continue
+                if [ -n "$val" ]; then
+                    set_config "smart_tool_retries.$choice" "$(systui_smart_whole_number "$val" 0 5 2)" || true
+                else
+                    sed -i "/^smart_tool_retries\.$choice=/d" "$(systui_config_file)" 2>/dev/null || true
+                fi
+                ;;
+            notify)
+                local current="${SYSTUI_SMART_NOTIFY:-$(systui_smart_cfg smart_notify 1)}"
+                tui_yesno "Fix Notifications" "Show a short message when a fix succeeds? Currently: $current" && \
+                    set_config smart_notify 1 || set_config smart_notify 0
+                ;;
+            back|'') return 0 ;;
+        esac
+    done
+}
+
+menu_smart_tools() {
+    local choice out
+    while true; do
+        choice=$(tui_menu "Smart Tools" \
+            "Every tool repairs itself when a command fails.$(tui_hint_line Open)" \
+            status   "Settings, rules and recent automatic fixes" \
+            diagnose "Analyze the last failed command" \
+            settings "Adjust auto-fix mode, retries, scope and rules" \
+            back     "Back to main menu") || return 0
+        case "$choice" in
+            status)
+                out="${SYSTUI_TMP:-/tmp}/smart-fix-status"
+                systui_smart_status_report "$out"
+                tui_text "Smart Tools Status" "$out" ;;
+            diagnose) systui_smart_diagnose_last ;;
+            settings) systui_smart_settings_menu ;;
+            back|'') return 0 ;;
+        esac
+    done
+}

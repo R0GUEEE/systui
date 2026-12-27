@@ -698,6 +698,7 @@ main_menu() {
             ish_aok "iSH-AOK Tools" \
             rootfs "Root Filesystems — build, enter and manage" \
             config "System Configuration" \
+            smart "Smart Tools — auto-fix & adjustable settings" \
             quit "Quit")
         rc=$?
         case "$rc" in
@@ -714,6 +715,7 @@ main_menu() {
             ish_aok) tui_call_menu menu_ish_aok_tools "iSH-AOK Tools" ;;
             rootfs) tui_call_menu menu_rootfs "Root Filesystems" ;;
             config) tui_call_menu menu_sysconfig "System Configuration" ;;
+            smart) tui_call_menu menu_smart_tools "Smart Tools" ;;
             quit) return ;;
             *) printf 'systui: unexpected main-menu selection: %s\n' "$choice" >&2; return 1 ;;
         esac

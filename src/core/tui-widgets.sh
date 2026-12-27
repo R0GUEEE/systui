@@ -329,6 +329,9 @@ run_cmd() {
     fi
     echo "================================================================="
     log "FAILED ($rc): $desc"
+    # The smart auto-fix layer retries failures before reporting them; let it
+    # suppress the premature failure dialog while it works.
+    [ "${SYSTUI_SMART_QUIET_FAIL:-0}" != 1 ] || return "$rc"
     if [ "${SYSTUI_TUI_PROGRESS:-1}" = 1 ] && [ -t 0 ] && [ -t 1 ] && [ -n "${TERM:-}" ]; then
         tui_msg "Command failed" "$desc (status $rc)\n\nThe verbose output was saved to $LOGFILE"
     elif [ -t 0 ]; then

@@ -88,6 +88,28 @@ performs a final scrub, limiting environment growth during startup. Set
 
 Any child process that needs Systui functions should source the required modules or use `run_strict`; it should not depend on exported Bash function bodies.
 
+## Smart adjustable tools
+
+`137-smart-autofix.sh` wraps the final `run_cmd` definition, so every tool's
+command execution goes through one failure-classification and repair layer.
+On a non-zero exit it captures the new log output since the command started,
+matches it against an ordered rule table (`lock`, `index`, `missing_cmd`,
+`network`, `perms`, `timeout`, `disk`, `dpkg`, `broken_pkg`, `service`,
+`transient`), applies the matching conservative fix, and retries. Fixes run
+with `SYSTUI_SMART_INTERNAL=1` so they cannot recurse; the original exit status
+is preserved when no fix applies or the retry still fails. The core and install
+guard `run_cmd` definitions honor `SYSTUI_SMART_QUIET_FAIL=1` to suppress the
+premature failure dialog while a repair is in progress.
+
+Settings live in `$(systui_config_dir)/config` (`smart_mode`, `smart_retries`,
+`smart_scope`, `smart_rules`, `smart_notify`, `smart_log`, `smart_backoff`) and
+can be overridden by `SYSTUI_SMART_*` environment variables. Each tool is
+individually adjustable through `smart_tool.<slug>` and
+`smart_tool_retries.<slug>`, where `<slug>` is derived from the `run_cmd`
+description or set explicitly with `SYSTUI_SMART_TAG`. Use the **Smart Tools**
+main-menu section to inspect status, diagnose the last failure, and change
+settings. Recent repairs are recorded in `$(systui_config_dir)/smart-fix.log`.
+
 ## Platform and capabilities
 
 Do not scatter runtime probes throughout feature code. Use:
