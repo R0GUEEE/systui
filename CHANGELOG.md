@@ -1,6 +1,21 @@
 Changelog
 =========
 
+## 1.42.0 — 2026-12-27
+
+### Full TUI progress panel for commands
+
+- `run_cmd` no longer clears the screen and drops to a standard shell CLI.
+  Interactive commands now run behind a curses progress panel with a visual
+  progress bar, status, elapsed time, line count, scrolling verbose output and
+  a full-log view.
+- Esc hides the panel while the command continues; the panel closes
+  automatically two seconds after completion. Failure and timeout messages use
+  TUI dialogs instead of shell prompts.
+- Non-interactive runs, CI and `SYSTUI_TUI_PROGRESS=0` keep the plain tee
+  output; exit codes are preserved in both modes.
+- Added `tests/test-tui-progress.sh`.
+
 ## 1.41.2 — 2026-12-27
 
 Build utilities — complete per-tool management:
