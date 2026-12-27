@@ -299,6 +299,44 @@ check 'ishmount fix only fires on iSH-AOK and rewrites chroot to proot' bash -c 
     [ -d "$target/proc" ]
 ' _ "$ROOT/src/features/137-smart-autofix.sh"
 
+check 'per-distro mirror catalogue covers Alpine, Arch Linux ARM, Debian and Ubuntu' bash -c '
+    . "$1"
+    unset SYSTUI_SMART_MIRRORS
+    cands=$(systui_smart_mirror_candidates "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/APKINDEX.tar.gz")
+    grep -Fxq "https://dl-2.alpinelinux.org/alpine/v3.21/main/aarch64/APKINDEX.tar.gz" <<< "$cands" || exit 1
+    cands=$(systui_smart_mirror_candidates "https://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz")
+    grep -Fxq "https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz" <<< "$cands" || exit 1
+    grep -Fxq "https://ca.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz" <<< "$cands" || exit 1
+    cands=$(systui_smart_mirror_candidates "https://deb.debian.org/debian-security/dists/trixie-security/InRelease")
+    grep -Fxq "https://security.debian.org/debian-security/dists/trixie-security/InRelease" <<< "$cands" || exit 1
+    cands=$(systui_smart_mirror_candidates "https://archive.ubuntu.com/ubuntu-ports/dists/noble/InRelease")
+    grep -Fxq "https://ports.ubuntu.com/ubuntu-ports/dists/noble/InRelease" <<< "$cands" || exit 1
+    # Never downgrade https to http.
+    while IFS= read -r line; do
+        case "$line" in http://*) echo "https downgraded to http: $line" >&2; exit 1 ;; esac
+    done <<< "$cands"
+' _ "$ROOT/src/features/137-smart-autofix.sh"
+
+check 'mirror rule rotates through catalogue candidates across retries' bash -c '
+    run_cmd() { :; }
+    . "$1"
+    LOGFILE="$2"; : > "$LOGFILE"
+    unset SYSTUI_SMART_MIRRORS
+    attempt=0
+    _systui_base_run_cmd_smart_autofix() {
+        local desc="$1"; shift
+        attempt=$((attempt + 1))
+        case " $* " in
+            *"https://dl-4.alpinelinux.org/alpine/v3.21/main/aarch64/APKINDEX.tar.gz "*)
+                return 0 ;;
+        esac
+        printf "HTTP 503 Service Unavailable\n" >> "$LOGFILE"
+        return 22
+    }
+    run_cmd "Download Alpine index" curl -fsSL https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/APKINDEX.tar.gz
+    [ "$?" -eq 0 ] && [ "$attempt" -eq 3 ]
+' _ "$ROOT/src/features/137-smart-autofix.sh" "$LOGFILE"
+
 check 'manifest, launcher and syntax are wired' bash -c '
     grep -Fxq "137-smart-autofix.sh" "$1/src/features/.load-order"
     bash -n "$1/src/features/137-smart-autofix.sh"

@@ -539,35 +539,90 @@ systui_smart_fix_transient() { # <rc> <desc> <excerpt> <argv...>
     return 0
 }
 
-# Optional alternate URL for a failing download. Configured pairs take the form
-# "https://bad-host=https://good-host" (comma separated); otherwise the rootfs
-# download candidate generator supplies canonical mirrors. Never downgrades
+# Optional alternate URLs for a failing download. Configured pairs take the form
+# "https://bad-host=https://good-host" (comma separated); built-in per-distro
+# catalogues cover Alpine CDN, Arch Linux ARM, Debian and Ubuntu mirrors; the
+# rootfs download candidate generator is consulted as well. Never downgrades
 # https to plain http.
-systui_smart_mirror_url() { # <url>
-    local url="$1" list pair from to candidate
+systui_smart_mirror_candidates() { # <url>
+    local url="$1" pair from to candidate seen=" "
     local -a pairs=()
-    list="${SYSTUI_SMART_MIRRORS:-$(systui_smart_cfg smart_mirrors)}"
-    if [ -n "$list" ]; then
-        IFS=, read -r -a pairs <<< "$list"
+    # 1. Operator-configured overrides come first.
+    if [ -n "${SYSTUI_SMART_MIRRORS:-$(systui_smart_cfg smart_mirrors)}" ]; then
+        IFS=, read -r -a pairs <<< "${SYSTUI_SMART_MIRRORS:-$(systui_smart_cfg smart_mirrors)}"
         for pair in "${pairs[@]}"; do
-            from=${pair%%=*}
-            to=${pair#*=}
+            from=${pair%%=*}; to=${pair#*=}
             [ "$from" != "$pair" ] && [ -n "$from" ] && [ -n "$to" ] || continue
             case "$url" in "$from"*)
-                printf '%s%s\n' "$to" "${url#"$from"}"; return 0 ;;
+                candidate="$to${url#"$from"}"
+                case "$seen" in *" $candidate "*) ;; *) printf '%s\n' "$candidate"; seen+="$candidate " ;; esac
+                ;;
             esac
         done
     fi
+    # 2. Rootfs download host policy (Alpine CDN, Arch Linux ARM).
     if declare -F systui_dl_url_candidates >/dev/null 2>&1; then
         while IFS= read -r candidate; do
-            [ "$candidate" != "$url" ] || continue
-            case "$url" in
-                https://*) case "$candidate" in https://*) ;; *) continue ;; esac ;;
+            [ -n "$candidate" ] || continue
+            case "$url" in https://*)
+                case "$candidate" in https://*) ;; *) continue ;; esac ;;
             esac
-            printf '%s\n' "$candidate"
-            return 0
+            case "$seen" in *" $candidate "*) ;; *) printf '%s\n' "$candidate"; seen+="$candidate " ;; esac
         done < <(systui_dl_url_candidates "$url")
     fi
+    # 3. Built-in per-distro mirror catalogue.
+    pairs=(
+        'https://dl-2.alpinelinux.org|https://dl-cdn.alpinelinux.org'
+        'https://dl-4.alpinelinux.org|https://dl-cdn.alpinelinux.org'
+        'https://mirrors.alpinelinux.org|https://dl-cdn.alpinelinux.org'
+        'https://dl-cdn.alpinelinux.org|https://dl-2.alpinelinux.org'
+        'https://dl-cdn.alpinelinux.org|https://dl-4.alpinelinux.org'
+        'http://dl-cdn.alpinelinux.org|https://dl-cdn.alpinelinux.org'
+        'https://mirror.archlinuxarm.org|https://archlinuxarm.org'
+        'https://mirror.archlinuxarm.org|https://ca.us.mirror.archlinuxarm.org'
+        'https://os.archlinuxarm.org|https://archlinuxarm.org'
+        'https://os.archlinuxarm.org|https://ca.us.mirror.archlinuxarm.org'
+        'http://mirror.archlinuxarm.org|https://archlinuxarm.org'
+        'http://os.archlinuxarm.org|https://archlinuxarm.org'
+        'https://deb.debian.org/debian-security|https://security.debian.org/debian-security'
+        'https://security.debian.org/debian-security|https://deb.debian.org/debian-security'
+        'https://deb.debian.org/debian|https://cdn.debian.org/debian'
+        'https://cdn.debian.org/debian|https://deb.debian.org/debian'
+        'http://deb.debian.org/debian|https://deb.debian.org/debian'
+        'https://archive.ubuntu.com/ubuntu-ports|https://ports.ubuntu.com/ubuntu-ports'
+        'https://ports.ubuntu.com/ubuntu-ports|https://archive.ubuntu.com/ubuntu-ports'
+        'https://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu'
+        'https://security.ubuntu.com/ubuntu-ports|https://ports.ubuntu.com/ubuntu-ports'
+        'https://us.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu'
+        'http://archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu'
+        'http://ports.ubuntu.com/ubuntu-ports|https://ports.ubuntu.com/ubuntu-ports'
+    )
+    for pair in "${pairs[@]}"; do
+        from=${pair%%|*}; to=${pair#*|}
+        case "$url" in
+            "$from"/*|"$from")
+                candidate="$to${url#"$from"}"
+                case "$seen" in *" $candidate "*) ;; *) printf '%s\n' "$candidate"; seen+="$candidate " ;; esac
+                ;;
+        esac
+    done
+    # 4. HTTPS upgrade for plain HTTP URLs (never the reverse).
+    case "$url" in
+        http://*)
+            candidate="https://${url#http://}"
+            case "$seen" in *" $candidate "*) ;; *) printf '%s\n' "$candidate" ;; esac ;;
+    esac
+    return 0
+}
+
+systui_smart_mirror_url() { # <url> [attempt]
+    local url="$1" attempt="${2:-1}" n=0 candidate
+    [ "$attempt" -ge 1 ] 2>/dev/null || attempt=1
+    while IFS= read -r candidate; do
+        [ -n "$candidate" ] || continue
+        n=$((n + 1))
+        if [ "$n" -eq "$attempt" ]; then printf '%s\n' "$candidate"; return 0; fi
+    done < <(systui_smart_mirror_candidates "$url")
     return 1
 }
 
@@ -594,13 +649,13 @@ systui_smart_fix_git() { # <rc> <desc> <excerpt> <argv...>
 }
 
 systui_smart_fix_mirror() { # <rc> <desc> <excerpt> <argv...>
-    local arg mapped changed=0
+    local arg mapped changed=0 attempt=$((SYSTUI_SMART_MIRROR_ATTEMPT + 1))
     local -a new_argv=()
     shift 3
     for arg in "$@"; do
         case "$arg" in
             https://*|http://*)
-                if mapped=$(systui_smart_mirror_url "$arg"); then
+                if mapped=$(systui_smart_mirror_url "$arg" "$attempt"); then
                     systui_smart_log "mirror: $arg -> $mapped"
                     new_argv+=("$mapped")
                     changed=1
@@ -611,6 +666,7 @@ systui_smart_fix_mirror() { # <rc> <desc> <excerpt> <argv...>
         esac
     done
     [ "$changed" -eq 1 ] || return 1
+    SYSTUI_SMART_MIRROR_ATTEMPT=$attempt
     SYSTUI_SMART_RETRY_ARGV=("${new_argv[@]}")
     sleep "$(systui_smart_backoff)"
     return 0
@@ -730,6 +786,12 @@ if declare -F run_cmd >/dev/null 2>&1 && ! declare -F _systui_base_run_cmd_smart
     unset _systui_smart_run_cmd_def
 fi
 
+systui_smart_repeatable_rule() { # <rule>
+    # Mirror retries rotate through distinct catalogue entries; every other
+    # rule applies at most once per command invocation.
+    [ "$1" = mirror ] && [ "${SYSTUI_SMART_MIRROR_ATTEMPT:-0}" -lt 5 ]
+}
+
 systui_smart_excerpt() { # <byte-offset>
     local logfile="${LOGFILE:-}" start="$1"
     [ -f "$logfile" ] || return 0
@@ -789,6 +851,7 @@ run_cmd() {
         return 0
     fi
     systui_smart_save_last "$rc" "$desc" ''
+    SYSTUI_SMART_MIRROR_ATTEMPT=0
 
     set +e
     for ((round=1; round<=retries; round++)); do
@@ -796,7 +859,7 @@ run_cmd() {
         rule=$(systui_smart_classify "$rc" "$desc" "$excerpt")
         [ -n "$rule" ] || break
         systui_smart_enabled "$rule" || break
-        [ "$rule" != "$applied_rule" ] || break
+        [ "$rule" != "$applied_rule" ] || systui_smart_repeatable_rule "$rule" || break
         fix_desc=$(systui_smart_fix_description "$rule")
 
         if [ "$mode" = ask ]; then
@@ -879,7 +942,7 @@ systui_smart_status_report() { # <output-file>
         printf 'Notifications:   %s\n' "$notify"
         printf 'Fix logging:     %s\n' "$log"
         printf 'Backoff:         %ss\n' "$(systui_smart_backoff)"
-        printf 'Mirror map:      %s\n' "${SYSTUI_SMART_MIRRORS:-$(systui_smart_cfg smart_mirrors '(auto from download candidates)')}"
+        printf 'Mirror map:      %s\n' "${SYSTUI_SMART_MIRRORS:-$(systui_smart_cfg smart_mirrors '(per-distro catalogue)')}"
         printf 'APT key import:  %s\n' "$(systui_smart_key_import && echo on || echo off)"
         printf 'Config file:     %s\n' "$(systui_config_file)"
         printf '\nRULES\n'

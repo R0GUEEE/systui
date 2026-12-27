@@ -103,13 +103,19 @@ guard `run_cmd` definitions honor `SYSTUI_SMART_QUIET_FAIL=1` to suppress the
 premature failure dialog while a repair is in progress.
 
 Settings live in `$(systui_config_dir)/config` (`smart_mode`, `smart_retries`,
-`smart_scope`, `smart_rules`, `smart_notify`, `smart_log`, `smart_backoff`) and
-can be overridden by `SYSTUI_SMART_*` environment variables. Each tool is
+`smart_scope`, `smart_rules`, `smart_notify`, `smart_log`, `smart_backoff`,
+`smart_mirrors`, `smart_key_import`) and can be overridden by `SYSTUI_SMART_*`
+environment variables. Each tool is
 individually adjustable through `smart_tool.<slug>` and
 `smart_tool_retries.<slug>`, where `<slug>` is derived from the `run_cmd`
 description or set explicitly with `SYSTUI_SMART_TAG`. Use the **Smart Tools**
 main-menu section to inspect status, diagnose the last failure, and change
 settings. Recent repairs are recorded in `$(systui_config_dir)/smart-fix.log`.
+
+`mirror` consults operator-configured prefix pairs first, then the rootfs
+download candidate policy, then a built-in per-distro catalogue (Alpine CDN,
+Arch Linux ARM, Debian and Ubuntu security/ports mirrors), rotating through
+candidates on repeated failures and never downgrading https to http.
 
 ## Platform and capabilities
 
