@@ -94,7 +94,8 @@ Any child process that needs Systui functions should source the required modules
 command execution goes through one failure-classification and repair layer.
 On a non-zero exit it captures the new log output since the command started,
 matches it against an ordered rule table (`lock`, `index`, `missing_cmd`,
-`network`, `perms`, `timeout`, `disk`, `dpkg`, `broken_pkg`, `service`,
+`network`, `perms`, `timeout`, `disk`, `dpkg`, `broken_pkg`, `service`, `tls`,
+`git`, `mirror`, `archive`, `devnodes`, `locale`, `pkgkey`, `pmdb`, `ishmount`,
 `transient`), applies the matching conservative fix, and retries. Fixes run
 with `SYSTUI_SMART_INTERNAL=1` so they cannot recurse; the original exit status
 is preserved when no fix applies or the retry still fails. The core and install

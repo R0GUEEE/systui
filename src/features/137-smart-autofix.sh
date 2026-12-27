@@ -17,6 +17,7 @@
 #   smart_log=0|1                              SYSTUI_SMART_LOG
 #   smart_backoff=seconds                      SYSTUI_SMART_BACKOFF
 #   smart_mirrors=bad=https://good,...         SYSTUI_SMART_MIRRORS
+#   smart_key_import=0|1                      SYSTUI_SMART_KEY_IMPORT
 #   smart_tool.<slug>=auto|ask|off             SYSTUI_SMART_MODE / SYSTUI_SMART_TAG
 #   smart_tool_retries.<slug>=0..5             SYSTUI_SMART_RETRIES
 #
@@ -59,7 +60,14 @@ systui_smart_slug() { # <description>
 }
 
 systui_smart_rule_ids() {
-    printf '%s\n' 'lock,index,missing_cmd,network,perms,timeout,disk,dpkg,broken_pkg,service,tls,git,mirror,archive,devnodes,locale,transient'
+    printf '%s\n' 'lock,index,missing_cmd,network,perms,timeout,disk,dpkg,broken_pkg,service,tls,git,mirror,archive,devnodes,locale,pkgkey,pmdb,ishmount,transient'
+}
+
+systui_smart_key_import() {
+    case "${SYSTUI_SMART_KEY_IMPORT:-$(systui_smart_cfg smart_key_import 1)}" in
+        0|no|false|off) return 1 ;;
+        *) return 0 ;;
+    esac
 }
 
 systui_smart_whole_number() { # <value> <min> <max> <default>
@@ -149,13 +157,16 @@ systui_smart_classify() { # <rc> <desc> <excerpt>
     case "$text" in
         *'no space left'*|*'disk quota exceeded'*|*'out of space'*|*enospc*) printf 'disk\n'; return 0 ;;
         *'locale: cannot set'*|*'setting locale failed'*|*'cannot change locale'*|*'unsupported locale'*) printf 'locale\n'; return 0 ;;
+        *'no_pubkey'*|*'expkeysig'*|*'keyexpired'*|*'badsig'*|*'untrusted signature'*|*'signature is not trusted'*|*'required key '*' missing from keyring'*|*'pgp signature'*|*'public key '*' is not available'*|*'key '*' is not trusted'*|*'not signed'*|*'no public key'*) printf 'pkgkey\n'; return 0 ;;
+        *'database is corrupt'*|*'could not open package database'*|*'rpmdb'*|*'failed to initialize transaction'*|*'unable to select packages'*|*'world file'*|*'invalid database'*) printf 'pmdb\n'; return 0 ;;
+        *'mount: permission denied'*|*'unshare: operation not permitted'*|*'mount: '*'invalid argument'*|*'cannot change root directory'*|*'chroot: failed to run command'*|*'mount: '*'no such file or directory'*) printf 'ishmount\n'; return 0 ;;
         *'rpc failed'*|*'early eof'*|*'remote end hung up'*|*'curl 56'*|*'http/2 stream'*|*'git: '*'failed to'*) printf 'git\n'; return 0 ;;
         *'bad gateway'*|*'service unavailable'*|*'too many requests'*|*'curl: (22)'*|*'http 502'*|*'http 503'*|*'http 429'*|*'error 502'*|*'error 503'*) printf 'mirror\n'; return 0 ;;
         *'unexpected end of archive'*|*'unexpected eof in archive'*|*'unexpected end of file'*|*'file truncated'*|*'bad crc'*|*'corrupt archive'*|*'gzip: stdin'*|*'xz: '*'unexpected end'*) printf 'archive\n'; return 0 ;;
         *'dpkg: error'*|*'dpkg was interrupted'*|*'sub-process /usr/bin/dpkg returned an error'*|*'half-installed'*|*'half-configured'*|*'files list file for package'*) printf 'dpkg\n'; return 0 ;;
         *'could not get lock'*|*'unable to lock'*|*'database is locked'*|*'another instance'*|*'lock-frontend'*|*'db.lck'*|*'waiting for lock'*|*'lock file'*) printf 'lock\n'; return 0 ;;
         *'broken packages'*|*'unmet dependencies'*|*'dependency problems'*|*'unsatisfiable'*|*'conflicting packages'*|*'could not satisfy dependencies'*) printf 'broken_pkg\n'; return 0 ;;
-        *'unable to locate package'*|*'has no installation candidate'*|*'failed to fetch'*|*'hash sum mismatch'*|*'checksum mismatch'*|*'not valid yet'*|*'404 not found'*|*'no release file'*|*'not signed'*|*'release file'*|*'not found in'*|*'no such package'*) printf 'index\n'; return 0 ;;
+        *'unable to locate package'*|*'has no installation candidate'*|*'failed to fetch'*|*'hash sum mismatch'*|*'checksum mismatch'*|*'not valid yet'*|*'404 not found'*|*'no release file'*|*'release file'*|*'not found in'*|*'no such package'*) printf 'index\n'; return 0 ;;
         *'dev/null'*'no such file'*|*'dev/zero'*'no such file'*|*'mknod: '*'dev/'*|*'cannot create regular file'*'/dev/'*) printf 'devnodes\n'; return 0 ;;
     esac
     case "$rc" in
@@ -194,6 +205,9 @@ systui_smart_fix_description() { # <rule-id>
         archive)     printf 'Remove a truncated local download so it is fetched again' ;;
         devnodes)    printf 'Recreate missing minimal device nodes in the target rootfs' ;;
         locale)      printf 'Generate missing locale or retry with the C locale' ;;
+        pkgkey)      printf 'Restore distro repository signing keys and refresh indexes' ;;
+        pmdb)        printf 'Rebuild the package manager database' ;;
+        ishmount)    printf 'Repair mountpoints or use proot on iSH-AOK' ;;
         transient)   printf 'Wait briefly and retry the command once' ;;
         *)           printf 'Apply automatic recovery' ;;
     esac
@@ -424,6 +438,100 @@ systui_smart_fix_service() { # <rc> <desc> <excerpt> <argv...>
         command -v systemctl >/dev/null 2>&1 || return 1
         systui_smart_run_fix "Reload systemd manager configuration" systemctl daemon-reload
     fi
+}
+
+systui_smart_fix_pkgkey() { # <rc> <desc> <excerpt> <argv...>
+    local text="${3,,}" keyid tmp=''
+    case "${PM:-}" in
+        apt)
+            if systui_smart_key_import && command -v gpg >/dev/null 2>&1 && \
+               [[ "$text" =~ (no_pubkey|expkeysig|keyexpired)[[:space:]]+([0-9a-f]{8,40}) ]]; then
+                keyid="${BASH_REMATCH[2]}"
+                if gpg --batch --keyserver keyserver.ubuntu.com --recv-keys "$keyid" >/dev/null 2>&1; then
+                    tmp=$(mktemp /etc/apt/trusted.gpg.d/.systui-smart.XXXXXX 2>/dev/null) || tmp=''
+                    if [ -n "$tmp" ] && \
+                       gpg --batch --export "$keyid" 2>/dev/null | gpg --dearmor > "$tmp" 2>/dev/null && \
+                       [ -s "$tmp" ]; then
+                        chmod 0644 "$tmp"
+                        mv -f "$tmp" /etc/apt/trusted.gpg.d/systui-smart.gpg 2>/dev/null && \
+                            systui_smart_log "pkgkey: imported APT signing key $keyid"
+                    else
+                        [ -z "$tmp" ] || rm -f -- "$tmp"
+                    fi
+                fi
+            fi
+            systui_smart_run_fix "Refresh APT indexes after key repair" apt-get update || true
+            ;;
+        apk)
+            if declare -F systui_pm_install_batch >/dev/null 2>&1; then
+                SYSTUI_SMART_QUIET_FAIL=1 SYSTUI_SMART_INTERNAL=1 \
+                    systui_pm_install_batch alpine-keys || true
+            fi
+            systui_smart_run_fix "Refresh APK indexes after key repair" apk update || true
+            ;;
+        pacman)
+            systui_smart_run_fix "Initialize Pacman keyring" pacman-key --init || true
+            systui_smart_run_fix "Populate Pacman keyring" pacman-key --populate || true
+            ;;
+        *) return 1 ;;
+    esac
+    sleep "$(systui_smart_backoff)"
+    return 0
+}
+
+systui_smart_fix_pmdb() { # <rc> <desc> <excerpt> <argv...>
+    case "${PM:-}" in
+        apk)  systui_smart_run_fix "Repair APK database" apk fix --no-cache ;;
+        pacman) systui_smart_run_fix "Upgrade Pacman database format" pacman-db-upgrade ;;
+        dnf|yum|rpm) systui_smart_run_fix "Rebuild RPM database" rpm --rebuilddb ;;
+        apt)  systui_smart_run_fix "Reconfigure dpkg database" dpkg --configure -a ;;
+        *) return 1 ;;
+    esac
+}
+
+_systui_smart_is_ish() {
+    if declare -F systui_is_ish >/dev/null 2>&1 && systui_is_ish; then return 0; fi
+    case "${SYSTUI_ISH_AOK:-}" in 1|yes|true) return 0 ;; esac
+    case "${container:-}" in *ish*|*iSH*) return 0 ;; esac
+    return 1
+}
+
+systui_smart_fix_ishmount() { # <rc> <desc> <excerpt> <argv...>
+    local arg prev='' target='' dir created=0
+    local -a tail=()
+    _systui_smart_is_ish || return 1
+    shift 3
+    for arg in "$@"; do
+        case "$prev" in chroot|-C|--root|-r) target="$arg" ;; esac
+        case "$arg" in
+            /opt/rootfs/*|/var/lib/systui/rootfs/*|/tmp/systui-rootfs*) target="$arg" ;;
+        esac
+        prev="$arg"
+    done
+    if [ -n "$target" ] && [ -d "$target" ]; then
+        for dir in "$target/dev" "$target/dev/pts" "$target/proc" "$target/sys"; do
+            mkdir -p "$dir" 2>/dev/null && created=1
+        done
+    fi
+    if [ "${1:-}" = chroot ] && [ -n "$target" ]; then
+        if ! command -v proot >/dev/null 2>&1 && \
+           declare -F systui_pm_install_batch >/dev/null 2>&1; then
+            SYSTUI_SMART_QUIET_FAIL=1 SYSTUI_SMART_INTERNAL=1 \
+                systui_pm_install_batch proot || true
+        fi
+        if command -v proot >/dev/null 2>&1; then
+            tail=("${@:2}")
+            [ "${tail[0]:-}" = "$target" ] && tail=("${tail[@]:1}")
+            SYSTUI_SMART_RETRY_ARGV=(proot -R "$target" "${tail[@]}")
+            systui_smart_log "ishmount: retrying chroot via proot -R $target"
+            sleep "$(systui_smart_backoff)"
+            return 0
+        fi
+    fi
+    [ "$created" -eq 1 ] || return 1
+    systui_smart_log 'ishmount: ensured rootfs mountpoint directories'
+    sleep "$(systui_smart_backoff)"
+    return 0
 }
 
 systui_smart_fix_transient() { # <rc> <desc> <excerpt> <argv...>
@@ -772,6 +880,7 @@ systui_smart_status_report() { # <output-file>
         printf 'Fix logging:     %s\n' "$log"
         printf 'Backoff:         %ss\n' "$(systui_smart_backoff)"
         printf 'Mirror map:      %s\n' "${SYSTUI_SMART_MIRRORS:-$(systui_smart_cfg smart_mirrors '(auto from download candidates)')}"
+        printf 'APT key import:  %s\n' "$(systui_smart_key_import && echo on || echo off)"
         printf 'Config file:     %s\n' "$(systui_config_file)"
         printf '\nRULES\n'
         for rule in $(systui_smart_rule_ids | tr ',' ' '); do

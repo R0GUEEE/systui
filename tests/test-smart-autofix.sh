@@ -235,6 +235,70 @@ check 'description is not duplicated into command argv' bash -c '
     [ "$seen" = "apt-get install -y curl" ]
 ' _ "$ROOT/src/features/137-smart-autofix.sh"
 
+check 'distro classifiers map signing keys, pm databases and iSH mount failures' bash -c '
+    . "$1"
+    expect() {
+        got=$(systui_smart_classify "$2" "tool" "$3")
+        [ "$got" = "$4" ] || { printf "classify rc=%s text=%s -> %s (want %s)\n" "$2" "$3" "$got" "$4" >&2; return 1; }
+    }
+    expect 100 "update" "W: GPG error: InRelease: The following signatures couldn'\''t be verified because the public key is not available: NO_PUBKEY 1234ABCD" pkgkey
+    expect 100 "install" "error: required key FOO missing from keyring" pkgkey
+    expect 100 "update" "ERROR: UNTRUSTED signature" pkgkey
+    expect 1 "install" "error: could not open package database" pmdb
+    expect 1 "install" "rpmdb: Panel switching failed" pmdb
+    expect 1 "chroot" "mount: permission denied" ishmount
+    expect 1 "chroot" "unshare: operation not permitted" ishmount
+    [ "$(systui_smart_rule_ids | tr , " " | wc -w)" -eq 20 ]
+' _ "$ROOT/src/features/137-smart-autofix.sh"
+
+check 'pmdb fix picks the right native database repair per package manager' bash -c '
+    . "$1"
+    calls=""
+    systui_smart_run_fix() { calls+="$1|$2|$3"$'\''\n'\''; return 0; }
+    PM=apk; systui_smart_fix_pmdb 1 "Install" "world file" true
+    grep -Fxq "Repair APK database|apk|fix" <<< "$calls" || exit 1
+    calls=""; PM=pacman; systui_smart_fix_pmdb 1 "Install" "database" true
+    grep -Fxq "Upgrade Pacman database format|pacman-db-upgrade|" <<< "$calls" || exit 1
+    calls=""; PM=dnf; systui_smart_fix_pmdb 1 "Install" "rpmdb" true
+    grep -Fxq "Rebuild RPM database|rpm|--rebuilddb" <<< "$calls" || exit 1
+' _ "$ROOT/src/features/137-smart-autofix.sh"
+
+check 'pkgkey fix restores distro-native trust anchors' bash -c '
+    . "$1"
+    calls=""
+    systui_smart_run_fix() { calls+="$1|$2|$3"$'\''\n'\''; return 0; }
+    systui_pm_install_batch() { calls+="install|$*"$'\''\n'\''; return 0; }
+    PM=apk; systui_smart_fix_pkgkey 100 "Update" "UNTRUSTED signature" apk update
+    grep -Fxq "install|alpine-keys" <<< "$calls" || exit 1
+    grep -Fxq "Refresh APK indexes after key repair|apk|update" <<< "$calls" || exit 1
+    calls=""; PM=pacman; systui_smart_fix_pkgkey 100 "Update" "missing from keyring" pacman -Syu
+    grep -Fxq "Initialize Pacman keyring|pacman-key|--init" <<< "$calls" || exit 1
+    grep -Fxq "Populate Pacman keyring|pacman-key|--populate" <<< "$calls" || exit 1
+    calls=""; export SYSTUI_SMART_KEY_IMPORT=0; PM=apt
+    systui_smart_fix_pkgkey 100 "Update" "NO_PUBKEY 1234ABCD" apt-get update
+    grep -Fxq "Refresh APT indexes after key repair|apt-get|update" <<< "$calls" || exit 1
+' _ "$ROOT/src/features/137-smart-autofix.sh"
+
+check 'ishmount fix only fires on iSH-AOK and rewrites chroot to proot' bash -c '
+    . "$1"
+    target="$SYSTUI_TMP_ROOT/fixture-rootfs"
+    mkdir -p "$target"
+    SYSTUI_SMART_RETRY_ARGV=()
+    systui_smart_fix_ishmount 1 "Enter rootfs" "mount: permission denied" chroot "$target" /bin/sh
+    [ "${#SYSTUI_SMART_RETRY_ARGV[@]}" -eq 0 ] || exit 1
+    export SYSTUI_ISH_AOK=1
+    mkdir -p "$SYSTUI_TMP_ROOT/bin"
+    printf "#!/bin/sh\nexit 0\n" > "$SYSTUI_TMP_ROOT/bin/proot"
+    chmod +x "$SYSTUI_TMP_ROOT/bin/proot"
+    PATH="$SYSTUI_TMP_ROOT/bin:$PATH"
+    systui_smart_fix_ishmount 1 "Enter rootfs" "mount: permission denied" chroot "$target" /bin/sh
+    [ "${SYSTUI_SMART_RETRY_ARGV[0]}" = proot ] && \
+    [ "${SYSTUI_SMART_RETRY_ARGV[1]}" = -R ] && \
+    [ "${SYSTUI_SMART_RETRY_ARGV[2]}" = "$target" ] && \
+    [ "${SYSTUI_SMART_RETRY_ARGV[3]}" = /bin/sh ] && \
+    [ -d "$target/proc" ]
+' _ "$ROOT/src/features/137-smart-autofix.sh"
+
 check 'manifest, launcher and syntax are wired' bash -c '
     grep -Fxq "137-smart-autofix.sh" "$1/src/features/.load-order"
     bash -n "$1/src/features/137-smart-autofix.sh"
