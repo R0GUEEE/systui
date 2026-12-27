@@ -62,8 +62,8 @@ systui_desktop_family() {
 }
 
 # Parse both catalogues once at load time; no external process per menu row.
-declare -A SYSTUI_DESKTOP_ROWS=()
-declare -A SYSTUI_DESKTOP_UTILS=()
+declare -gA SYSTUI_DESKTOP_ROWS=()
+declare -gA SYSTUI_DESKTOP_UTILS=()
 systui_desktop_index_env() { # <catalog> <dest-array-name>
     local _line _tag _catalog="$1" _dest="$2"
     while IFS= read -r _line; do

@@ -78,7 +78,7 @@ systui_bt_family() {
     esac
 }
 
-declare -A SYSTUI_BT_ROWS=()
+declare -gA SYSTUI_BT_ROWS=()
 systui_bt_index() {
     local line tag
     while IFS= read -r line; do
@@ -124,7 +124,7 @@ systui_bt_deps_of() {
 
 # --- configuration -----------------------------------------------------------
 
-declare -A SYSTUI_BT_CFG=()
+declare -gA SYSTUI_BT_CFG=()
 systui_bt_config_load() {
     local line key value
     [ -r "$SYSTUI_BT_CONF" ] || return 0

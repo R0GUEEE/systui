@@ -139,4 +139,22 @@ menu_build_utilities_install
 [ "$(cat "$tmp/map-argc")" -gt 1 ] || fail 'multi-select passed packages as one argument'
 ok 'config keys and package arrays split correctly'
 
+# Production loader: top-level `declare -A` must be global (declare -gA),
+# otherwise sourcing features inside systui_load_features makes the maps local
+# and they vanish before any menu is drawn.
+loader_out=$(bash -c '
+    export SYSTUI_LIBDIR="'"$ROOT"'" SYSTUI_TMP="'"$tmp"'"
+    . "$SYSTUI_LIBDIR/src/core/config.sh"
+    . "$SYSTUI_LIBDIR/src/core/tui-widgets.sh"
+    . "$SYSTUI_LIBDIR/src/core/common.sh"
+    . "$SYSTUI_LIBDIR/src/core/loader.sh"
+    systui_load_features
+    for n in CAT_APPS CAT_COLLECTIONS APT_CANDIDATES SYSTUI_DESKTOP_ROWS SYSTUI_DESKTOP_UTILS SYSTUI_BT_ROWS SYSTUI_BT_CFG; do
+        declare -p "$n" >/dev/null 2>&1 || echo "MISSING $n"
+    done
+    printf "rows=%s\n" "${#SYSTUI_BT_ROWS[@]}"
+' 2>/dev/null)
+[ "$loader_out" = 'rows=13' ] || fail "feature maps not global after loader: $loader_out"
+ok 'feature catalogues survive the production feature loader'
+
 printf 'build utilities: all checks passed\n'

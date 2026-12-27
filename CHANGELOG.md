@@ -1,6 +1,21 @@
 Changelog
 =========
 
+## 1.39.2 — 2026-12-26
+
+### Build utilities — production loader fixes
+
+- **Association maps now survive the production feature loader.** Top-level
+  `declare -A` inside a sourced feature becomes function-local to
+  `systui_load_features`, so the build-utilities, desktop and package
+  catalogues disappeared in the real launcher while standalone tests passed.
+  All eight maps now use `declare -gA`.
+- **Manifest ordinal corrected:** the ARG_MAX cleanup file was named `137-`
+  while `.load-order` listed `138-`, causing a stale-entry recovery on every
+  startup. Renamed to `138-rootfs-ish-argmax-cleanup.sh`.
+- **Regression test** loads the full feature stack through
+  `systui_load_features` and asserts all catalogues exist.
+
 ## 1.39.1 — 2026-12-26
 
 ### Build utilities — fixes

@@ -2948,7 +2948,7 @@ pkg_catalogue_cli() {
 # Entries: "Debian-style key|Display name|Description". Package names are
 # translated through local_pkg_map for Alpine, Arch and Fedora-family systems.
 
-declare -A CAT_APPS=(
+declare -gA CAT_APPS=(
 [internet]="firefox|Firefox|Mozilla web browser
 chromium|Chromium|Open-source Chromium browser
 thunderbird|Thunderbird|Email, calendar and RSS client
@@ -3158,7 +3158,7 @@ cat_title() {
 }
 
 FEATURED_APPS="curl git tmux neovim fzf ripgrep htop btop openssh-server rsync python3 build-essential"
-declare -A CAT_COLLECTIONS=(
+declare -gA CAT_COLLECTIONS=(
 [ish]="bash bash-completion coreutils findutils grep sed gawk procps util-linux file less curl wget ca-certificates openssl openssh-client rsync nano vim tmux htop"
 [developer]="git git-lfs build-essential gcc clang make cmake meson ninja-build pkg-config gdb python3 python3-pip python3-venv nodejs npm go rust cargo jq"
 [terminal]="tmux fzf ripgrep fd-find bat jq zoxide broot ranger nnn mc lf lazygit tig fastfetch"
@@ -3173,7 +3173,7 @@ declare -A CAT_COLLECTIONS=(
 )
 
 # apt-only fallbacks where package names vary between Debian-family releases.
-declare -A APT_CANDIDATES=(
+declare -gA APT_CANDIDATES=(
     [firefox]="firefox firefox-esr" [chromium]="chromium chromium-browser"
     [redis-server]="redis-server redis" [mariadb-server]="mariadb-server default-mysql-server"
     [qemu-system]="qemu-system qemu-system-x86" [java-default-jdk]="default-jdk openjdk-21-jdk openjdk-17-jdk"
