@@ -16,6 +16,7 @@
 #   smart_notify=0|1                           SYSTUI_SMART_NOTIFY
 #   smart_log=0|1                              SYSTUI_SMART_LOG
 #   smart_backoff=seconds                      SYSTUI_SMART_BACKOFF
+#   smart_mirrors=bad=https://good,...         SYSTUI_SMART_MIRRORS
 #   smart_tool.<slug>=auto|ask|off             SYSTUI_SMART_MODE / SYSTUI_SMART_TAG
 #   smart_tool_retries.<slug>=0..5             SYSTUI_SMART_RETRIES
 #
@@ -58,7 +59,7 @@ systui_smart_slug() { # <description>
 }
 
 systui_smart_rule_ids() {
-    printf '%s\n' 'lock,index,missing_cmd,network,perms,timeout,disk,dpkg,broken_pkg,service,transient'
+    printf '%s\n' 'lock,index,missing_cmd,network,perms,timeout,disk,dpkg,broken_pkg,service,tls,git,mirror,archive,devnodes,locale,transient'
 }
 
 systui_smart_whole_number() { # <value> <min> <max> <default>
@@ -147,17 +148,23 @@ systui_smart_classify() { # <rc> <desc> <excerpt>
     esac
     case "$text" in
         *'no space left'*|*'disk quota exceeded'*|*'out of space'*|*enospc*) printf 'disk\n'; return 0 ;;
+        *'locale: cannot set'*|*'setting locale failed'*|*'cannot change locale'*|*'unsupported locale'*) printf 'locale\n'; return 0 ;;
+        *'rpc failed'*|*'early eof'*|*'remote end hung up'*|*'curl 56'*|*'http/2 stream'*|*'git: '*'failed to'*) printf 'git\n'; return 0 ;;
+        *'bad gateway'*|*'service unavailable'*|*'too many requests'*|*'curl: (22)'*|*'http 502'*|*'http 503'*|*'http 429'*|*'error 502'*|*'error 503'*) printf 'mirror\n'; return 0 ;;
+        *'unexpected end of archive'*|*'unexpected eof in archive'*|*'unexpected end of file'*|*'file truncated'*|*'bad crc'*|*'corrupt archive'*|*'gzip: stdin'*|*'xz: '*'unexpected end'*) printf 'archive\n'; return 0 ;;
         *'dpkg: error'*|*'dpkg was interrupted'*|*'sub-process /usr/bin/dpkg returned an error'*|*'half-installed'*|*'half-configured'*|*'files list file for package'*) printf 'dpkg\n'; return 0 ;;
         *'could not get lock'*|*'unable to lock'*|*'database is locked'*|*'another instance'*|*'lock-frontend'*|*'db.lck'*|*'waiting for lock'*|*'lock file'*) printf 'lock\n'; return 0 ;;
         *'broken packages'*|*'unmet dependencies'*|*'dependency problems'*|*'unsatisfiable'*|*'conflicting packages'*|*'could not satisfy dependencies'*) printf 'broken_pkg\n'; return 0 ;;
         *'unable to locate package'*|*'has no installation candidate'*|*'failed to fetch'*|*'hash sum mismatch'*|*'checksum mismatch'*|*'not valid yet'*|*'404 not found'*|*'no release file'*|*'not signed'*|*'release file'*|*'not found in'*|*'no such package'*) printf 'index\n'; return 0 ;;
+        *'dev/null'*'no such file'*|*'dev/zero'*'no such file'*|*'mknod: '*'dev/'*|*'cannot create regular file'*'/dev/'*) printf 'devnodes\n'; return 0 ;;
     esac
     case "$rc" in
         127) printf 'missing_cmd\n'; return 0 ;;
     esac
     case "$text" in
-        *'command not found'*|*'no such file or directory'*|*'not found'*) printf 'missing_cmd\n'; return 0 ;;
-        *'could not resolve host'*|*'temporary failure in name resolution'*|*'connection timed out'*|*'connection refused'*|*'network is unreachable'*|*'ssl certificate problem'*|*'tls handshake'*|*'certificate verify failed'*|*'failed to connect'*|*'unable to resolve host'*|*'getaddrinfo'*|*'curl: (6)'*|*'curl: (7)'*|*'curl: (28)'*) printf 'network\n'; return 0 ;;
+        *'command not found'*) printf 'missing_cmd\n'; return 0 ;;
+        *'ssl certificate problem'*|*'certificate verify failed'*|*'tls handshake'*|*'unable to get local issuer certificate'*) printf 'tls\n'; return 0 ;;
+        *'could not resolve host'*|*'temporary failure in name resolution'*|*'connection timed out'*|*'connection refused'*|*'network is unreachable'*|*'failed to connect'*|*'unable to resolve host'*|*'getaddrinfo'*|*'curl: (6)'*|*'curl: (7)'*|*'curl: (28)'*) printf 'network\n'; return 0 ;;
     esac
     case "$rc" in
         126) printf 'perms\n'; return 0 ;;
@@ -181,6 +188,12 @@ systui_smart_fix_description() { # <rule-id>
         dpkg)        printf 'Finish interrupted dpkg configuration and repair dependencies' ;;
         broken_pkg)  printf 'Repair broken package dependencies' ;;
         service)     printf 'Reload service manager configuration and retry' ;;
+        tls)         printf 'Refresh CA trust bundle and retry the TLS request' ;;
+        git)         printf 'Retry Git transport over HTTP/1.1 with low-speed guards' ;;
+        mirror)      printf 'Switch the failing URL to a configured or canonical mirror' ;;
+        archive)     printf 'Remove a truncated local download so it is fetched again' ;;
+        devnodes)    printf 'Recreate missing minimal device nodes in the target rootfs' ;;
+        locale)      printf 'Generate missing locale or retry with the C locale' ;;
         transient)   printf 'Wait briefly and retry the command once' ;;
         *)           printf 'Apply automatic recovery' ;;
     esac
@@ -334,23 +347,11 @@ systui_smart_fix_missing_cmd() { # <rc> <desc> <excerpt> <argv...>
 }
 
 systui_smart_fix_network() { # <rc> <desc> <excerpt> <argv...>
-    local text="${3,,}"
-    case "$text" in
-        *'ssl certificate'*|*'certificate verify failed'*|*'tls handshake'*)
-            if declare -F systui_pm_install_batch >/dev/null 2>&1; then
-                SYSTUI_SMART_QUIET_FAIL=1 SYSTUI_SMART_INTERNAL=1 \
-                    systui_pm_install_batch ca-certificates || true
-            fi
-            if command -v update-ca-certificates >/dev/null 2>&1; then
-                systui_smart_run_fix "Refresh CA certificates" update-ca-certificates --fresh || true
-            fi ;;
-        *'could not resolve host'*|*'name resolution'*|*'unable to resolve host'*|*getaddrinfo*)
-            if [ -f /etc/resolv.conf ] && [ -w /etc/resolv.conf ] && \
-               ! grep -q '^[[:space:]]*nameserver' /etc/resolv.conf 2>/dev/null; then
-                printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' >> /etc/resolv.conf 2>/dev/null && \
-                    systui_smart_log 'network: added fallback nameservers to /etc/resolv.conf'
-            fi ;;
-    esac
+    if [ -f /etc/resolv.conf ] && [ -w /etc/resolv.conf ] && \
+       ! grep -q '^[[:space:]]*nameserver' /etc/resolv.conf 2>/dev/null; then
+        printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' >> /etc/resolv.conf 2>/dev/null && \
+            systui_smart_log 'network: added fallback nameservers to /etc/resolv.conf'
+    fi
     sleep "$(systui_smart_backoff)"
     return 0
 }
@@ -430,6 +431,179 @@ systui_smart_fix_transient() { # <rc> <desc> <excerpt> <argv...>
     return 0
 }
 
+# Optional alternate URL for a failing download. Configured pairs take the form
+# "https://bad-host=https://good-host" (comma separated); otherwise the rootfs
+# download candidate generator supplies canonical mirrors. Never downgrades
+# https to plain http.
+systui_smart_mirror_url() { # <url>
+    local url="$1" list pair from to candidate
+    local -a pairs=()
+    list="${SYSTUI_SMART_MIRRORS:-$(systui_smart_cfg smart_mirrors)}"
+    if [ -n "$list" ]; then
+        IFS=, read -r -a pairs <<< "$list"
+        for pair in "${pairs[@]}"; do
+            from=${pair%%=*}
+            to=${pair#*=}
+            [ "$from" != "$pair" ] && [ -n "$from" ] && [ -n "$to" ] || continue
+            case "$url" in "$from"*)
+                printf '%s%s\n' "$to" "${url#"$from"}"; return 0 ;;
+            esac
+        done
+    fi
+    if declare -F systui_dl_url_candidates >/dev/null 2>&1; then
+        while IFS= read -r candidate; do
+            [ "$candidate" != "$url" ] || continue
+            case "$url" in
+                https://*) case "$candidate" in https://*) ;; *) continue ;; esac ;;
+            esac
+            printf '%s\n' "$candidate"
+            return 0
+        done < <(systui_dl_url_candidates "$url")
+    fi
+    return 1
+}
+
+systui_smart_fix_tls() { # <rc> <desc> <excerpt> <argv...>
+    if declare -F systui_pm_install_batch >/dev/null 2>&1; then
+        SYSTUI_SMART_QUIET_FAIL=1 SYSTUI_SMART_INTERNAL=1 \
+            systui_pm_install_batch ca-certificates || true
+    fi
+    if command -v update-ca-certificates >/dev/null 2>&1; then
+        systui_smart_run_fix "Refresh CA certificates" update-ca-certificates --fresh || true
+    fi
+    sleep "$(systui_smart_backoff)"
+    return 0
+}
+
+systui_smart_fix_git() { # <rc> <desc> <excerpt> <argv...>
+    shift 3
+    [ "${1:-}" = git ] || return 1
+    SYSTUI_SMART_RETRY_ARGV=(git -c http.version=HTTP/1.1 -c http.lowSpeedLimit=1024 \
+        -c http.lowSpeedTime=60 "${@:2}")
+    systui_smart_log 'git: retrying with HTTP/1.1 and low-speed guards'
+    sleep "$(systui_smart_backoff)"
+    return 0
+}
+
+systui_smart_fix_mirror() { # <rc> <desc> <excerpt> <argv...>
+    local arg mapped changed=0
+    local -a new_argv=()
+    shift 3
+    for arg in "$@"; do
+        case "$arg" in
+            https://*|http://*)
+                if mapped=$(systui_smart_mirror_url "$arg"); then
+                    systui_smart_log "mirror: $arg -> $mapped"
+                    new_argv+=("$mapped")
+                    changed=1
+                else
+                    new_argv+=("$arg")
+                fi ;;
+            *) new_argv+=("$arg") ;;
+        esac
+    done
+    [ "$changed" -eq 1 ] || return 1
+    SYSTUI_SMART_RETRY_ARGV=("${new_argv[@]}")
+    sleep "$(systui_smart_backoff)"
+    return 0
+}
+
+systui_smart_archive_safe_path() { # <path>
+    case "$1" in
+        "${SYSTUI_TMP:-/-none}"/*|"${SYSTUI_TMP_ROOT:-/none}"/*|/var/cache/systui/*|/tmp/systui-*)
+            return 0 ;;
+    esac
+    return 1
+}
+
+systui_smart_fix_archive() { # <rc> <desc> <excerpt> <argv...>
+    local arg url_found=0 removed=0
+    shift 3
+    for arg in "$@"; do
+        case "$arg" in https://*|http://*) url_found=1 ;; esac
+    done
+    [ "$url_found" -eq 1 ] || return 1
+    for arg in "$@"; do
+        case "$arg" in
+            *.tar.gz|*.tar.xz|*.tar.zst|*.tgz|*.zip|*.img|*.deb|*.apk)
+                if [ -f "$arg" ] && systui_smart_archive_safe_path "$arg"; then
+                    rm -f -- "$arg" 2>/dev/null && \
+                        systui_smart_log "archive: removed truncated $arg for re-download" && removed=1
+                fi ;;
+        esac
+    done
+    [ "$removed" -eq 1 ] || return 1
+    sleep "$(systui_smart_backoff)"
+    return 0
+}
+
+systui_smart_fix_devnodes() { # <rc> <desc> <excerpt> <argv...>
+    local arg prev='' target='' name kind maj min spec created=0 missing=0
+    shift 3
+    for arg in "$@"; do
+        case "$prev" in chroot|-C|--root|-r) target="$arg" ;; esac
+        case "$arg" in
+            --rootfs=*) target="${arg#*=}" ;;
+            /opt/rootfs/*|/var/lib/systui/rootfs/*|/tmp/systui-rootfs*) target="$arg" ;;
+        esac
+        prev="$arg"
+    done
+    [ -n "$target" ] && [ -d "$target" ] || return 1
+    mkdir -p "$target/dev/pts" "$target/proc" "$target/sys" 2>/dev/null || return 1
+    for spec in 'null c 1 3' 'zero c 1 5' 'random c 1 8' 'urandom c 1 9' 'tty c 5 0'; do
+        read -r name kind maj min <<< "$spec"
+        [ -e "$target/dev/$name" ] && continue
+        missing=$((missing + 1))
+        mknod -m 666 "$target/dev/$name" "$kind" "$maj" "$min" 2>/dev/null && \
+            created=$((created + 1))
+    done
+    [ "$created" -gt 0 ] || [ "$missing" -eq 0 ] || return 1
+    systui_smart_log "devnodes: ensured minimal device nodes in $target/dev"
+    return 0
+}
+
+systui_smart_fix_locale() { # <rc> <desc> <excerpt> <argv...>
+    if command -v locale-gen >/dev/null 2>&1; then
+        systui_smart_run_fix "Regenerate system locales" locale-gen || true
+    fi
+    SYSTUI_SMART_RETRY_ENV=$'LC_ALL=C\nLANG=C'
+    systui_smart_log 'locale: retrying with the C locale'
+    return 0
+}
+
+systui_smart_env_push() {
+    local pair key
+    SYSTUI_SMART_SAVED_KEYS=(); SYSTUI_SMART_SAVED_VALS=(); SYSTUI_SMART_SAVED_UNSET=()
+    while IFS= read -r pair; do
+        [ -n "$pair" ] || continue
+        key=${pair%%=*}
+        SYSTUI_SMART_SAVED_KEYS+=("$key")
+        if [ -n "${!key+x}" ]; then
+            SYSTUI_SMART_SAVED_VALS+=("${!key}")
+            SYSTUI_SMART_SAVED_UNSET+=('')
+        else
+            SYSTUI_SMART_SAVED_VALS+=('')
+            SYSTUI_SMART_SAVED_UNSET+=(1)
+        fi
+        # Dynamic KEY=VALUE export: the key comes from a fix rule at runtime.
+        # shellcheck disable=SC2163
+        export "$pair" 2>/dev/null || true
+    done <<< "$SYSTUI_SMART_RETRY_ENV"
+}
+
+systui_smart_env_pop() {
+    local i key
+    for i in "${!SYSTUI_SMART_SAVED_KEYS[@]}"; do
+        key="${SYSTUI_SMART_SAVED_KEYS[i]}"
+        if [ -n "${SYSTUI_SMART_SAVED_UNSET[i]}" ]; then
+            unset "$key"
+        else
+            export "$key=${SYSTUI_SMART_SAVED_VALS[i]}"
+        fi
+    done
+    SYSTUI_SMART_SAVED_KEYS=(); SYSTUI_SMART_SAVED_VALS=(); SYSTUI_SMART_SAVED_UNSET=()
+}
+
 systui_smart_apply_fix() { # <rule> <rc> <desc> <excerpt> <argv...>
     local rule="$1" fn="systui_smart_fix_$1"
     shift
@@ -478,6 +652,7 @@ systui_smart_report_failure() { # <desc> <rc> <rule>
 run_cmd() {
     local desc="${1:-}" rc=0 start=0 excerpt rule fix_desc fix_rc round mode retries scope
     local had_errexit=0 applied_rule='' slug
+    shift
     case $- in *e*) had_errexit=1 ;; esac
 
     # Fixes and their retries bypass the wrapper so no rule can recurse.
@@ -526,6 +701,8 @@ run_cmd() {
 
         systui_smart_log "applying '$rule' for '$desc' (status $rc)"
         SYSTUI_SMART_RETRY_TIMEOUT=''
+        SYSTUI_SMART_RETRY_ENV=''
+        SYSTUI_SMART_RETRY_ARGV=()
         SYSTUI_SMART_INTERNAL=1 systui_smart_apply_fix "$rule" "$rc" "$desc" "$excerpt" "$@"
         fix_rc=$?
         if [ "$fix_rc" -ne 0 ]; then
@@ -536,15 +713,19 @@ run_cmd() {
         fi
 
         [ -f "${LOGFILE:-}" ] && start=$(wc -c < "$LOGFILE" 2>/dev/null || printf '0')
+        local -a retry_argv=("$@")
+        [ "${#SYSTUI_SMART_RETRY_ARGV[@]}" -eq 0 ] || retry_argv=("${SYSTUI_SMART_RETRY_ARGV[@]}")
+        [ -z "${SYSTUI_SMART_RETRY_ENV:-}" ] || systui_smart_env_push
         if [ -n "${SYSTUI_SMART_RETRY_TIMEOUT:-}" ]; then
             SYSTUI_INSTALL_TIMEOUT="$SYSTUI_SMART_RETRY_TIMEOUT" \
             SYSTUI_SMART_QUIET_FAIL=1 SYSTUI_SMART_INTERNAL=1 \
-                _systui_base_run_cmd_smart_autofix "$desc" "$@"
+                _systui_base_run_cmd_smart_autofix "$desc" "${retry_argv[@]}"
         else
             SYSTUI_SMART_QUIET_FAIL=1 SYSTUI_SMART_INTERNAL=1 \
-                _systui_base_run_cmd_smart_autofix "$desc" "$@"
+                _systui_base_run_cmd_smart_autofix "$desc" "${retry_argv[@]}"
         fi
         rc=$?
+        [ -z "${SYSTUI_SMART_RETRY_ENV:-}" ] || systui_smart_env_pop
         if [ "$rc" -eq 0 ]; then
             systui_smart_log "fixed '$desc' with rule '$rule' on retry $round"
             systui_smart_history_append "$desc" "$rule" fixed "retry $round"
@@ -590,6 +771,7 @@ systui_smart_status_report() { # <output-file>
         printf 'Notifications:   %s\n' "$notify"
         printf 'Fix logging:     %s\n' "$log"
         printf 'Backoff:         %ss\n' "$(systui_smart_backoff)"
+        printf 'Mirror map:      %s\n' "${SYSTUI_SMART_MIRRORS:-$(systui_smart_cfg smart_mirrors '(auto from download candidates)')}"
         printf 'Config file:     %s\n' "$(systui_config_file)"
         printf '\nRULES\n'
         for rule in $(systui_smart_rule_ids | tr ',' ' '); do
@@ -655,6 +837,7 @@ systui_smart_settings_menu() {
             rules  "Enable/disable individual repair rules" \
             tool   "Adjust a single tool" \
             notify "Toggle fix notifications" \
+            mirrors "Configure alternate download mirrors" \
             back   "Back") || return 0
         case "$choice" in
             mode)
@@ -725,6 +908,15 @@ systui_smart_settings_menu() {
                 local current="${SYSTUI_SMART_NOTIFY:-$(systui_smart_cfg smart_notify 1)}"
                 tui_yesno "Fix Notifications" "Show a short message when a fix succeeds? Currently: $current" && \
                     set_config smart_notify 1 || set_config smart_notify 0
+                ;;
+            mirrors)
+                val=$(tui_input "Download Mirrors" \
+                    "Comma-separated old=https://new prefix pairs (blank = use download candidates):" \
+                    "$(systui_smart_cfg smart_mirrors)") || continue
+                case "$val" in
+                    ''|*[![:print:]]*) set_config smart_mirrors "$val" ;;
+                    *) tui_msg "Download Mirrors" "Invalid characters in mirror map." ;;
+                esac
                 ;;
             back|'') return 0 ;;
         esac
