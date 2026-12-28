@@ -23,6 +23,8 @@ if grep -q 'menu_sysconfig_common' <<<"$menu_body"; then
     exit 1
 fi
 grep -q 'system       "System basics' <<<"$menu_body"
+! grep -qi 'ventoy' "$file" || { echo 'ventoy menu still present' >&2; exit 1; }
+[ ! -f "$repo_root/src/features/139-ventoy-suite.sh" ] || { echo 'ventoy feature still present' >&2; exit 1; }
 
 # Bedrock manager access is nested under Package Managers, not Packages.
 packages_body=$(awk '/^menu_packages\(\)/,/^}/' "$file")

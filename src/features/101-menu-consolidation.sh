@@ -50,7 +50,6 @@ menu_sysconfig() {
             desktop      "Desktop environments, display managers and utilities" \
             buildtools   "Build utilities — make, cmake, ninja, xcross, xtool" \
             ai           "AI software & tools — models, agents, services, config" \
-            ventoy       "Ventoy Suite — bootable USB, ISO library & boot pack" \
             back         "Back to main menu" || return $?
         case "$c" in
             system)       tui_call_menu menu_sysconfig_basics "System basics" ;;
@@ -76,11 +75,6 @@ menu_sysconfig() {
                               tui_call_menu menu_ai_tools "AI Software & Tools"
                           else
                               tui_msg "Unavailable" "AI tools module is not loaded."
-                          fi ;;
-            ventoy)       if declare -F menu_ventoy_suite >/dev/null 2>&1; then
-                              tui_call_menu menu_ventoy_suite "Ventoy Suite"
-                          else
-                              tui_msg "Unavailable" "Ventoy Suite module is not loaded."
                           fi ;;
             back|'') return 0 ;;
         esac

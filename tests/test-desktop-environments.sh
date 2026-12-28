@@ -27,6 +27,7 @@ systui_refresh_cmd_status() { :; }
 INSTALLED=()
 svc() { printf 'SVC %s %s\n' "$1" "$2" >> "$tmp/svc"; }
 pm_install() { printf 'PM %s\n' "$*" >> "$tmp/pm"; INSTALLED+=("$@"); }
+pm_remove() { printf 'REMOVE %s\n' "$*" >> "$tmp/pm-remove"; }
 local_pkg_map() { printf '%s\n' "$*"; }
 parse_package_input() { local -n _arr=$2; read -ra _arr <<< "$1"; }
 
@@ -86,5 +87,18 @@ grep -Fq 'desktop      "Desktop environments' "$ROOT/src/features/101-menu-conso
 grep -Fq 'menu_desktop_environments' "$ROOT/src/features/101-menu-consolidation.sh" || fail 'dispatch missing'
 grep -Fqx '136-desktop-environments.sh' "$ROOT/src/features/.load-order" || fail 'manifest missing'
 ok 'wired into System Configuration and the feature manifest'
+
+# Native desktop package lists must be passed as separate argv elements without
+# re-mapping (which previously produced "Unsafe or invalid package name" prompts).
+pm_install() { for p in "$@"; do printf '%s\n' "$p" >> "$tmp/pm-args"; done; }
+pm_remove()  { for p in "$@"; do printf '%s\n' "$p" >> "$tmp/rm-args"; done; }
+: > "$tmp/pm-args"; : > "$tmp/rm-args"
+systui_desktop_install_packages "xfce4 xfce4-goodies xfce4-session"
+systui_desktop_uninstall_packages "xfce4 xfce4-goodies xfce4-session"
+[ "$(wc -l < "$tmp/pm-args")" -eq 3 ] || fail 'install packages not split into argv'
+[ "$(wc -l < "$tmp/rm-args")" -eq 3 ] || fail 'uninstall packages not split into argv'
+grep -Fxq 'xfce4-session' "$tmp/pm-args" || fail 'native package dropped'
+grep -Fxq 'xfce4-session' "$tmp/rm-args" || fail 'native package dropped on remove'
+ok 'native desktop package names are passed as separate argv elements'
 
 printf 'desktop environments: all checks passed\n'

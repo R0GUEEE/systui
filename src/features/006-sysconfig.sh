@@ -53,7 +53,7 @@ validate_packages() {
     local p
     [ "$#" -gt 0 ] || return 1
     for p in "$@"; do
-        valid_pkg_name "$p" || { tui_msg "Invalid package" "Unsafe or invalid package name: $p"; return 1; }
+        valid_pkg_name "$p" || { tui_msg "Invalid package" "Invalid package name: $p\n\nAllowed characters: letters, digits, + . _ : @ % / ~ = -"; return 1; }
     done
 }
 parse_package_input() { # <string> <array-name>

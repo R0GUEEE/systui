@@ -154,12 +154,16 @@ systui_desktop_status() {
 }
 
 systui_desktop_install_packages() { # <native package names>
-    local pkgs="$1" mapped=""
+    local pkgs="$1" token
     [ -n "${pkgs// }" ] || return 0
-    mapped=$(local_pkg_map "$pkgs")
-    [ -n "${mapped// }" ] || return 1
     local -a args=()
-    parse_package_input "$mapped" args || return 1
+    # Names in the desktop catalogue are already native for the active PM;
+    # split into separate argv elements without re-mapping them.
+    for token in $pkgs; do
+        case "$token" in
+            [A-Za-z0-9]*) args+=("$token") ;;
+        esac
+    done
     ((${#args[@]})) || return 1
     pm_install "${args[@]}"
 }
@@ -494,14 +498,16 @@ EOF
 # ---------------------------------------------------------------------------
 
 systui_desktop_uninstall_packages() { # <native package names>
-    local native_pkgs="$1" mapped=''
+    local native_pkgs="$1" token
     [ -n "${native_pkgs// }" ] || return 0
-    mapped=$(local_pkg_map "$native_pkgs") || return 1
-    [ -n "${mapped// }" ] || return 1
-    local -a args=()
-    parse_package_input "$mapped" args || return 1
-    ((${#args[@]})) || return 1
-    pm_remove "${args[@]}"
+    local -a pkg_arr=()
+    for token in $native_pkgs; do
+        case "$token" in
+            [A-Za-z0-9]*) pkg_arr+=("$token") ;;
+        esac
+    done
+    ((${#pkg_arr[@]})) || return 1
+    pm_remove "${pkg_arr[@]}"
 }
 
 systui_desktop_unique_packages() { # <env-tag> <outvar>
@@ -979,7 +985,7 @@ systui_desktop_autologin_session() {
 systui_desktop_write_autologin() { # <user> [session]
     local user="$1" session="${2:-}" dm dropin
     systui_desktop_valid_username "$user" || {
-        tui_msg "Automatic login" "Invalid username. Use lowercase letters, digits, '_' or '-'."
+        tui_msg "Automatic login" "Username must start with a lowercase letter or '_' and use only lowercase letters, digits, '_' or '-'."
         return 1
     }
     if [ "${SYSTUI_DESKTOP_ROOT:-/}" = / ] && ! id -u "$user" >/dev/null 2>&1; then
@@ -994,7 +1000,7 @@ systui_desktop_write_autologin() { # <user> [session]
     [ -n "$session" ] || session=$(systui_desktop_autologin_session || true)
     if [ -n "$session" ]; then
         systui_desktop_valid_session "$session" || {
-            tui_msg "Automatic login" "Invalid session identifier."
+            tui_msg "Automatic login" "Session name must contain only letters, digits, dots, underscores or hyphens."
             return 1
         }
     fi

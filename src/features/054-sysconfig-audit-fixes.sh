@@ -375,7 +375,7 @@ menu_users() {
         case "$c" in
             add)
                 u=$(tui_input "New user" "Username:" "") || continue
-                [[ "$u" =~ ^[A-Za-z_][A-Za-z0-9_.-]{0,31}$ ]] || { tui_msg "Invalid user" "Unsafe or invalid username."; continue; }
+                [[ "$u" =~ ^[A-Za-z_][A-Za-z0-9_.-]{0,31}$ ]] || { tui_msg "Invalid user" "Use letters, digits, underscores, dots or hyphens (max 32 characters), starting with a letter or underscore."; continue; }
                 id "$u" >/dev/null 2>&1 && { tui_msg "Exists" "User $u already exists."; continue; }
                 sh_=$(tui_radio "Shell" "Login shell:" /bin/bash Bash on /bin/sh sh off /bin/zsh Zsh off) || continue
                 if command -v useradd >/dev/null 2>&1; then run_cmd "useradd $u" useradd -m -s "$sh_" -- "$u"; else run_cmd "adduser $u" adduser -D -s "$sh_" -- "$u"; fi || continue
