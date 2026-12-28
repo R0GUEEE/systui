@@ -139,6 +139,13 @@ It includes hardware/backend detection, 30 in-depth settings in
 management, stack presets, uninstall and a report. API key *variable names*
 (`AI_API_KEY_ENV`) are stored; secrets are never written to config or profile.
 
+`139-ventoy-suite.sh` adds a **Ventoy Suite** section under System
+Configuration for installing/updating `R0GUEEE/ventoy-suite`, selecting a USB
+device and partition style (MBR/GPT, Secure Boot), regenerating ISO menu
+catalogs, installing the NOCTIS boot plugin pack, and running the QEMU
+boot-test harness (mock by default). Settings live in
+`/etc/systui/ventoy-suite.conf`; all external commands go through `run_cmd`.
+
 ## Platform and capabilities
 
 Do not scatter runtime probes throughout feature code. Use:
