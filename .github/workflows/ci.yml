@@ -126,6 +126,7 @@ jobs:
             src/features/137-smart-autofix.sh
             src/features/137-rootfs-smart-desktop.sh
             src/features/137-apple-ios-build-tools.sh
+            src/features/137-ai-tools.sh
             src/features/138-rootfs-ish-argmax-cleanup.sh
           )
           shellcheck -S warning -x \
@@ -220,6 +221,7 @@ jobs:
             src/features/137-smart-autofix.sh
             src/features/137-rootfs-smart-desktop.sh
             src/features/137-apple-ios-build-tools.sh
+            src/features/137-ai-tools.sh
             src/features/138-rootfs-ish-argmax-cleanup.sh
           )
           modern=(

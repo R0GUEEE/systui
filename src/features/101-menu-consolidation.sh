@@ -49,6 +49,7 @@ menu_sysconfig() {
             storage      "Storage, mounts, filesystems and SMART" \
             desktop      "Desktop environments, display managers and utilities" \
             buildtools   "Build utilities — make, cmake, ninja, xcross, xtool" \
+            ai           "AI software & tools — models, agents, services, config" \
             back         "Back to main menu" || return $?
         case "$c" in
             system)       tui_call_menu menu_sysconfig_basics "System basics" ;;
@@ -69,6 +70,11 @@ menu_sysconfig() {
                               tui_call_menu menu_build_utilities "Build Utilities"
                           else
                               tui_msg "Unavailable" "Build utilities module is not loaded."
+                          fi ;;
+            ai)           if declare -F menu_ai_tools >/dev/null 2>&1; then
+                              tui_call_menu menu_ai_tools "AI Software & Tools"
+                          else
+                              tui_msg "Unavailable" "AI tools module is not loaded."
                           fi ;;
             back|'') return 0 ;;
         esac

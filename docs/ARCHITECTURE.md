@@ -130,6 +130,15 @@ from `Xcode.xip`, Apple authentication, config/cache management, device
 inspection and RSD tunnels, and Flutter / DartNative / Compose / SwiftPM
 workflows. All commands go through `run_cmd`.
 
+`137-ai-tools.sh` adds an **AI Software & Tools** section under System
+Configuration for local inference runtimes (Ollama, llama.cpp, vLLM), web and
+notebook UIs (Open WebUI, JupyterLab), Python AI stacks (PyTorch, Transformers)
+and terminal coding agents (Claude Code, Codex, OpenCode, Aider, Gemini CLI).
+It includes hardware/backend detection, 30 in-depth settings in
+`/etc/systui/ai-tools.conf`, Ollama/llama.cpp model management, systemd service
+management, stack presets, uninstall and a report. API key *variable names*
+(`AI_API_KEY_ENV`) are stored; secrets are never written to config or profile.
+
 ## Platform and capabilities
 
 Do not scatter runtime probes throughout feature code. Use:
