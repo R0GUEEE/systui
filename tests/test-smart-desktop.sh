@@ -12,7 +12,7 @@ export SYSTUI_LIBDIR="$ROOT"
 export SYSTUI_TMP="$tmp"
 export SYSTUI_LOGFILE="$tmp/systui.log"
 export SYSTUI_DESKTOP_ROOT="$tmp/root"
-mkdir -p "$tmp/bin" "$tmp/root/etc/systui" "$tmp/root/etc/sddm.conf.d" "$tmp/root/etc/gdm3"
+mkdir -p "$tmp/bin" "$tmp/root/bin" "$tmp/root/usr/bin" "$tmp/root/etc/systui" "$tmp/root/etc/sddm.conf.d" "$tmp/root/etc/gdm3"
 export PATH="$tmp/bin:$PATH"
 : > "$SYSTUI_LOGFILE"
 
@@ -85,10 +85,10 @@ check 'GPU driver and Wayland policy honor overrides and fallbacks' bash -c '
 ' _ "$ROOT/src/features/136-desktop-environments.sh"
 
 # Fixture with installed environments and a display manager.
-: > "$tmp/bin/xfce4-session"; chmod +x "$tmp/bin/xfce4-session"
-: > "$tmp/bin/gnome-shell";  chmod +x "$tmp/bin/gnome-shell"
-: > "$tmp/bin/sway";         chmod +x "$tmp/bin/sway"
-: > "$tmp/bin/lightdm";      chmod +x "$tmp/bin/lightdm"
+for bin in xfce4-session gnome-shell sway lightdm; do
+    : > "$tmp/bin/$bin"; chmod +x "$tmp/bin/$bin"
+    cp -a "$tmp/bin/$bin" "$tmp/root/usr/bin/$bin"
+done
 
 check 'smart recommendation matches installed DM and Wayland policy' bash -c '
     . "$1"

@@ -117,6 +117,11 @@ download candidate policy, then a built-in per-distro catalogue (Alpine CDN,
 Arch Linux ARM, Debian and Ubuntu security/ports mirrors), rotating through
 candidates on repeated failures and never downgrading https to http.
 
+`137-rootfs-smart-desktop.sh` wraps `rootfs_cfg_menu` to expose the same smart
+desktop profile, session switching, display mode and autologin options against
+a managed rootfs via `SYSTUI_DESKTOP_ROOT`, with host DM switching and live
+restarts forced off.
+
 ## Platform and capabilities
 
 Do not scatter runtime probes throughout feature code. Use:

@@ -124,6 +124,7 @@ jobs:
             src/features/132-ios-linuxkit-aot-utility.sh
             src/features/135-ish-aok-background.sh
             src/features/137-smart-autofix.sh
+            src/features/137-rootfs-smart-desktop.sh
             src/features/138-rootfs-ish-argmax-cleanup.sh
           )
           shellcheck -S warning -x \
@@ -216,6 +217,7 @@ jobs:
             src/features/132-ios-linuxkit-aot-utility.sh
             src/features/135-ish-aok-background.sh
             src/features/137-smart-autofix.sh
+            src/features/137-rootfs-smart-desktop.sh
             src/features/138-rootfs-ish-argmax-cleanup.sh
           )
           modern=(

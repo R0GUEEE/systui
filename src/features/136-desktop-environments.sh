@@ -134,7 +134,7 @@ systui_desktop_available() { # <tag> -> 0 if offered by this package manager
 }
 
 systui_desktop_installed() { # <tag> -> checks a marker binary/package
-    local bin
+    local bin root="${SYSTUI_DESKTOP_ROOT:-/}"
     case "$1" in
         gnome) bin=gnome-shell ;; plasma) bin=plasmashell ;; xfce) bin=xfce4-session ;;
         lxqt) bin=lxqt-session ;; cinnamon) bin=cinnamon ;; mate) bin=mate-session ;;
@@ -142,6 +142,10 @@ systui_desktop_installed() { # <tag> -> checks a marker binary/package
         i3) bin=i3 ;; sway) bin=sway ;;
         *) return 1 ;;
     esac
+    if [ "$root" != / ]; then
+        [ -x "$root/bin/$bin" ] || [ -x "$root/usr/bin/$bin" ] || [ -x "$root/usr/local/bin/$bin" ]
+        return $?
+    fi
     command -v "$bin" >/dev/null 2>&1
 }
 
@@ -162,9 +166,14 @@ systui_desktop_install_packages() { # <native package names>
 
 # Print the active display manager, if one is detected.
 systui_desktop_dm() {
-    local dm
+    local dm root="${SYSTUI_DESKTOP_ROOT:-/}"
     for dm in gdm3 gdm sddm lightdm ly xdm; do
-        command -v "$dm" >/dev/null 2>&1 || continue
+        if [ "$root" != / ]; then
+            [ -x "$root/bin/$dm" ] || [ -x "$root/usr/bin/$dm" ] || \
+                [ -x "$root/sbin/$dm" ] || [ -x "$root/usr/sbin/$dm" ] || continue
+        else
+            command -v "$dm" >/dev/null 2>&1 || continue
+        fi
         if [ "$INIT" = systemd ] && systemctl is-enabled "$dm.service" >/dev/null 2>&1; then
             printf '%s (enabled)\n' "$dm"; return 0
         fi
@@ -977,7 +986,7 @@ systui_desktop_smart_display_mode() { # <auto|x11|wayland> -> x11|wayland
     systui_desktop_set_opt DISPLAY_SERVER "$mode" || return 1
     if [ "$mode" = wayland ]; then
         systui_desktop_write_gdm_wayland on || return 1
-        if command -v sway >/dev/null 2>&1; then
+        if systui_desktop_installed sway; then
             mkdir -p "${SYSTUI_DESKTOP_ROOT:-/}/usr/local/bin" || true
             if [ -e /dev/dri/renderD128 ]; then
                 printf '#!/bin/sh\nexec sway "$@"\n' > "${SYSTUI_DESKTOP_ROOT:-/}/usr/local/bin/systui-sway"
