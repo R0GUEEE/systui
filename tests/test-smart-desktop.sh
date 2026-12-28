@@ -31,11 +31,16 @@ tui_hint_line() { :; }
 systui_refresh_cmd_status() { :; }
 svc() { printf '%s %s\n' "$1" "$2" >> "$tmp/svc"; }
 pm_install() { printf '%s\n' "$*" >> "$tmp/pm"; }
+pm_remove() {
+    printf '%s\n' "$*" >> "$tmp/pm-remove"
+    case " $* " in *" xfce4-session "*) rm -f "$SYSTUI_DESKTOP_ROOT/usr/bin/xfce4-session" ;; esac
+}
+unset SYSTUI_DESKTOP_ALLOW_DM_SWITCH
 local_pkg_map() { printf '%s\n' "$*"; }
 parse_package_input() { local -n _arr=$2; read -ra _arr <<< "$1"; }
 export -f log warn tui_msg tui_text tui_yesno tui_radio tui_input tui_check tui_menu_no_tags \
     tui_capture_menu tui_call_menu tui_hint_line systui_refresh_cmd_status svc \
-    pm_install local_pkg_map parse_package_input
+    pm_install pm_remove local_pkg_map parse_package_input
 
 # shellcheck source=../src/features/136-desktop-environments.sh
 . "$ROOT/src/features/136-desktop-environments.sh"
@@ -293,6 +298,57 @@ check 'desktop menu exposes variant installs' bash -c '
     grep -Fq "variants     \"Install a desktop variant" "$1/src/features/136-desktop-environments.sh"
     grep -Fq "variants) menu_desktop_variant_install" "$1/src/features/136-desktop-environments.sh"
     declare -F menu_desktop_variant_install >/dev/null
+' _ "$ROOT"
+
+check 'uninstall computes exclusive packages and never removes shared ones' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    PM=apt
+    exclusive=""
+    systui_desktop_unique_packages xfce exclusive
+    case " $exclusive " in
+        *" xfce4-session "*) ;; *) exit 1 ;;
+    esac
+    case " $exclusive " in
+        *" gnome-shell "*) echo "shared package leaked" >&2; exit 1 ;;
+    esac
+' _ "$ROOT"
+
+check 'uninstalling an environment removes packages and reconfigures the session' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    PM=apt YESNO_RC=0
+    : > "$SYSTUI_TMP/pm-remove"
+    systui_desktop_configure_session xfce
+    systui_desktop_uninstall_env xfce
+    grep -q "xfce4-session" "$SYSTUI_TMP/pm-remove" || exit 1
+    case "$(systui_desktop_opt SESSION)" in
+        ""|gnome|sway) ;;
+        *) echo "stale session after uninstall: $(systui_desktop_opt SESSION) env=$(systui_desktop_opt ENVIRONMENT) allow=$SYSTUI_DESKTOP_ALLOW_DM_SWITCH" >&2; exit 1 ;;
+    esac
+' _ "$ROOT"
+
+check 'clearing desktop configuration removes managed preferences and dropins' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    systui_desktop_set_opt VARIANT standard
+    systui_desktop_set_opt AUTOLOGIN_USER dillin
+    systui_desktop_write_autologin dillin xfce4-session
+    systui_desktop_clear_session_config
+    [ -z "$(systui_desktop_opt VARIANT)" ] && [ -z "$(systui_desktop_opt AUTOLOGIN_USER)" ] && \
+    [ ! -e "$SYSTUI_DESKTOP_ROOT/etc/lightdm/lightdm.conf.d/99-systui-autologin.conf" ]
+' _ "$ROOT"
+
+check 'uninstall menu exposes environments, utilities and config cleanup' bash -c '
+    . "$1/src/features/136-desktop-environments.sh"
+    grep -Fq "uninstall    \"Uninstall desktop environments" "$1/src/features/136-desktop-environments.sh"
+    grep -Fq "uninstall) menu_desktop_uninstall" "$1/src/features/136-desktop-environments.sh"
+    declare -F menu_desktop_uninstall >/dev/null
+    PM=apt YESNO_RC=0
+    : > "$SYSTUI_TMP/pm-remove"
+    tags="$SYSTUI_TMP/uninstall-tags"
+    printf "config\nback\n" > "$tags"
+    tui_menu_no_tags() { local t; IFS= read -r t < "$tags"; tail -n +2 "$tags" > "$tags.n"; mv -f "$tags.n" "$tags"; printf "%s\n" "$t"; }
+    systui_desktop_set_opt VARIANT full
+    menu_desktop_uninstall
+    [ -z "$(systui_desktop_opt VARIANT)" ] && [ ! -s "$SYSTUI_TMP/pm-remove" ]
 ' _ "$ROOT"
 
 printf 'smart desktop: all checks passed\n'

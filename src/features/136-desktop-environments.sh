@@ -327,6 +327,7 @@ menu_desktop_environments() {
             "$msg" \
             install      "Install a desktop environment" \
             variants     "Install a desktop variant (minimal, desktop, standard, full)" \
+            uninstall    "Uninstall desktop environments, utilities or preferences" \
             environments "Open a specific desktop environment" \
             smart        "Smart desktop switch and display configuration" \
             configure    "Configure display manager and default session" \
@@ -336,6 +337,7 @@ menu_desktop_environments() {
         case "$c" in
             environments) menu_desktop_environment_list ;;
             variants) menu_desktop_variant_install ;;
+            uninstall) menu_desktop_uninstall ;;
             smart) menu_desktop_smart ;;
             install)
                 local -a choices=()
@@ -488,6 +490,154 @@ EOF
 }
 
 # ---------------------------------------------------------------------------
+# UNINSTALL (environments, utility bundles and managed configuration)
+# ---------------------------------------------------------------------------
+
+systui_desktop_uninstall_packages() { # <native package names>
+    local native_pkgs="$1" mapped=''
+    [ -n "${native_pkgs// }" ] || return 0
+    mapped=$(local_pkg_map "$native_pkgs") || return 1
+    [ -n "${mapped// }" ] || return 1
+    local -a args=()
+    parse_package_input "$mapped" args || return 1
+    ((${#args[@]})) || return 1
+    pm_remove "${args[@]}"
+}
+
+systui_desktop_unique_packages() { # <env-tag> <outvar>
+    local -n _result="$2"
+    local tag core='' keep=' ' token
+    local -a bundle=()
+    core=$(systui_desktop_packages_for "$SYSTUI_DESKTOP_CATALOG" "$1") || return 1
+    for tag in gnome plasma xfce lxqt cinnamon mate budgie deepin cosmic i3 sway; do
+        [ "$tag" = "$1" ] && continue
+        systui_desktop_installed "$tag" || continue
+        keep+="$(systui_desktop_packages_for "$SYSTUI_DESKTOP_CATALOG" "$tag" 2>/dev/null || true) "
+    done
+    for token in $core; do
+        case "$keep" in *" $token "*) ;; *) bundle+=("$token") ;; esac
+    done
+    ((${#bundle[@]})) || return 1
+    _result="${bundle[*]}"
+}
+
+systui_desktop_clear_session_config() {
+    local base="${SYSTUI_DESKTOP_ROOT:-/}"
+    systui_desktop_set_opt ENVIRONMENT ''
+    systui_desktop_set_opt SESSION ''
+    systui_desktop_set_opt VARIANT ''
+    systui_desktop_set_opt AUTOLOGIN_USER ''
+    systui_desktop_set_opt AUTOLOGIN_SESSION ''
+    rm -f -- "$base/etc/lightdm/lightdm.conf.d/99-systui.conf" \
+            "$base/etc/lightdm/lightdm.conf.d/99-systui-autologin.conf" \
+            "$base/etc/sddm.conf.d/10-systui-session.conf" \
+            "$base/etc/sddm.conf.d/99-systui-autologin.conf" 2>/dev/null || true
+    return 0
+}
+
+systui_desktop_uninstall_env() { # <env-tag>
+    local tag="$1" title exclusive_pkgs='' row dm next
+    local IFS='|'; local -a fields=()
+    systui_desktop_installed "$tag" || {
+        tui_msg "Uninstall desktop" "'$tag' is not installed."
+        return 1
+    }
+    row=$(systui_desktop_row "$SYSTUI_DESKTOP_CATALOG" "$tag" "$(systui_desktop_family)") || return 1
+    read -ra fields <<< "$row"
+    title=${fields[1]:-$tag}
+    dm=${fields[9]:-}
+    systui_desktop_unique_packages "$tag" exclusive_pkgs || {
+        tui_msg "Uninstall desktop" "All '$title' packages are shared with other installed desktops; nothing was removed."
+        return 1
+    }
+    tui_yesno "Uninstall $title" "Remove $title and its exclusive packages?\n\nPackages: $exclusive_pkgs" || return 0
+    systui_desktop_uninstall_packages "$exclusive_pkgs" || return 1
+    if [ "$(systui_desktop_opt ENVIRONMENT)" = "$tag" ]; then
+        next=$(systui_desktop_smart_recommend || true)
+        if [ -n "$next" ] && [ "$next" != "$tag" ]; then
+            systui_desktop_smart_switch "$next" auto || systui_desktop_clear_session_config
+        else
+            systui_desktop_clear_session_config
+            if [ "${SYSTUI_DESKTOP_ROOT:-/}" = / ] && \
+               [ "$(systui_desktop_opt AUTO_DM 1)" = 1 ] && [ -n "$dm" ] && [ "$dm" != none ]; then
+                tui_yesno "Display manager" "No managed desktop remains. Disable '$dm' at boot?" && svc disable "$dm" || true
+            fi
+        fi
+    fi
+    tui_msg "Uninstall desktop" "$title exclusive packages removed.\nShared packages and user data were left untouched."
+    return 0
+}
+
+menu_desktop_uninstall() {
+    local c sel tag title remove_pkgs='' keep=' ' util_pkgs row token
+    local -a choices=()
+    while true; do
+        c=$(tui_menu_no_tags "Uninstall Desktop" "Remove desktop environments, utilities or saved preferences:" \
+            environments "Uninstall desktop environments" \
+            utilities    "Uninstall desktop utility bundles" \
+            config       "Clear stored desktop/session/autologin configuration" \
+            back         "Back") || return 0
+        case "$c" in
+            environments)
+                choices=()
+                while IFS='|' read -r tag title _rest; do
+                    [ -n "$tag" ] || continue
+                    systui_desktop_installed "$tag" || continue
+                    choices+=("$tag" "$title" off)
+                done <<EOF
+$SYSTUI_DESKTOP_CATALOG
+EOF
+                ((${#choices[@]})) || { tui_msg "Uninstall Desktop" "No managed desktop environment is installed."; continue; }
+                sel=$(tui_check "Uninstall Desktop" "Select environments to remove (SPACE toggles):" "${choices[@]}") || continue
+                sel=${sel//\"/}; sel=${sel//$'\n'/ }
+                [ -n "${sel// }" ] || continue
+                for tag in $sel; do systui_desktop_uninstall_env "$tag"; done ;;
+            utilities)
+                # Never offer packages still needed by installed environments.
+                for tag in gnome plasma xfce lxqt cinnamon mate budgie deepin cosmic i3 sway; do
+                    systui_desktop_installed "$tag" || continue
+                    keep+="$(systui_desktop_packages_for "$SYSTUI_DESKTOP_CATALOG" "$tag" 2>/dev/null || true) "
+                done
+                choices=()
+                while IFS='|' read -r tag title _rest; do
+                    [ -n "$tag" ] || continue
+                    util_pkgs=''
+                    systui_desktop_pkgs_of "$SYSTUI_DESKTOP_UTILITY_CATALOG" "$tag" util_pkgs || continue
+                    [ "$util_pkgs" != '*' ] || continue
+                    local -a safe=()
+                    for token in $util_pkgs; do
+                        case "$keep" in *" $token "*) ;; *) safe+=("$token") ;; esac
+                    done
+                    ((${#safe[@]})) || continue
+                    choices+=("$tag" "$title (${safe[*]})" off)
+                done <<EOF
+$SYSTUI_DESKTOP_UTILITY_CATALOG
+EOF
+                ((${#choices[@]})) || { tui_msg "Uninstall Desktop" "No removable utility bundles found."; continue; }
+                sel=$(tui_check "Uninstall Utilities" "Select utility bundles to remove (SPACE toggles):" "${choices[@]}") || continue
+                sel=${sel//\"/}; sel=${sel//$'\n'/ }
+                [ -n "${sel// }" ] || continue
+                remove_pkgs=''
+                for tag in $sel; do
+                    util_pkgs=''
+                    systui_desktop_pkgs_of "$SYSTUI_DESKTOP_UTILITY_CATALOG" "$tag" util_pkgs || continue
+                    for token in $util_pkgs; do
+                        case "$keep " in *" $token "*) ;; *) remove_pkgs+="${remove_pkgs:+ }$token" ;; esac
+                    done
+                done
+                [ -n "$remove_pkgs" ] || continue
+                tui_yesno "Uninstall Utilities" "Remove these utility packages?\n\n$remove_pkgs" || continue
+                systui_desktop_uninstall_packages "$remove_pkgs" ;;
+            config)
+                tui_yesno "Clear Desktop Config" "Clear stored session, variant, display-manager and autologin preferences?\nPackages are not removed." || continue
+                systui_desktop_clear_session_config && \
+                    tui_msg "Clear Desktop Config" "Systui desktop preferences and managed dropins were cleared." ;;
+            back|'') return 0 ;;
+        esac
+    done
+}
+
+# ---------------------------------------------------------------------------
 # VARIANT INSTALLS (minimal / desktop / standard / full)
 # ---------------------------------------------------------------------------
 # tag|title|description|utility-tags
@@ -628,12 +778,18 @@ systui_desktop_conf_path() {
 }
 
 systui_desktop_opt() { # <key> [default]
-    local key="$1" def="${2:-}" conf line
+    local key="$1" def="${2:-}" conf line val
     conf=$(systui_desktop_conf_path)
     [ -f "$conf" ] || { printf '%s\n' "$def"; return 0; }
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
-            "$key="*) printf '%s\n' "${line#*=}"; return 0 ;;
+            "$key="*)
+                val=${line#*=}
+                case "$val" in
+                    \"*\") val=${val#\"}; val=${val%\"} ;;
+                    \'*\') val=${val#\'}; val=${val%\'} ;;
+                esac
+                printf '%s\n' "$val"; return 0 ;;
         esac
     done < "$conf"
     printf '%s\n' "$def"
