@@ -46,7 +46,17 @@ tui_menu() { queue_next "$tmp/menu-queue"; }
 tui_menu_no_tags() { queue_next "$tmp/submenu-queue"; }
 tui_capture_menu() { local -n _c=$1; _c=$(queue_next "$tmp/menu-queue"); }
 svc() { printf '%s %s\n' "$1" "$2" >> "$tmp/svc"; }
+rootfs_detect_pm() { printf 'apt\n'; }
+rootfs_sanitize_packages() { printf '%s\n' "$1"; }
+rootfs_chroot_exec() {
+    printf '%s|%s\n' "$2" "$3" >> "$tmp/chroot"
+    case "$3" in *" xfce4-session "*)
+        rm -f "$tmp/target/usr/bin/xfce4-session" ;;
+    esac
+    return 0
+}
 : > "$tmp/svc"
+: > "$tmp/chroot"
 
 check() { # <name> <condition...>
     local name="$1"; shift
@@ -112,6 +122,51 @@ check 'manifest loads smart desktop after the desktop utility and before ARG_MAX
     b=$(grep -nFx "137-rootfs-smart-desktop.sh" "$manifest" | cut -d: -f1)
     c=$(grep -nFx "138-rootfs-ish-argmax-cleanup.sh" "$manifest" | cut -d: -f1)
     [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]
+' _ "$ROOT"
+
+check_uninstall_packages() {
+    local exclusive=''
+    SYSTUI_DESKTOP_ROOT="$tmp/target"
+    rootfs_smart_desktop_unique_packages "$tmp/target" xfce exclusive || return 1
+    case " $exclusive " in
+        *" xfce4-session "*) ;; *) echo 'missing exclusive xfce4-session' >&2; return 1 ;;
+    esac
+    : > "$tmp/chroot"
+    rootfs_smart_desktop_remove_packages "$tmp/target" "$exclusive" || return 1
+    grep -Fq 'apt-get remove -y' "$tmp/chroot" || return 1
+    grep -Fq 'xfce4-session' "$tmp/chroot"
+}
+check 'rootfs uninstall maps guest PM and removes only exclusive packages' check_uninstall_packages
+
+check_uninstall_menu() {
+    SYSTUI_DESKTOP_ROOT="$tmp/target"
+    : > "$tmp/target/usr/bin/xfce4-session"; chmod +x "$tmp/target/usr/bin/xfce4-session"
+    : > "$tmp/chroot"
+    queue_set menu desktop back
+    queue_set submenu uninstall environments back
+    YESNO_RC=0
+    rootfs_cfg_menu "$tmp/target"
+    grep -Fq 'apt-get remove -y' "$tmp/chroot" || return 1
+    [ -x "$tmp/target/usr/bin/xfce4-session" ] && { echo 'guest marker still present' >&2; return 1; }
+    [ ! -s "$tmp/svc" ]
+}
+check 'rootfs uninstall menu removes guest desktop via rootfs_chroot_exec' check_uninstall_menu
+
+check_uninstall_config() {
+    SYSTUI_DESKTOP_ROOT="$tmp/target"
+    systui_desktop_set_opt VARIANT standard
+    : > "$tmp/chroot"
+    queue_set submenu config back
+    YESNO_RC=0
+    rootfs_smart_desktop_uninstall_menu "$tmp/target"
+    [ -z "$(systui_desktop_opt VARIANT)" ] && [ ! -s "$tmp/chroot" ]
+}
+check 'rootfs uninstall config cleanup stores no packages' check_uninstall_config
+
+check 'rootfs smart desktop menu exposes install and uninstall entries' bash -c '
+    body=$(sed -n "/^_rootfs_smart_desktop_menu_inner()/,/^}/p" "$1/src/features/137-rootfs-smart-desktop.sh")
+    grep -Fq "install)  rootfs_pkg_menu" <<< "$body" || exit 1
+    grep -Fq "uninstall) rootfs_smart_desktop_uninstall_menu" <<< "$body"
 ' _ "$ROOT"
 
 printf 'rootfs smart desktop: all checks passed\n'
