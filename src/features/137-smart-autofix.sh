@@ -60,7 +60,7 @@ systui_smart_slug() { # <description>
 }
 
 systui_smart_rule_ids() {
-    printf '%s\n' 'lock,index,missing_cmd,network,perms,timeout,disk,dpkg,broken_pkg,service,tls,git,mirror,archive,devnodes,locale,pkgkey,pmdb,ishmount,transient'
+    printf '%s\n' 'lock,index,repo,missing_cmd,network,perms,timeout,disk,dpkg,broken_pkg,service,tls,git,mirror,archive,devnodes,locale,pkgkey,pmdb,ishmount,transient'
 }
 
 systui_smart_key_import() {
@@ -166,7 +166,8 @@ systui_smart_classify() { # <rc> <desc> <excerpt>
         *'dpkg: error'*|*'dpkg was interrupted'*|*'sub-process /usr/bin/dpkg returned an error'*|*'half-installed'*|*'half-configured'*|*'files list file for package'*) printf 'dpkg\n'; return 0 ;;
         *'could not get lock'*|*'unable to lock'*|*'database is locked'*|*'another instance'*|*'lock-frontend'*|*'db.lck'*|*'waiting for lock'*|*'lock file'*) printf 'lock\n'; return 0 ;;
         *'broken packages'*|*'unmet dependencies'*|*'dependency problems'*|*'unsatisfiable'*|*'conflicting packages'*|*'could not satisfy dependencies'*) printf 'broken_pkg\n'; return 0 ;;
-        *'unable to locate package'*|*'has no installation candidate'*|*'failed to fetch'*|*'hash sum mismatch'*|*'checksum mismatch'*|*'not valid yet'*|*'404 not found'*|*'no release file'*|*'release file'*|*'not found in'*|*'no such package'*) printf 'index\n'; return 0 ;;
+        *'has no installation candidate'*|*'no installation candidate'*|*'unable to locate package'*|*'no such package'*|*'package '*' is not available'*) printf 'repo\n'; return 0 ;;
+        *'failed to fetch'*|*'hash sum mismatch'*|*'checksum mismatch'*|*'not valid yet'*|*'404 not found'*|*'no release file'*|*'release file'*|*'not found in'*) printf 'index\n'; return 0 ;;
         *'dev/null'*'no such file'*|*'dev/zero'*'no such file'*|*'mknod: '*'dev/'*|*'cannot create regular file'*'/dev/'*) printf 'devnodes\n'; return 0 ;;
     esac
     case "$rc" in
@@ -191,6 +192,7 @@ systui_smart_fix_description() { # <rule-id>
     case "$1" in
         lock)        printf 'Clear a stale package-manager lock and retry' ;;
         index)       printf 'Refresh package indexes and retry' ;;
+        repo)        printf 'Parse additional distro repositories and refresh indexes' ;;
         missing_cmd) printf 'Install the package that provides the missing command' ;;
         network)     printf 'Restore DNS/TLS trust defaults and retry with backoff' ;;
         perms)       printf 'Restore the executable bit on the local script and retry' ;;
@@ -296,6 +298,37 @@ systui_smart_fix_lock() { # <rc> <desc> <excerpt> <argv...>
         fi
     done < <(_systui_smart_lock_paths)
     return 0
+}
+
+systui_smart_package_from_error() { # <excerpt> <argv...>
+    local text="${1,,}" arg pkg=''
+    shift
+    if [[ "$text" =~ unable\ to\ locate\ package\ ([a-z0-9][a-z0-9+._-]*) ]]; then
+        pkg=${BASH_REMATCH[1]}
+    elif [[ "$text" =~ package\ \'?([a-z0-9][a-z0-9+._-]*)\'?\ has\ no\ installation\ candidate ]]; then
+        pkg=${BASH_REMATCH[1]}
+    elif [[ "$text" =~ no\ such\ package:\ ([a-z0-9][a-z0-9+._-]*) ]]; then
+        pkg=${BASH_REMATCH[1]}
+    fi
+    if [ -z "$pkg" ]; then
+        for arg in "$@"; do
+            case "$arg" in -*|*/*|*=*|[A-Z]*) continue ;; esac
+            pkg="$arg"; break
+        done
+    fi
+    printf '%s\n' "$pkg"
+}
+
+systui_smart_fix_repo() { # <rc> <desc> <excerpt> <argv...>
+    local excerpt="$3" pkg
+    shift
+    pkg=$(systui_smart_package_from_error "$excerpt" "$@")
+    [ -n "$pkg" ] || return 1
+    if declare -F systui_repo_parse_additional >/dev/null 2>&1; then
+        systui_repo_parse_additional "$pkg"
+    else
+        return 1
+    fi
 }
 
 systui_smart_fix_index() { # <rc> <desc> <excerpt> <argv...>

@@ -70,7 +70,7 @@ check 'classifier maps failures to rules' bash -c '
     expect 2 "install" "E: Could not get lock /var/lib/dpkg/lock-frontend" lock
     expect 2 "install" "dpkg: error processing package foo" dpkg
     expect 2 "install" "unmet dependencies" broken_pkg
-    expect 2 "install" "E: Unable to locate package foo" index
+    expect 2 "install" "E: Unable to locate package foo" repo
     expect 127 "install" "bash: foo: command not found" missing_cmd
     expect 2 "download" "curl: (6) Could not resolve host" network
     expect 126 "run" "chmod: permission denied" perms
@@ -248,7 +248,7 @@ check 'distro classifiers map signing keys, pm databases and iSH mount failures'
     expect 1 "install" "rpmdb: Panel switching failed" pmdb
     expect 1 "chroot" "mount: permission denied" ishmount
     expect 1 "chroot" "unshare: operation not permitted" ishmount
-    [ "$(systui_smart_rule_ids | tr , " " | wc -w)" -eq 20 ]
+    [ "$(systui_smart_rule_ids | tr , " " | wc -w)" -eq 21 ]
 ' _ "$ROOT/src/features/137-smart-autofix.sh"
 
 check 'pmdb fix picks the right native database repair per package manager' bash -c '

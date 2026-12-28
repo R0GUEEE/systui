@@ -233,8 +233,135 @@ systui_repo_add_rpm() { # <package>
     esac
 }
 
+# --- automatic additional-repository parsing --------------------------------
+# When a package has "no installation candidate", parse disabled/commented
+# repository lines and official extra components for the current distro, enable
+# the next candidate and refresh indexes. Shared by pm_install recovery and the
+# smart auto-fix layer so every sub-utility benefits from the same repair.
+
+systui_repo_auto_state_file() {
+    printf '%s/repo-auto.state\n' "${SYSTUI_REPO_STATE_DIR:-$(systui_config_dir)}"
+}
+
+systui_repo_auto_enabled() {
+    local v="${SYSTUI_REPO_AUTO_ENABLE:-}"
+    [ -n "$v" ] || v=$(get_config smart_repo_auto 1 2>/dev/null || printf '1')
+    case "$v" in 0|no|false|off) return 1 ;; *) return 0 ;; esac
+}
+
+systui_repo_auto_candidates() { # <package> -> candidate lines, in priority order
+    local pkg="$1" id codename base release f line
+    id=$(systui_os_id); codename=$(systui_os_codename)
+    case "${PM:-}" in
+        apt)
+            # First reuse repository lines the admin already commented out.
+            for f in "${SYSTUI_REPO_APT_MAIN:-/etc/apt/sources.list}" "${SYSTUI_REPO_APT_DIR:-/etc/apt/sources.list.d}"/*.list; do
+                [ -f "$f" ] || continue
+                while IFS= read -r line; do
+                    case "$line" in
+                        '# deb '*|'#deb '*) printf 'apt-line:%s\n' "${line#\# }" ;;
+                    esac
+                done < "$f"
+            done
+            case "$id" in
+                ubuntu)
+                    [ -n "$codename" ] && printf 'apt-comp:universe\napt-comp:multiverse\n' ;;
+                debian)
+                    [ -n "$codename" ] && printf 'apt-comp:contrib\napt-comp:non-free\napt-comp:non-free-firmware\n' ;;
+                kali)
+                    printf 'apt-line:deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware\n' ;;
+            esac ;;
+        apk)
+            base=$(awk 'NF && $1 !~ /^#/ {print $1; exit}' "${SYSTUI_REPO_APK_FILE:-/etc/apk/repositories}" 2>/dev/null)
+            release=$(printf '%s' "$base" | sed -nE 's#(.*/(v[0-9]+\.[0-9]+|edge))/.*#\2#p')
+            [ -n "$release" ] || release=edge
+            base=$(printf '%s' "$base" | sed -E 's#/(main|community|testing)$##')
+            [ -n "$base" ] && printf 'apk-repo:%s/%s\napk-repo:%s/%s\n' "$base" community "$base" testing ;;
+        dnf|yum)
+            printf 'rpm-fusion:free\nrpm-fusion:nonfree\n' ;;
+        zypper)
+            for f in /etc/zypp/repos.d/*.repo; do
+                [ -f "$f" ] || continue
+                grep -q '^enabled=0' "$f" && printf 'zypper-enable:%s\n' "$f"
+            done ;;
+        xbps)
+            printf 'xbps-repo:https://repo-default.voidlinux.org/current/nonfree\n' ;;
+        pacman)
+            printf 'pacman-block:multilib\n' ;;
+    esac
+    return 0
+}
+
+systui_repo_parse_additional() { # <package> -> 0 when a new repository was enabled
+    local pkg="$1" id codename state_file state max used candidate mirror comp f work
+    systui_repo_auto_enabled || return 1
+    state_file=$(systui_repo_auto_state_file)
+    mkdir -p "$(dirname "$state_file")" 2>/dev/null || true
+    max="${SYSTUI_REPO_AUTO_MAX:-3}"
+    used=0
+    [ -f "$state_file" ] && used=$(wc -l < "$state_file")
+    [ "$used" -lt "$max" ] || return 1
+    id=$(systui_os_id); codename=$(systui_os_codename)
+    state=''
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        if [ ! -f "$state_file" ] || ! grep -Fxq -- "$line" "$state_file" 2>/dev/null; then
+            state=$line
+            break
+        fi
+    done < <(systui_repo_auto_candidates "$pkg")
+    [ -n "$state" ] || return 1
+    candidate=${state#*:}
+    case "$state" in
+        apt-line:*)
+            mkdir -p /etc/apt/sources.list.d || return 1
+            printf '%s\n' "$candidate" >> "${SYSTUI_REPO_APT_EXTRA:-/etc/apt/sources.list.d/systui-auto-extra.list}" ;;
+        apt-comp:*)
+            comp=$candidate
+            case "$id" in
+                ubuntu) mirror=http://archive.ubuntu.com/ubuntu ;;
+                debian) mirror=http://deb.debian.org/debian ;;
+                *) return 1 ;;
+            esac
+            mkdir -p /etc/apt/sources.list.d || return 1
+            printf 'deb %s %s main %s\n' "$mirror" "$codename" "$comp" >> "${SYSTUI_REPO_APT_EXTRA:-/etc/apt/sources.list.d/systui-auto-extra.list}" ;;
+        apk-repo:*)
+            grep -qxF "$candidate" "${SYSTUI_REPO_APK_FILE:-/etc/apk/repositories}" 2>/dev/null || printf '%s\n' "$candidate" >> "${SYSTUI_REPO_APK_FILE:-/etc/apk/repositories}" ;;
+        rpm-fusion:*)
+            if ! command -v rpm >/dev/null 2>&1; then return 1; fi
+            local ver; ver=$(rpm -E %fedora 2>/dev/null) || return 1
+            case "$candidate" in
+                free) systui_pm_install_batch "https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-$ver.noarch.rpm" || return 1 ;;
+                nonfree) systui_pm_install_batch \
+                    "https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-$ver.noarch.rpm" \
+                    "https://download1.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$ver.noarch.rpm" || return 1 ;;
+                *) return 1 ;;
+            esac ;;
+        zypper-enable:*)
+            work=$(mktemp "${SYSTUI_TMP:-/tmp}/systui-zypper.XXXXXX") || return 1
+            sed 's/^enabled=0/enabled=1/' "$candidate" > "$work" && mv -f "$work" "$candidate" || { rm -f "$work"; return 1; } ;;
+        xbps-repo:*)
+            mkdir -p /etc/xbps.d || return 1
+            printf 'repository=%s\n' "$candidate" >> "${SYSTUI_REPO_XBPS_FILE:-/etc/xbps.d/99-systui-auto.conf}" ;;
+        pacman-block:*)
+            work=$(mktemp "${SYSTUI_TMP:-/tmp}/systui-pacman.XXXXXX") || return 1
+            sed "/^#\\[$candidate\\]/,/^#Server/s/^#//" /etc/pacman.conf > "$work" && mv -f "$work" /etc/pacman.conf || { rm -f "$work"; return 1; } ;;
+        *) return 1 ;;
+    esac
+    printf '%s\n' "$state" >> "$state_file"
+    log "repo-auto: enabled '$state' for package '$pkg'"
+    systui_pm_refresh_indexes || return 1
+    return 0
+}
+
 systui_offer_repository_for_package() { # <package>
     local pkg="$1" report tmp repo
+    # Automatic repair first: parse disabled lines / official extra components
+    # and refresh indexes without prompting when auto-parse is enabled.
+    if systui_repo_parse_additional "$pkg"; then
+        tui_msg "Additional repositories" "Enabled an additional repository for '$pkg' and refreshed indexes.\nRetry the installation now."
+        return 0
+    fi
     report=$(systui_pkg_availability_report "$pkg")
     tmp="${SYSTUI_TMP:-/tmp}/pkg-availability-$$.txt"
     {

@@ -134,10 +134,20 @@ menu_repos() {
     local c
     while true; do
         c=$(tui_menu "Repositories  [manager: ${PM:-unknown}]" "Repository management:" \
-            sources "Sources, official/popular repos, refresh and removal" \
-            keys "Signing keys / archive keyrings" back "Back") || return 0
+            sources   "Sources, official/popular repos, refresh and removal" \
+            autoparse "Auto-parse additional repos for a package with no candidate" \
+            keys      "Signing keys / archive keyrings" back "Back") || return 0
         case "$c" in
             sources) _systui_base_menu_repos_polish ;;
+            autoparse)
+                local pkg
+                pkg=$(tui_input "Additional repositories" "Package with no installation candidate:" "") || continue
+                [ -n "$pkg" ] || continue
+                if declare -F systui_repo_parse_additional >/dev/null 2>&1 && systui_repo_parse_additional "$pkg"; then
+                    tui_msg "Additional repositories" "Enabled an additional repository for '$pkg' and refreshed indexes.\nRetry the installation now."
+                else
+                    tui_msg "Additional repositories" "No further automatic repository candidate is available for '$pkg'.\nUse Sources to add a trusted repository manually."
+                fi ;;
             keys) sysconfig_apt_key_menu ;;
             back|"") return 0 ;;
         esac
