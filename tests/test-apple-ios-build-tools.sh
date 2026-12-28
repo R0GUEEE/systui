@@ -15,7 +15,7 @@ mkdir -p "$SYSTUI_CONFIG_DIR" "$tmp/xcross-bin" "$tmp/xcross-lib" "$tmp/xtool-bi
 log() { :; }
 warn() { :; }
 tui_msg() { :; }
-tui_text() { printf '%s\n' "$2" > "$tmp/last-text"; }
+tui_text() { cat -- "$2" > "$tmp/last-text"; }
 tui_yesno() { return "${YESNO_RC:-0}"; }
 tui_input() { printf '%s\n' "${INPUT_RC:-$3}"; }
 tui_hint_line() { :; }
@@ -186,6 +186,37 @@ check 'apple-ios preset wires both Linux-installable tools' bash -c '
 check 'manifest and CI wiring' bash -c '
     grep -Fxq "137-apple-ios-build-tools.sh" "$1/src/features/.load-order"
     grep -Fq "137-apple-ios-build-tools.sh" "$1/.github/workflows/ci.yml"
+' _ "$ROOT"
+
+check 'bootstrap exposes Xcode.xip guidance and shared config key' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    systui_bt_apple_xcode_guidance "$2/guide"
+    grep -Fq "developer.apple.com/download/all/?q=Xcode" "$2/guide" || exit 1
+    systui_bt_config_set APPLE_XCODE_XIP "$2/Xcode_27.1.xip"
+    [ "$(systui_bt_apple_xcode_xip)" = "$2/Xcode_27.1.xip" ] || exit 1
+' _ "$ROOT" "$tmp"
+
+check 'one-command bootstrap installs tools, extracts SDK and prints next steps' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    : > "$2/runs"
+    : > "$2/Xcode_27.1.xip"
+    systui_bt_config_set APPLE_XCODE_XIP "$2/Xcode_27.1.xip"
+    systui_bt_installed() { return 1; }
+    systui_bt_install_one() { printf "INSTALL %s\n" "$1" >> "$tmp/runs"; }
+    systui_bt_apple_bootstrap
+    grep -Fq "INSTALL xcross" "$2/runs" || exit 1
+    grep -Fq "INSTALL xtool" "$2/runs" || exit 1
+    grep -Fq "xcross sdk install $2/Xcode_27.1.xip" "$2/runs" || exit 1
+    grep -Fq "xtool setup" "$2/runs" || exit 1
+    grep -Fq "NEXT STEPS" "$2/last-text"
+' _ "$ROOT" "$tmp"
+
+check 'build utilities menus expose the one-command Apple iOS bootstrap' bash -c '
+    grep -Fq "appleios     \"Apple iOS one-command bootstrap" "$1/src/features/137-build-utilities.sh"
+    grep -Fq "systui_bt_apple_bootstrap" "$1/src/features/137-build-utilities.sh"
+    grep -Fq "One-command bootstrap: tools + Darwin Swift SDK" "$1/src/features/137-build-utilities.sh"
 ' _ "$ROOT"
 
 printf 'apple iOS build tools: all checks passed\n'

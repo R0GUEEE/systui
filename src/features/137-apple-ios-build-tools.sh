@@ -11,6 +11,7 @@
 ###############################################################################
 
 SYSTUI_BT_KEYS+='
+APPLE_XCODE_XIP|Shared Xcode.xip path for xcross and xtool SDK setup|
 XCROSS_INSTALL_DIR|xcross binary install directory|/usr/local/bin
 XCROSS_INSTALL_METHOD|xcross installer (installer or pip)|installer
 XCROSS_XCODE_XIP|Path to Xcode.xip for xcross sdk install|
@@ -197,6 +198,103 @@ systui_bt_xtool_remove() {
     [ -f "$path" ] || { tui_msg "xtool" "No xtool binary found at $path."; return 0; }
     rm -f -- "$path" || return 1
     tui_msg "xtool" "Removed $path.\nApple credentials and SDK state were kept."
+    return 0
+}
+
+# --- one-command Apple iOS bootstrap -----------------------------------------
+
+systui_bt_apple_xcode_xip() {
+    local xip
+    xip=$(systui_bt_config_get APPLE_XCODE_XIP '')
+    [ -n "$xip" ] || xip=$(systui_bt_config_get XCROSS_XCODE_XIP '')
+    [ -n "$xip" ] || xip=$(systui_bt_config_get XTOOL_XCODE_XIP '')
+    printf '%s\n' "$xip"
+}
+
+systui_bt_apple_xcode_guidance() { # <output-file>
+    cat > "$1" <<'EOF'
+Xcode.xip is required to extract the Apple iOS SDK (headers, frameworks and
+Swift module interfaces). Apple requires an authenticated browser download:
+
+  1. Open https://developer.apple.com/download/all/?q=Xcode in a browser
+  2. Sign in with your Apple ID and download Xcode 27.1 (Xcode_27.1.xip)
+  3. Save it locally and enter the path when prompted, or set APPLE_XCODE_XIP
+  4. Run: xcross sdk install /path/to/Xcode_27.1.xip
+
+The archive is private Apple-licensed; systui never uploads or copies it.
+EOF
+}
+
+systui_bt_apple_bootstrap() {
+    local xip report guidance
+    report="${SYSTUI_TMP:-/tmp}/systui-apple-ios-bootstrap"
+    guidance="${SYSTUI_TMP:-/tmp}/systui-apple-xcode-guide"
+    systui_bt_apple_xcode_guidance "$guidance"
+    {
+        printf 'APPLE iOS ONE-COMMAND BOOTSTRAP\n'
+        printf 'Generated: %s\n\n' "$(date '+%F %T')"
+        printf 'Runtime: %s\n' "$(uname -s)"
+        printf 'Swift: %s (6.4+ required on Linux for Xcode 27 SDK)\n' \
+            "$(systui_bt_apple_swift_version || echo missing)"
+        printf 'Distro prerequisites: %s\n\n' "$(systui_bt_apple_prereq_pkgs)"
+    } > "$report"
+
+    # 1. Prerequisites (packages + Swift check).
+    systui_bt_apple_install_prereqs || { tui_msg "Apple iOS bootstrap" "Prerequisite installation failed."; return 1; }
+    printf '1. Prerequisites: checked\n' >> "$report"
+
+    # 2. Install tools only when missing.
+    if ! systui_bt_installed xcross; then
+        systui_bt_install_one xcross || { tui_msg "Apple iOS bootstrap" "xcross installation failed."; return 1; }
+    fi
+    if ! systui_bt_installed xtool; then
+        systui_bt_install_one xtool || { tui_msg "Apple iOS bootstrap" "xtool installation failed."; return 1; }
+    fi
+    printf '2. xcross: %s\n2. xtool: %s\n' \
+        "$(systui_bt_status xcross)" "$(systui_bt_status xtool)" >> "$report"
+
+    # 3. Xcode.xip and Darwin Swift SDK extraction.
+    xip=$(systui_bt_apple_xcode_xip)
+    if [ -z "$xip" ] || [ ! -e "$xip" ]; then
+        tui_text "Xcode.xip required" "$guidance"
+        xip=$(tui_input "Darwin Swift SDK" \
+            "Full path to Xcode_27.1.xip (blank = skip SDK extraction):" "$xip") || xip=''
+        if [ -n "$xip" ]; then
+            if [ ! -e "$xip" ]; then
+                tui_msg "Xcode.xip" "Path does not exist: $xip\nSee the download guidance."
+                xip=''
+            else
+                systui_bt_config_set APPLE_XCODE_XIP "$xip" || true
+                systui_bt_config_set XCROSS_XCODE_XIP "$xip" || true
+                systui_bt_config_set XTOOL_XCODE_XIP "$xip" || true
+            fi
+        fi
+    fi
+    if [ -n "$xip" ] && [ -e "$xip" ]; then
+        if tui_yesno "Darwin Swift SDK" "Extract the Darwin Swift SDK from:\n$xip\n\nThis runs 'xcross sdk install' and can take several minutes."; then
+            systui_bt_xcross_cmd sdk install "$xip" || { tui_msg "Apple iOS bootstrap" "xcross sdk install failed."; return 1; }
+            printf '3. Darwin Swift SDK: extracted from %s\n' "$xip" >> "$report"
+        else
+            printf '3. Darwin Swift SDK: deferred (Xcode.xip at %s)\n' "$xip" >> "$report"
+        fi
+    else
+        printf '3. Darwin Swift SDK: pending Xcode.xip\n' >> "$report"
+    fi
+
+    # 4. Apple Developer Services authentication cannot be automated without
+    #    credentials; give exact next commands and optionally launch xtool setup.
+    {
+        printf '\nNEXT STEPS (Apple authentication is interactive)\n'
+        printf '  xcross auth       # Apple ID or App Store Connect API key\n'
+        printf '  xtool setup       # Apple login and SDK path\n'
+        printf '  xcross flutter doctor   # or: xcross compose doctor / swift doctor\n'
+        printf '\nXcode.xip guidance:\n'
+        cat "$guidance"
+    } >> "$report"
+    tui_text "Apple iOS bootstrap" "$report"
+    if tui_yesno "Apple authentication" "Launch 'xtool setup' now to log in and finish SDK configuration?"; then
+        systui_bt_xtool_cmd setup
+    fi
     return 0
 }
 

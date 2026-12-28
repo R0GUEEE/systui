@@ -435,6 +435,7 @@ menu_build_utilities() {
         tui_capture_menu c tui_menu_no_tags "Build Utilities" \
             "$msg$(tui_hint_line Open)" \
             presets      "Install a ready-made build toolchain preset" \
+            appleios     "Apple iOS one-command bootstrap (xcross, xtool, SDK)" \
             install      "Install multiple build tools (SPACE to select)" \
             tools        "Manage an individual build tool" \
             config       "Configure global build settings" \
@@ -445,6 +446,12 @@ menu_build_utilities() {
             back         "Back to System Configuration"
         case "$c" in
             presets) menu_build_utilities_presets ;;
+            appleios)
+                if declare -F systui_bt_apple_bootstrap >/dev/null 2>&1; then
+                    systui_bt_apple_bootstrap
+                else
+                    tui_msg "Unavailable" "Apple iOS build tools module is not loaded."
+                fi ;;
             install) menu_build_utilities_install ;;
             tools) menu_build_utilities_list ;;
             config) systui_bt_config_menu ;;
@@ -822,13 +829,21 @@ EOF
         all_pkgs=$SYSTUI_BT_OUT
         systui_bt_preset_missing "$sel" || continue
         missing_pkgs=$SYSTUI_BT_OUT
+        local -a preset_opts=(
+            only-missing "Install missing packages only"
+            all-packages "Install / verify all packages"
+        )
+        if [ "$sel" = apple-ios ] && declare -F systui_bt_apple_bootstrap >/dev/null 2>&1; then
+            preset_opts+=(bootstrap "One-command bootstrap: tools + Darwin Swift SDK")
+        fi
+        preset_opts+=(back "Back")
         c=$(tui_menu_no_tags "$title" "$desc\n\nTools: $tools\nPackages: $all_pkgs\nMissing: ${missing_pkgs:-none}\nConfig defaults: ${defs:-none}" \
-            only-missing "Install missing packages only" \
-            all-packages "Install / verify all packages" \
-            back         "Back") || continue
+            "${preset_opts[@]}") || continue
         case "$c" in
             only-missing) systui_bt_preset_install "$sel" missing ;;
             all-packages) systui_bt_preset_install "$sel" all ;;
+            bootstrap)
+                systui_bt_preset_install "$sel" missing && systui_bt_apple_bootstrap ;;
         esac
     done
 }
