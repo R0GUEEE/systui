@@ -12,6 +12,10 @@
 
 SYSTUI_BT_KEYS+='
 APPLE_XCODE_XIP|Shared Xcode.xip path for xcross and xtool SDK setup|
+APPLE_DEPS_AUTO_FIX|Automatically repair missing xcross/xtool dependencies (0 or 1)|1
+APPLE_SWIFT_AUTO_INSTALL|Attempt automatic Swift 6.4+ install on Linux (0 or 1)|1
+APPLE_SWIFT_VERSION|Swift toolchain version to install|6.4.4
+APPLE_SWIFT_DIR|Swift toolchain install directory|/opt/systui-swift
 XCROSS_INSTALL_DIR|xcross binary install directory|/usr/local/bin
 XCROSS_INSTALL_METHOD|xcross installer (installer or pip)|installer
 XCROSS_XCODE_XIP|Path to Xcode.xip for xcross sdk install|
@@ -83,7 +87,7 @@ systui_bt_apple_prereq_pkgs() {
 }
 
 systui_bt_apple_prereq_report() { # <output-file>
-    local bins='swift usbmuxd ideviceinfo clang ld64.lld git curl' bin xip
+    local bins='swift usbmuxd ideviceinfo clang ld64.lld git curl fusermount3' bin xip
     {
         printf 'APPLE iOS BUILD PREREQUISITES (%s)\n' "$(uname -s)"
         printf 'Swift toolchain: %s (6.4+ required for Xcode 27 SDK on Linux)\n' \
@@ -91,20 +95,108 @@ systui_bt_apple_prereq_report() { # <output-file>
         printf 'Linux Swift install: https://swift.org/install/linux\n'
         for bin in $bins; do
             case "$bin" in
-                ld64.lld) command -v ld64.lld >/dev/null 2>&1 || command -v lld >/dev/null 2>&1 && printf '  %-14s ok\n' "$bin" || printf '  %-14s missing\n' "$bin" ;;
-                *) command -v "$bin" >/dev/null 2>&1 && printf '  %-14s ok\n' "$bin" || printf '  %-14s missing\n' "$bin" ;;
+                ld64.lld)
+                    if command -v ld64.lld >/dev/null 2>&1 || command -v lld >/dev/null 2>&1; then
+                        printf '  %-14s ok\n' "$bin"
+                    else
+                        printf '  %-14s missing\n' "$bin"
+                    fi ;;
+                fusermount3)
+                    if command -v fusermount3 >/dev/null 2>&1 || command -v fusermount >/dev/null 2>&1 || \
+                       { command -v ldconfig >/dev/null 2>&1 && ldconfig -p 2>/dev/null | grep -q libfuse; }; then
+                        printf '  %-14s ok\n' "$bin"
+                    else
+                        printf '  %-14s missing\n' "$bin"
+                    fi ;;
+                *)
+                    if command -v "$bin" >/dev/null 2>&1; then
+                        printf '  %-14s ok\n' "$bin"
+                    else
+                        printf '  %-14s missing\n' "$bin"
+                    fi ;;
             esac
         done
-        xip=$(systui_bt_config_get XCROSS_XCODE_XIP '')
+        xip=$(systui_bt_config_get APPLE_XCODE_XIP '')
+        [ -n "$xip" ] || xip=$(systui_bt_config_get XCROSS_XCODE_XIP '')
         [ -n "$xip" ] || xip=$(systui_bt_config_get XTOOL_XCODE_XIP '')
         printf 'Xcode.xip       : %s\n' "${xip:-not configured (Xcode 27.1 from developer.apple.com/download/all)}"
         printf '\nInstallable via systui: %s\n' "$(systui_bt_apple_prereq_pkgs)"
     } > "$1"
 }
 
-systui_bt_apple_install_prereqs() {
-    local pkgs='' p='' missing=''
-    for p in $(systui_bt_apple_prereq_pkgs); do
+# Print structured missing dependencies: pkg:<name>, bin:<name>, swift:<version>
+systui_bt_apple_missing_deps() { # [xcross|xtool]
+    local tool="${1:-xcross}" p b fuse_ok=0
+    for p in $(systui_bt_apple_prereq_pkgs "$tool"); do
+        if declare -F is_pkg_installed >/dev/null 2>&1; then
+            is_pkg_installed "$p" || printf 'pkg:%s\n' "$p"
+        else
+            printf 'pkg:%s\n' "$p"
+        fi
+    done
+    for b in usbmuxd ideviceinfo clang git curl; do
+        command -v "$b" >/dev/null 2>&1 || printf 'bin:%s\n' "$b"
+    done
+    command -v ld64.lld >/dev/null 2>&1 || command -v lld >/dev/null 2>&1 || printf 'bin:lld\n'
+    if [ "$tool" = xtool ] && [ "$(uname -s)" != Darwin ]; then
+        if command -v fusermount3 >/dev/null 2>&1 || command -v fusermount >/dev/null 2>&1 || \
+           { command -v ldconfig >/dev/null 2>&1 && ldconfig -p 2>/dev/null | grep -q libfuse; }; then
+            fuse_ok=1
+        fi
+        [ "$fuse_ok" -eq 1 ] || printf 'bin:fuse\n'
+    fi
+    systui_bt_apple_swift_ok || printf 'swift:%s\n' "$(systui_bt_apple_swift_version || echo missing)"
+    return 0
+}
+
+systui_bt_apple_install_swift() {
+    local ver dir arch tag pkg url tmp dest profile
+    [ "$(uname -s)" = Linux ] || return 1
+    ver=$(systui_bt_config_get APPLE_SWIFT_VERSION 6.4.4)
+    dir=$(systui_bt_config_get APPLE_SWIFT_DIR /opt/systui-swift)
+    arch=$(uname -m)
+    case "$arch" in
+        x86_64|amd64) arch=x86_64 ;;
+        aarch64|arm64) arch=aarch64 ;;
+        *) return 1 ;;
+    esac
+    case "$(systui_os_release_value VERSION_ID 2>/dev/null || true)" in
+        22.04) tag=ubuntu2204; pkg=ubuntu22.04 ;;
+        *)     tag=ubuntu2404; pkg=ubuntu24.04 ;;
+    esac
+    url="https://download.swift.org/swift-$ver-release/$tag-$arch/swift-$ver-RELEASE/swift-$ver-RELEASE-$pkg-$arch.tar.gz"
+    tmp="${SYSTUI_TMP:-/tmp}/swift-$ver-$arch.$$.tar.gz"
+    run_cmd "Download Swift $ver" curl -fL "$url" -o "$tmp" || return 1
+    mkdir -p "$dir" || return 1
+    dest="$dir/swift-$ver-RELEASE-$pkg-$arch"
+    run_cmd "Extract Swift $ver" sh -c 'tar -xzf "$1" -C "$2"' _ "$tmp" "$dir" || return 1
+    [ -x "$dest/usr/bin/swift" ] || return 1
+    ln -sfn "$dest" "$dir/current" 2>/dev/null || true
+    profile=/etc/profile.d/systui-apple-swift.sh
+    printf '# Generated by systui — Apple iOS Swift toolchain\nexport PATH="%s/current/usr/bin:$PATH"\n' "$dir" > "$profile" 2>/dev/null || true
+    export PATH="$dest/usr/bin:$PATH"
+    return 0
+}
+
+systui_bt_apple_deps_error() { # <tool> <missing-list>
+    local tool="$1" missing="$2" file="${SYSTUI_TMP:-/tmp}/systui-apple-deps-error"
+    {
+        printf 'MISSING DEPENDENCIES FOR %s\n\n' "$tool"
+        printf 'Unresolved: %s\n\n' "$missing"
+        printf 'Installable distro packages: %s\n' "$(systui_bt_apple_prereq_pkgs "$tool")"
+        printf 'Swift 6.4+ (Xcode 27 SDK): https://swift.org/install/linux\n'
+        printf '  Systui can install it automatically (APPLE_SWIFT_AUTO_INSTALL=1).\n'
+        printf 'Xcode 27.1 SDK archive: https://developer.apple.com/download/all/?q=Xcode\n'
+        printf 'FUSE (for xtool AppImage): libfuse2 (apt) / fuse3 (apk, pacman, dnf, zypper, xbps)\n'
+    } > "$file"
+    tui_text "Missing $tool dependencies" "$file"
+    if declare -F log >/dev/null 2>&1; then log "apple-deps: unresolved for $tool: $missing"; fi
+    return 0
+}
+
+systui_bt_apple_install_prereqs() { # [xcross|xtool]
+    local tool="${1:-xcross}" pkgs='' p='' missing='' unresolved='' swift_auto
+    for p in $(systui_bt_apple_prereq_pkgs "$tool"); do
         if declare -F is_pkg_installed >/dev/null 2>&1; then
             is_pkg_installed "$p" || missing+="${missing:+ }$p"
         else
@@ -116,8 +208,27 @@ systui_bt_apple_install_prereqs() {
         pm_install "${pkgs[@]}" || return 1
     fi
     if ! systui_bt_apple_swift_ok; then
-        tui_msg "Swift toolchain" \
-            "Swift 6.4+ is required for Xcode 27 SDK builds on Linux.\nInstall it from https://swift.org/install/linux and re-run setup."
+        swift_auto=$(systui_bt_config_get APPLE_SWIFT_AUTO_INSTALL 1)
+        if [ "$swift_auto" = 1 ] && [ "$(uname -s)" = Linux ]; then
+            systui_bt_apple_install_swift || true
+        fi
+        if ! systui_bt_apple_swift_ok; then
+            tui_msg "Swift toolchain" \
+                "Swift 6.4+ is required for Xcode 27 SDK builds on Linux.\nInstall it from https://swift.org/install/linux or set APPLE_SWIFT_AUTO_INSTALL=1 and retry."
+            unresolved='swift:6.4+'
+        fi
+    fi
+    local line
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        case " $unresolved " in *" $line "*) ;; *) unresolved+="${unresolved:+ }$line" ;; esac
+    done < <(systui_bt_apple_missing_deps "$tool")
+    if [ -n "$unresolved" ]; then
+        if [ "$(systui_bt_config_get APPLE_DEPS_AUTO_FIX 1)" = 1 ]; then
+            systui_bt_apple_deps_error "$tool" "$unresolved"
+            return 1
+        fi
+        if declare -F warn >/dev/null 2>&1; then warn "apple-deps: unresolved for $tool: $unresolved"; fi
     fi
     return 0
 }
@@ -125,31 +236,47 @@ systui_bt_apple_install_prereqs() {
 # --- install / remove --------------------------------------------------------
 
 systui_bt_xcross_install() {
-    local ver dir method install_dir
+    local ver dir method install_dir profile xc_bin
     ver=$(systui_bt_config_get XCROSS_VERSION latest)
     dir=$(systui_bt_config_get XCROSS_INSTALL_DIR /usr/local/bin)
     method=$(systui_bt_config_get XCROSS_INSTALL_METHOD installer)
     install_dir="${XCROSS_INSTALL_DIR:-$dir}"
-    systui_bt_apple_install_prereqs || return 1
+    systui_bt_apple_install_prereqs xcross || return 1
     case "$method" in
         pip)
-            systui_bt_pip_install xcross "$([ "$ver" = latest ] && printf latest || printf '%s' "$ver")" ;;
+            systui_bt_pip_install xcross "$([ "$ver" = latest ] && printf latest || printf '%s' "$ver")" || return 1 ;;
         *)
             run_cmd "Install xcross" \
                 env INSTALL_DIR="$install_dir" XCROSS_VERSION="$ver" \
-                sh -c 'curl -fsSL https://raw.githubusercontent.com/arxdeus/xcross/main/install.sh | sh' || return 1
-            command -v xcross >/dev/null 2>&1 || \
-                { tui_msg "xcross" "Installer finished but xcross is not in PATH. Add $install_dir to PATH."; return 1; }
-            run_cmd "xcross setup" xcross setup || true ;;
+                sh -c 'curl -fsSL https://raw.githubusercontent.com/arxdeus/xcross/main/install.sh | sh' || return 1 ;;
     esac
+    # The installer may place xcross in a directory not yet on PATH; record it
+    # and export it for the rest of this session before running setup.
+    xc_bin="$install_dir/xcross"
+    [ -x "$xc_bin" ] || xc_bin=$(command -v xcross 2>/dev/null || true)
+    if [ -n "$xc_bin" ] && [ -x "$xc_bin" ]; then
+        profile=/etc/profile.d/systui-xcross-path.sh
+        printf '# Generated by systui — xcross PATH\nexport PATH="%s:$PATH"\n' "$install_dir" > "$profile" 2>/dev/null || true
+        export PATH="$install_dir:$PATH"
+    else
+        systui_bt_apple_deps_error xcross "bin:xcross (expected at $install_dir/xcross)"
+        return 1
+    fi
+    # xcross setup verifies and installs host requirements; a failure here is a
+    # dependency failure, never silently ignored.
+    if ! run_cmd "xcross setup" xcross setup; then
+        systui_bt_apple_deps_error xcross "xcross setup failed (see $LOGFILE)"
+        return 1
+    fi
+    return 0
 }
 
 systui_bt_xtool_install() {
-    local ver dir arch dest appimage
+    local ver dir arch dest appimage report
     ver=$(systui_bt_config_get XTOOL_VERSION latest)
     dir=$(systui_bt_config_get XTOOL_INSTALL_DIR /usr/local/bin)
     dest="${XTOOL_INSTALL_DIR:-$dir}/xtool"
-    systui_bt_apple_install_prereqs || return 1
+    systui_bt_apple_install_prereqs xtool || return 1
     if [ "$(uname -s)" = Darwin ]; then
         run_cmd "Install xtool" sh -c 'curl -fsSL https://xtool.dev/install.sh | sh'
         return $?
@@ -170,8 +297,21 @@ systui_bt_xtool_install() {
     fi
     mkdir -p "$(dirname "$dest")" || return 1
     run_cmd "Install xtool binary" sh -c 'chmod 0755 "$1" && mv -fT -- "$1" "$2"' _ "$appimage" "$dest" || return 1
-    "$dest" --help >/dev/null 2>&1 || \
-        { tui_msg "xtool" "xtool was installed but could not start. Check FUSE (libfuse2/libfuse3) and Swift 6.4+."; return 1; }
+    if ! "$dest" --help >/dev/null 2>&1; then
+        # AppImage can still run without FUSE via extract-and-run; try that
+        # before reporting a hard dependency failure.
+        if "$dest" --appimage-extract-and-run --help >/dev/null 2>&1; then
+            report="${SYSTUI_TMP:-/tmp}/systui-xtool-nofuse"
+            printf 'xtool AppImage runs via --appimage-extract-and-run (FUSE unavailable).\n' > "$report"
+            tui_text "xtool FUSE fallback" "$report"
+        else
+            systui_bt_apple_install_prereqs xtool || return 1
+            if ! "$dest" --help >/dev/null 2>&1; then
+                systui_bt_apple_deps_error xtool "$(systui_bt_apple_missing_deps xtool | tr '\n' ' ') bin:xtool-startup"
+                return 1
+            fi
+        fi
+    fi
     systui_bt_config_set XTOOL_PATH "$dest" || true
     tui_msg "xtool" "xtool installed at $dest.\nRun 'xtool setup' from its management menu to log in and install the Darwin SDK."
     return 0
@@ -427,9 +567,11 @@ systui_bt_xcross_menu() {
             prereqs)
                 local report="${SYSTUI_TMP:-/tmp}/systui-xcross-prereqs"
                 systui_bt_apple_prereq_report "$report"
+                printf '\nMissing dependencies:\n%s\n' \
+                    "$(systui_bt_apple_missing_deps xcross | tr '\n' ' ')" >> "$report"
                 tui_text "xcross prerequisites" "$report"
-                tui_yesno "Install prerequisites" "Install available distro prerequisites (usbmuxd, libimobiledevice, clang, lld, FUSE)?" && \
-                    systui_bt_apple_install_prereqs ;;
+                tui_yesno "Install prerequisites" "Install available distro prerequisites and Swift 6.4+?" && \
+                    systui_bt_apple_install_prereqs xcross ;;
             setup) systui_bt_xcross_cmd setup ;;
             sdk)
                 c=$(tui_menu_no_tags "Darwin Swift SDK" "Extract the iOS SDK once from Xcode.xip:" \
@@ -523,7 +665,11 @@ systui_bt_xtool_menu() {
             host)
                 report="${SYSTUI_TMP:-/tmp}/systui-xtool-host"
                 systui_bt_apple_prereq_report "$report"
-                tui_text "xtool host" "$report" ;;
+                printf '\nMissing dependencies:\n%s\n' \
+                    "$(systui_bt_apple_missing_deps xtool | tr '\n' ' ')" >> "$report"
+                tui_text "xtool host" "$report"
+                tui_yesno "Install prerequisites" "Install available distro prerequisites and Swift 6.4+?" && \
+                    systui_bt_apple_install_prereqs xtool ;;
             setup) systui_bt_xtool_cmd setup ;;
             auth)  systui_bt_xtool_cmd auth ;;
             sdk)   systui_bt_xtool_cmd sdk ;;

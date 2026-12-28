@@ -9,7 +9,11 @@ export tmp
 export SYSTUI_LIBDIR="$ROOT" SYSTUI_TMP="$tmp" SYSTUI_LOGFILE="$tmp/log"
 export SYSTUI_BT_CONF="$tmp/build-tools.conf" SYSTUI_BT_PROFILE="$tmp/profile.sh"
 export SYSTUI_CONFIG_DIR="$tmp/etc"
-mkdir -p "$SYSTUI_CONFIG_DIR" "$tmp/xcross-bin" "$tmp/xcross-lib" "$tmp/xtool-bin"
+mkdir -p "$SYSTUI_CONFIG_DIR" "$tmp/xcross-bin" "$tmp/xcross-lib" "$tmp/xtool-bin" "$tmp/bin"
+for b in usbmuxd ideviceinfo clang git curl ld64.lld lld fusermount3; do
+    : > "$tmp/bin/$b"; chmod +x "$tmp/bin/$b"
+done
+export PATH="$tmp/bin:$PATH"
 : > "$SYSTUI_LOGFILE"
 
 log() { :; }
@@ -96,6 +100,7 @@ check 'xcross installs on Linux via the official installer with configured dir a
     : > "$2/runs"
     systui_bt_config_set XCROSS_INSTALL_DIR "$2/xcross-bin"
     systui_bt_config_set XCROSS_VERSION v2.4.2
+    : > "$2/xcross-bin/xcross"; chmod +x "$2/xcross-bin/xcross"
     systui_bt_install_one xcross
     grep -Fq "raw.githubusercontent.com/arxdeus/xcross/main/install.sh" "$2/runs" || exit 1
     grep -Fq "INSTALL_DIR=$2/xcross-bin" "$2/runs" || exit 1
@@ -218,5 +223,60 @@ check 'build utilities menus expose the one-command Apple iOS bootstrap' bash -c
     grep -Fq "systui_bt_apple_bootstrap" "$1/src/features/137-build-utilities.sh"
     grep -Fq "One-command bootstrap: tools + Darwin Swift SDK" "$1/src/features/137-build-utilities.sh"
 ' _ "$ROOT"
+
+check 'missing dependency detection distinguishes xcross and xtool requirements' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    export PATH="$2/empty-bin:/usr/bin:/bin"
+    mkdir -p "$2/empty-bin"
+    x=$(systui_bt_apple_missing_deps xcross)
+    t=$(systui_bt_apple_missing_deps xtool)
+    grep -Fxq 'bin:usbmuxd' <<< "$x" || exit 1
+    ! grep -Fxq 'bin:fuse' <<< "$x" || exit 1
+    grep -Fxq 'bin:fuse' <<< "$t" || exit 1
+' _ "$ROOT" "$tmp"
+
+check 'prereq install fails clearly when dependencies remain unresolved' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    export PATH="$2/empty-bin:/usr/bin:/bin"
+    systui_bt_config_set APPLE_DEPS_AUTO_FIX 1
+    ! systui_bt_apple_install_prereqs xcross || exit 1
+    grep -Fq "MISSING DEPENDENCIES FOR xcross" "$2/last-text" || exit 1
+    grep -Fq "https://swift.org/install/linux" "$2/last-text"
+' _ "$ROOT" "$tmp"
+
+check 'xcross install fails with dependency report when setup fails' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    : > "$2/xcross-bin/xcross"; chmod +x "$2/xcross-bin/xcross"
+    systui_bt_config_set XCROSS_INSTALL_DIR "$2/xcross-bin"
+    run_cmd() { case "$1" in *"xcross setup"*) return 1 ;; esac; return 0; }
+    ! systui_bt_install_one xcross || exit 1
+    grep -Fq "xcross setup failed" "$2/last-text"
+' _ "$ROOT" "$tmp"
+
+check 'xtool install fails with dependency report when AppImage cannot start' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    systui_bt_config_set XTOOL_INSTALL_DIR "$2/xtool-bin"
+    run_cmd() { return 0; }
+    printf "#!/bin/sh\nexit 1\n" > "$2/xtool-bin/xtool"; chmod +x "$2/xtool-bin/xtool"
+    ! systui_bt_install_one xtool || exit 1
+    grep -Fq "MISSING DEPENDENCIES FOR xtool" "$2/last-text"
+' _ "$ROOT" "$tmp"
+
+check 'Swift auto-installer unpacks toolchain and exports PATH' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    arch=$(command uname -m); case "$arch" in aarch64|arm64) arch=aarch64 ;; esac
+    ver=$(systui_bt_config_get APPLE_SWIFT_VERSION 6.4.4)
+    dest="$2/swift/swift-$ver-RELEASE-ubuntu24.04-$arch"
+    run_cmd() { case "$1" in "Extract Swift"*) mkdir -p "$dest/usr/bin"; printf "#!/bin/sh\n" > "$dest/usr/bin/swift"; chmod +x "$dest/usr/bin/swift" ;; esac; return 0; }
+    systui_bt_config_set APPLE_SWIFT_DIR "$2/swift"
+    systui_bt_apple_install_swift
+    [ -x "$dest/usr/bin/swift" ] || exit 1
+    case ":$PATH:" in *":$dest/usr/bin:"*) ;; *) exit 1 ;; esac
+' _ "$ROOT" "$tmp"
 
 printf 'apple iOS build tools: all checks passed\n'
