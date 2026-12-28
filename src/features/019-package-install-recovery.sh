@@ -447,6 +447,22 @@ pm_install() {
 
     [ "${#unresolved[@]}" -eq 0 ] && return 0
 
+    # Nothing worked: one comprehensive resolution pass (dependencies, trust,
+    # alternative repos/mirrors, indexes) before reporting failure.
+    if declare -F systui_smart_full_run >/dev/null 2>&1; then
+        for pkg in "${unresolved[@]}"; do
+            SYSTUI_SMART_INTERNAL=1 systui_smart_full_run 100 "$pkg" \
+                "E: Package '$pkg' has no installation candidate" "$pkg" || true
+        done
+        systui_pm_refresh_indexes || true
+        mapfile -t after_full < <(systui_missing_packages "${requested[@]}")
+        if [ "${#after_full[@]}" -eq 0 ] || systui_pm_install_batch "${after_full[@]}"; then
+            return 0
+        fi
+        mapfile -t unresolved < <(systui_missing_packages "${requested[@]}")
+        [ "${#unresolved[@]}" -eq 0 ] && return 0
+    fi
+
     if [ "$multi" -eq 1 ]; then
         tui_msg "Packages skipped" \
             "These packages could not be located after refresh/repository recovery and were skipped:\n\n${unresolved[*]}"

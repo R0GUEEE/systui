@@ -16,6 +16,7 @@
 #   smart_notify=0|1                           SYSTUI_SMART_NOTIFY
 #   smart_log=0|1                              SYSTUI_SMART_LOG
 #   smart_backoff=seconds                      SYSTUI_SMART_BACKOFF
+#   smart_full_run=0|1                         SYSTUI_SMART_FULL_RUN
 #   smart_mirrors=bad=https://good,...         SYSTUI_SMART_MIRRORS
 #   smart_key_import=0|1                      SYSTUI_SMART_KEY_IMPORT
 #   smart_tool.<slug>=auto|ask|off             SYSTUI_SMART_MODE / SYSTUI_SMART_TAG
@@ -60,7 +61,14 @@ systui_smart_slug() { # <description>
 }
 
 systui_smart_rule_ids() {
-    printf '%s\n' 'lock,index,repo,missing_cmd,network,perms,timeout,disk,dpkg,broken_pkg,service,tls,git,mirror,archive,devnodes,locale,pkgkey,pmdb,ishmount,transient'
+    printf '%s\n' 'lock,index,repo,missing_cmd,network,perms,timeout,disk,dpkg,broken_pkg,unsafe_pkg,service,tls,git,mirror,archive,devnodes,locale,pkgkey,pmdb,ishmount,transient'
+}
+
+systui_smart_full_run_enabled() {
+    case "${SYSTUI_SMART_FULL_RUN:-$(systui_smart_cfg smart_full_run 1)}" in
+        0|no|false|off) return 1 ;;
+        *) return 0 ;;
+    esac
 }
 
 systui_smart_key_import() {
@@ -157,6 +165,7 @@ systui_smart_classify() { # <rc> <desc> <excerpt>
     case "$text" in
         *'no space left'*|*'disk quota exceeded'*|*'out of space'*|*enospc*) printf 'disk\n'; return 0 ;;
         *'locale: cannot set'*|*'setting locale failed'*|*'cannot change locale'*|*'unsupported locale'*) printf 'locale\n'; return 0 ;;
+        *'unable to correct problems'*|*'held broken'*|*'invalid package'*|*'unsafe package'*|*'not installable'*|*'broken count'*|*'signature is invalid'*|*'bad signature'*|*'invalid or corrupted package'*|*'release file expired'*) printf 'unsafe_pkg\n'; return 0 ;;
         *'no_pubkey'*|*'expkeysig'*|*'keyexpired'*|*'badsig'*|*'untrusted signature'*|*'signature is not trusted'*|*'required key '*' missing from keyring'*|*'pgp signature'*|*'public key '*' is not available'*|*'key '*' is not trusted'*|*'not signed'*|*'no public key'*) printf 'pkgkey\n'; return 0 ;;
         *'database is corrupt'*|*'could not open package database'*|*'rpmdb'*|*'failed to initialize transaction'*|*'unable to select packages'*|*'world file'*|*'invalid database'*) printf 'pmdb\n'; return 0 ;;
         *'mount: permission denied'*|*'unshare: operation not permitted'*|*'mount: '*'invalid argument'*|*'cannot change root directory'*|*'chroot: failed to run command'*|*'mount: '*'no such file or directory'*) printf 'ishmount\n'; return 0 ;;
@@ -200,6 +209,7 @@ systui_smart_fix_description() { # <rule-id>
         disk)        printf 'Clean Systui-owned temporary files and package caches' ;;
         dpkg)        printf 'Finish interrupted dpkg configuration and repair dependencies' ;;
         broken_pkg)  printf 'Repair broken package dependencies' ;;
+        unsafe_pkg)  printf 'Fulfill dependencies and verify package trust or alternate repositories' ;;
         service)     printf 'Reload service manager configuration and retry' ;;
         tls)         printf 'Refresh CA trust bundle and retry the TLS request' ;;
         git)         printf 'Retry Git transport over HTTP/1.1 with low-speed guards' ;;
@@ -305,15 +315,23 @@ systui_smart_package_from_error() { # <excerpt> <argv...>
     shift
     if [[ "$text" =~ unable\ to\ locate\ package\ ([a-z0-9][a-z0-9+._-]*) ]]; then
         pkg=${BASH_REMATCH[1]}
-    elif [[ "$text" =~ package\ \'?([a-z0-9][a-z0-9+._-]*)\'?\ has\ no\ installation\ candidate ]]; then
+    elif [[ "$text" =~ package\ \'?([a-z0-9][a-z0-9+._-]*)\'?\ (has\ no\ installation\ candidate|is\ not\ installable) ]]; then
+        pkg=${BASH_REMATCH[1]}
+    elif [[ "$text" =~ invalid\ package\ \'?([a-z0-9][a-z0-9+._-]*) ]]; then
         pkg=${BASH_REMATCH[1]}
     elif [[ "$text" =~ no\ such\ package:\ ([a-z0-9][a-z0-9+._-]*) ]]; then
         pkg=${BASH_REMATCH[1]}
     fi
     if [ -z "$pkg" ]; then
+        local skip=1
         for arg in "$@"; do
-            case "$arg" in -*|*/*|*=*|[A-Z]*) continue ;; esac
-            pkg="$arg"; break
+            case "$arg" in
+                apt-get|apt|apk|pacman|dnf|yum|zypper|xbps-install|emerge|pip3|pip|npm|curl|wget|git)
+                    [ "$skip" -eq 0 ] && { pkg="$arg"; break; }
+                    skip=0 ;;
+                -*|*/*|*=*|[A-Z]*) continue ;;
+                *) pkg="$arg"; break ;;
+            esac
         done
     fi
     printf '%s\n' "$pkg"
@@ -801,6 +819,72 @@ systui_smart_env_pop() {
     SYSTUI_SMART_SAVED_KEYS=(); SYSTUI_SMART_SAVED_VALS=(); SYSTUI_SMART_SAVED_UNSET=()
 }
 
+# Fulfill missing/broken dependencies before retrying a package install.
+systui_smart_fix_deps() { # <rc> <desc> <excerpt> <argv...>
+    case "${PM:-}" in
+        apt)
+            systui_smart_run_fix "Configure dpkg packages" dpkg --configure -a || true
+            DEBIAN_FRONTEND=noninteractive systui_smart_run_fix "Fulfill APT dependencies" apt-get -f install -y || return 1
+            ;;
+        apk)  systui_smart_run_fix "Fulfill APK dependencies" apk fix --no-cache || return 1 ;;
+        pacman)
+            if command -v pacman-db-upgrade >/dev/null 2>&1; then
+                systui_smart_run_fix "Upgrade Pacman database" pacman-db-upgrade || true
+            fi
+            systui_smart_run_fix "Reinstall Pacman packages with missing dependencies" \
+                bash -c 'mapfile -t p < <(pacman -Qqtt); [ ${#p[@]} -eq 0 ] || pacman -S --noconfirm "${p[@]}"' || true
+            ;;
+        dnf|yum)
+            systui_smart_run_fix "Rebuild RPM database" rpm --rebuilddb || true
+            systui_smart_run_fix "Resolve RPM dependencies" "$PM" install --best --allowerasing -y || return 1
+            ;;
+        zypper) systui_smart_run_fix "Repair Zypper dependencies" zypper --non-interactive verify --fix || return 1 ;;
+        *) return 1 ;;
+    esac
+    return 0
+}
+
+# Unsafe/invalid package errors: repair dependencies, verify trust anchors,
+# parse additional repos and refresh indexes before retrying.
+systui_smart_fix_unsafe_pkg() { # <rc> <desc> <excerpt> <argv...>
+    local rc="$1" desc="$2" excerpt="$3" pkg
+    shift 3
+    pkg=$(systui_smart_package_from_error "$excerpt" "$@")
+    systui_smart_fix_deps "$rc" "$desc" "$excerpt" "$@" || true
+    if [[ "${excerpt,,}" =~ (signature|pubkey|key|not\ signed|gpg) ]]; then
+        systui_smart_fix_pkgkey "$rc" "$desc" "$excerpt" "$@" || true
+    fi
+    if [ -n "$pkg" ] && declare -F systui_repo_parse_additional >/dev/null 2>&1; then
+        systui_repo_parse_additional "$pkg" || true
+    fi
+    systui_smart_fix_index "$rc" "$desc" "$excerpt" "$@" || true
+    return 0
+}
+
+# Last-resort full resolution run: try every repair strategy in sequence with
+# a fresh retry argv for URL/mirror variants, then let the caller retry once.
+systui_smart_full_run() { # <rc> <desc> <excerpt> <argv...>
+    local rc="$1" desc="$2" excerpt="$3" pkg
+    shift 3
+    systui_smart_log "full-run: starting comprehensive resolution for '$desc'"
+    pkg=$(systui_smart_package_from_error "$excerpt" "$@")
+    SYSTUI_SMART_RETRY_ARGV=()
+    SYSTUI_SMART_RETRY_ENV=''
+    SYSTUI_SMART_RETRY_TIMEOUT=''
+    systui_smart_fix_lock "$rc" "$desc" "$excerpt" "$@" || true
+    systui_smart_fix_pmdb "$rc" "$desc" "$excerpt" "$@" || true
+    systui_smart_fix_dpkg "$rc" "$desc" "$excerpt" "$@" || true
+    systui_smart_fix_pkgkey "$rc" "$desc" "$excerpt" "$@" || true
+    if [ -n "$pkg" ] && declare -F systui_repo_parse_additional >/dev/null 2>&1; then
+        systui_repo_parse_additional "$pkg" || true
+    fi
+    systui_smart_fix_index "$rc" "$desc" "$excerpt" "$@" || true
+    systui_smart_fix_mirror "$rc" "$desc" "$excerpt" "$@" || true
+    systui_smart_fix_deps "$rc" "$desc" "$excerpt" "$@" || true
+    systui_smart_log "full-run: completed for '$desc'"
+    return 0
+}
+
 systui_smart_apply_fix() { # <rule> <rc> <desc> <excerpt> <argv...>
     local rule="$1" fn="systui_smart_fix_$1"
     shift
@@ -854,7 +938,7 @@ systui_smart_report_failure() { # <desc> <rc> <rule>
 
 run_cmd() {
     local desc="${1:-}" rc=0 start=0 excerpt rule fix_desc fix_rc round mode retries scope
-    local had_errexit=0 applied_rule='' slug
+    local had_errexit=0 applied_rule='' slug full_run_done=0
     shift
     case $- in *e*) had_errexit=1 ;; esac
 
@@ -941,6 +1025,32 @@ run_cmd() {
         systui_smart_log "retry $round failed ($rc) for '$desc' (rule $rule)"
     done
 
+    # Last resort: no single-rule repair resolved the failure. Run the full
+    # dependency/trust/repository/mirror resolution pipeline once and retry.
+    if [ "$rc" -ne 0 ] && [ "$full_run_done" -eq 0 ] && systui_smart_full_run_enabled; then
+        full_run_done=1
+        excerpt=$(systui_smart_excerpt "$start")
+        SYSTUI_SMART_RETRY_TIMEOUT=''
+        SYSTUI_SMART_RETRY_ENV=''
+        SYSTUI_SMART_RETRY_ARGV=()
+        SYSTUI_SMART_INTERNAL=1 systui_smart_full_run "$rc" "$desc" "$excerpt" "$@"
+        [ -f "${LOGFILE:-}" ] && start=$(wc -c < "$LOGFILE" 2>/dev/null || printf '0')
+        local -a retry_argv=("$@")
+        [ "${#SYSTUI_SMART_RETRY_ARGV[@]}" -eq 0 ] || retry_argv=("${SYSTUI_SMART_RETRY_ARGV[@]}")
+        SYSTUI_SMART_QUIET_FAIL=1 SYSTUI_SMART_INTERNAL=1 \
+            _systui_base_run_cmd_smart_autofix "$desc" "${retry_argv[@]}"
+        rc=$?
+        if [ "$rc" -eq 0 ]; then
+            systui_smart_log "full-run fixed '$desc'"
+            systui_smart_history_append "$desc" full-run fixed 'comprehensive resolution'
+            systui_smart_save_last 0 "$desc" full-run
+            systui_smart_notify "Resolved '$desc' automatically with the full repair run."
+        else
+            systui_smart_log "full-run could not fix '$desc' (status $rc)"
+            systui_smart_history_append "$desc" full-run failed "status $rc"
+        fi
+    fi
+
     systui_smart_save_last "$rc" "$desc" "${rule:-}"
     if [ "$rc" -ne 0 ]; then
         systui_smart_history_append "$desc" "${rule:-transient}" failed "status $rc"
@@ -975,6 +1085,7 @@ systui_smart_status_report() { # <output-file>
         printf 'Notifications:   %s\n' "$notify"
         printf 'Fix logging:     %s\n' "$log"
         printf 'Backoff:         %ss\n' "$(systui_smart_backoff)"
+        printf 'Full repair run: %s\n' "$(systui_smart_full_run_enabled && echo on || echo off)"
         printf 'Mirror map:      %s\n' "${SYSTUI_SMART_MIRRORS:-$(systui_smart_cfg smart_mirrors '(per-distro catalogue)')}"
         printf 'APT key import:  %s\n' "$(systui_smart_key_import && echo on || echo off)"
         printf 'Config file:     %s\n' "$(systui_config_file)"
@@ -1063,6 +1174,7 @@ systui_smart_settings_menu() {
             notify    "Toggle fix notifications" \
             mirrors   "Configure alternate download mirrors" \
             keyimport "Allow automatic APT signing key import" \
+            fullrun   "Toggle comprehensive last-resort repair run" \
             back      "Back") || return 0
         case "$choice" in
             mode)
@@ -1153,6 +1265,15 @@ systui_smart_settings_menu() {
                     off "Refresh indexes only; leave trust store unchanged" "$([ "$current" = off ] && echo on || echo off)") || continue
                 [ -n "$val" ] || continue
                 set_config smart_key_import "$val" || tui_msg "Error" "Could not write config."
+                ;;
+            fullrun)
+                current=$(systui_smart_full_run_enabled && echo on || echo off)
+                val=$(tui_radio "Full Repair Run" \
+                    "When no single repair resolves a failure, run a comprehensive dependency/trust/repository/mirror pass:" \
+                    on  "Attempt a full resolution run once" "$([ "$current" = on ] && echo on || echo off)" \
+                    off "Stop after targeted repairs" "$([ "$current" = off ] && echo on || echo off)") || continue
+                [ -n "$val" ] || continue
+                set_config smart_full_run "$val" || tui_msg "Error" "Could not write config."
                 ;;
             back|'') return 0 ;;
         esac

@@ -95,7 +95,7 @@ check 'auto mode applies a fix and retries to success' bash -c '[ "$1" = 0 ] && 
 check 'successful fix is recorded in history' bash -c 'grep -Fq "|Install package|lock|fixed|" "$1"' _ "$SYSTUI_CONFIG_DIR/smart-fix.log"
 
 reset_state
-SYSTUI_SMART_RULES=index rc=0
+SYSTUI_SMART_RULES=index SYSTUI_SMART_FULL_RUN=0 rc=0
 run_cmd "Install package" apt-get install -y curl || rc=$?
 check 'disabled rule blocks the fix' bash -c '[ "$1" = 2 ] && [ "$2" = 0 ] && [ "$3" = 1 ]' _ "$rc" "$FIXES" "$CALLS"
 unset SYSTUI_SMART_RULES
@@ -120,7 +120,7 @@ check 'scope filtering blocks out-of-scope tools' bash -c '[ "$1" = 2 ] && [ "$2
 unset SYSTUI_SMART_SCOPE
 
 reset_state
-SYSTUI_SMART_MODE=ask
+SYSTUI_SMART_MODE=ask SYSTUI_SMART_FULL_RUN=0
 tui_yesno() { return 1; }
 rc=0
 run_cmd "Install package" apt-get install -y curl || rc=$?
@@ -129,6 +129,7 @@ tui_yesno() { return 0; }
 unset SYSTUI_SMART_MODE
 
 reset_state
+SYSTUI_SMART_FULL_RUN=0
 systui_smart_fix_lock() { FIXES=$((FIXES + 1)); return 1; }
 rc=0
 run_cmd "Install package" apt-get install -y curl || rc=$?
@@ -248,7 +249,7 @@ check 'distro classifiers map signing keys, pm databases and iSH mount failures'
     expect 1 "install" "rpmdb: Panel switching failed" pmdb
     expect 1 "chroot" "mount: permission denied" ishmount
     expect 1 "chroot" "unshare: operation not permitted" ishmount
-    [ "$(systui_smart_rule_ids | tr , " " | wc -w)" -eq 21 ]
+    [ "$(systui_smart_rule_ids | tr , " " | wc -w)" -eq 22 ]
 ' _ "$ROOT/src/features/137-smart-autofix.sh"
 
 check 'pmdb fix picks the right native database repair per package manager' bash -c '
@@ -384,5 +385,56 @@ check 'manifest, launcher and syntax are wired' bash -c '
     bash -n "$1/src/features/062-sysconfig-install-execution-guard.sh"
     grep -Fq "tui_call_menu menu_smart_tools" "$1/install.sh"
 ' _ "$ROOT"
+
+check 'unsafe and invalid package errors map to the unsafe_pkg rule' bash -c '
+    . "$1/src/features/137-smart-autofix.sh"
+    expect() {
+        got=$(systui_smart_classify "$1" "Install foo" "$2")
+        [ "$got" = "$3" ] || { printf "classify -> %s (want %s)\n" "$got" "$3" >&2; return 1; }
+    }
+    expect 100 "E: Unable to correct problems, you have held broken packages" unsafe_pkg
+    expect 100 "E: Invalid package foo" unsafe_pkg
+    expect 100 "error: invalid or corrupted package (PGP signature)" unsafe_pkg
+    expect 100 "E: Signature is invalid" unsafe_pkg
+' _ "$ROOT"
+
+check 'dependency fulfillment and full run execute every repair stage' bash -c '
+    . "$1/src/features/137-smart-autofix.sh"
+    runs_file="$2/runs"
+    : > "$runs_file"
+    systui_smart_run_fix() { printf "FIX %s\n" "$1" >> "$runs_file"; return 0; }
+    systui_smart_fix_index() { printf "INDEX\n" >> "$runs_file"; return 0; }
+    systui_smart_fix_mirror() { printf "MIRROR\n" >> "$runs_file"; return 0; }
+    systui_repo_parse_additional() { printf "REPO %s\n" "$1" >> "$runs_file"; return 0; }
+    PM=apt
+    systui_smart_fix_deps 100 "Install foo" "unmet deps" apt-get install -y foo || exit 1
+    grep -Fq "FIX Configure dpkg packages" "$2/runs" || exit 1
+    grep -Fq "FIX Fulfill APT dependencies" "$2/runs" || exit 1
+    : > "$2/runs"
+    systui_smart_full_run 100 "Install foo" "E: Invalid package foo" apt-get install -y foo || exit 1
+    grep -Fq "INDEX" "$2/runs" || exit 1
+    grep -Fq "MIRROR" "$2/runs" || exit 1
+    grep -Fq "REPO foo" "$2/runs" || exit 1
+    grep -Fq "FIX Fulfill APT dependencies" "$2/runs"
+' _ "$ROOT" "$tmp"
+
+check 'full run resolves a failure after targeted repairs are exhausted' bash -c '
+    . "$1/src/features/137-smart-autofix.sh"
+    LOGFILE="$2/full.log"; : > "$LOGFILE"
+    SYSTUI_SMART_BACKOFF=0 SYSTUI_SMART_NOTIFY=0 SYSTUI_SMART_LOG=0
+    attempt=0
+    _systui_base_run_cmd_smart_autofix() {
+        attempt=$((attempt + 1))
+        [ "$attempt" -le 2 ] || return 0
+        printf "E: Unable to correct problems, you have held broken packages\n" >> "$LOGFILE"
+        return 100
+    }
+    marker_file="$2/marker"
+    : > "$marker_file"
+    systui_smart_full_run() { printf "FULL-RUN\n" >> "$marker_file"; return 0; }
+    run_cmd "Install foo" apt-get install -y foo
+    [ "$attempt" -eq 3 ] || exit 1
+    grep -Fq "FULL-RUN" "$marker_file"
+' _ "$ROOT" "$tmp"
 
 printf 'smart adjustable tools: all checks passed\n'

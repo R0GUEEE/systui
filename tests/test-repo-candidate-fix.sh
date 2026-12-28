@@ -160,4 +160,19 @@ check 'system configuration repository menu and smart rules expose auto-parse' b
     grep -Fq ",repo," <<< "$body"
 ' _ "$ROOT"
 
+check 'pm_install runs a full resolution pass before declaring failure' bash -c '
+    . "$1/src/features/019-package-install-recovery.sh"
+    . "$1/src/features/137-smart-autofix.sh"
+    runs_file="$2/runs"
+    : > "$runs_file"
+    systui_pm_refresh_indexes() { printf "REFRESH\n" >> "$runs_file"; return 0; }
+    systui_pm_install_batch() { printf "BATCH\n" >> "$runs_file"; return 100; }
+    systui_missing_packages() { printf "%s\n" "$1"; }
+    systui_offer_repository_for_package() { return 1; }
+    systui_smart_full_run() { printf "FULL\n" >> "$runs_file"; return 0; }
+    PM=apt
+    ! pm_install foo || exit 1
+    grep -Fq "FULL" "$runs_file"
+' _ "$ROOT" "$tmp"
+
 printf 'repo candidate fix: all checks passed\n'
