@@ -88,10 +88,9 @@ ok 'native tool install and remove'
 
 systui_bt_pkgs_of xcross || true
 [ "$SYSTUI_BT_OUT" = '*' ] || fail 'xcross has native package'
-if [ "$(uname -s)" != Darwin ]; then
-    ! systui_bt_install_one xtool >/dev/null 2>&1 || fail 'xtool install attempted on Linux'
-fi
-ok 'host-only tools report honestly'
+# xtool and xcross are now Linux-installable via 137-apple-ios-build-tools.sh
+# (official installers); that behavior is covered by test-apple-ios-build-tools.sh.
+ok 'xcross and xtool have no native distro package'
 
 systui_bt_report "$tmp/report.txt"
 grep -q 'GNU Make' "$tmp/report.txt" || fail 'report missing tool'

@@ -138,4 +138,5 @@
 137-build-utilities.sh
 137-smart-autofix.sh
 137-rootfs-smart-desktop.sh
+137-apple-ios-build-tools.sh
 138-rootfs-ish-argmax-cleanup.sh

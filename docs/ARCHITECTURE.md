@@ -122,6 +122,14 @@ desktop profile, session switching, display mode and autologin options against
 a managed rootfs via `SYSTUI_DESKTOP_ROOT`, with host DM switching and live
 restarts forced off.
 
+`137-apple-ios-build-tools.sh` expands `137-build-utilities.sh` with full
+`xcross` (2.x) and `xtool` (2.x) support: official Linux installers
+(`install.sh` / architecture-specific AppImage), `usbmuxd` /
+`libimobiledevice` / Swift 6.4+ prerequisite checks, Darwin Swift SDK setup
+from `Xcode.xip`, Apple authentication, config/cache management, device
+inspection and RSD tunnels, and Flutter / DartNative / Compose / SwiftPM
+workflows. All commands go through `run_cmd`.
+
 ## Platform and capabilities
 
 Do not scatter runtime probes throughout feature code. Use:

@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# Full xcross/xtool capabilities and Linux installability.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export tmp
+export SYSTUI_LIBDIR="$ROOT" SYSTUI_TMP="$tmp" SYSTUI_LOGFILE="$tmp/log"
+export SYSTUI_BT_CONF="$tmp/build-tools.conf" SYSTUI_BT_PROFILE="$tmp/profile.sh"
+export SYSTUI_CONFIG_DIR="$tmp/etc"
+mkdir -p "$SYSTUI_CONFIG_DIR" "$tmp/xcross-bin" "$tmp/xcross-lib" "$tmp/xtool-bin"
+: > "$SYSTUI_LOGFILE"
+
+log() { :; }
+warn() { :; }
+tui_msg() { :; }
+tui_text() { printf '%s\n' "$2" > "$tmp/last-text"; }
+tui_yesno() { return "${YESNO_RC:-0}"; }
+tui_input() { printf '%s\n' "${INPUT_RC:-$3}"; }
+tui_hint_line() { :; }
+tui_capture_menu() { local -n _c=$1; _c=${MENU_CHOICE:-back}; }
+tui_menu_no_tags() { queue_next "$tmp/menu-queue"; }
+tui_check() { printf '"xfce"\n'; }
+queue_next() {
+    local file="$1" line=''
+    [ -f "$file" ] || { printf 'back\n'; return 0; }
+    IFS= read -r line < "$file" || line='back'
+    tail -n +2 "$file" > "$file.next" 2>/dev/null || : > "$file.next"
+    mv -f "$file.next" "$file"
+    printf '%s\n' "$line"
+}
+queue_set() { local name="$1"; shift; printf '%s\n' "$@" > "$tmp/$name-queue"; }
+run_cmd() {
+    printf '%s\n' "$*" >> "$tmp/runs"
+    case "$1" in
+        "Install xtool binary"|"Download xtool AppImage"*)
+            : > "${@: -1}"
+            [ "$1" = "Install xtool binary" ] && chmod +x "${@: -1}" ;;
+    esac
+    return 0
+}
+xcross() { :; }
+xtool() { :; }
+is_pkg_installed() { return 0; }
+pm_install() { printf 'PM %s\n' "$*" >> "$tmp/runs"; }
+pm_remove() { printf 'RM %s\n' "$*" >> "$tmp/runs"; }
+local_pkg_map() { printf '%s\n' "$*"; }
+parse_package_input() { local -n _a=$2; read -ra _a <<< "$1"; }
+systui_refresh_cmd_status() { :; }
+uname() { [ "$1" = -s ] && printf 'Linux' || command uname "$@"; }
+swift() {
+    case "${1:-}" in
+        --version) printf 'Swift version 6.4.3 (swift-6.4.3-RELEASE)\n' ;;
+        *) /usr/bin/swift "$@" ;;
+    esac
+}
+: > "$tmp/runs"
+export -f log warn tui_msg tui_text tui_yesno tui_input tui_hint_line \
+    tui_capture_menu tui_menu_no_tags tui_check queue_next queue_set \
+    run_cmd is_pkg_installed pm_install pm_remove local_pkg_map \
+    parse_package_input systui_refresh_cmd_status uname swift xcross xtool
+
+# shellcheck disable=SC1090
+. "$ROOT/src/features/137-build-utilities.sh"
+# shellcheck disable=SC1090
+. "$ROOT/src/features/137-apple-ios-build-tools.sh"
+
+check() { # <name> <condition...>
+    local name="$1"; shift
+    if "$@"; then printf 'ok - %s\n' "$name"
+    else printf 'FAIL - %s\n' "$name" >&2; exit 1; fi
+}
+
+check 'Swift 6.4+ prerequisite detection' bash -c '
+    . "$1"
+    [ "$(systui_bt_apple_swift_version)" = 6.4 ] || exit 1
+    systui_bt_apple_swift_ok || exit 1
+    swift() { printf "Swift version 6.3.1\n"; }
+    ! systui_bt_apple_swift_ok
+' _ "$ROOT/src/features/137-apple-ios-build-tools.sh"
+
+check 'prerequisite report and native package map cover Linux device tooling' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    systui_bt_apple_prereq_report "$2/report"
+    grep -Fq "Swift toolchain: 6.4" "$2/report" || exit 1
+    grep -Fq "usbmuxd" "$2/report" || exit 1
+    PM=apt; case " $(systui_bt_apple_prereq_pkgs) " in *" usbmuxd "*|*" libimobiledevice-utils "*) ;; *) exit 1 ;; esac
+    PM=apk; case " $(systui_bt_apple_prereq_pkgs) " in *" libimobiledevice-tools "*) ;; *) exit 1 ;; esac
+' _ "$ROOT" "$tmp"
+
+check 'xcross installs on Linux via the official installer with configured dir and version' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    : > "$2/runs"
+    systui_bt_config_set XCROSS_INSTALL_DIR "$2/xcross-bin"
+    systui_bt_config_set XCROSS_VERSION v2.4.2
+    systui_bt_install_one xcross
+    grep -Fq "raw.githubusercontent.com/arxdeus/xcross/main/install.sh" "$2/runs" || exit 1
+    grep -Fq "INSTALL_DIR=$2/xcross-bin" "$2/runs" || exit 1
+    grep -Fq "XCROSS_VERSION=v2.4.2" "$2/runs" || exit 1
+    grep -Fq "xcross setup" "$2/runs"
+' _ "$ROOT" "$tmp"
+
+check 'xtool installs on Linux via architecture-specific AppImage' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    : > "$2/runs"
+    systui_bt_config_set XTOOL_INSTALL_DIR "$2/xtool-bin"
+    systui_bt_config_set XTOOL_VERSION latest
+    systui_bt_install_one xtool
+    arch=$(command uname -m); case "$arch" in aarch64|arm64) arch=arm64 ;; *) arch=x86_64 ;; esac
+    grep -Fq "xtool-$arch.AppImage" "$2/runs" || exit 1
+    grep -Fq "$2/xtool-bin/xtool" "$2/runs" || exit 1
+    [ -x "$2/xtool-bin/xtool" ]
+' _ "$ROOT" "$tmp"
+
+check 'removed launchers and runtime libs from configured install dirs' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    mkdir -p "$2/lib"
+    : > "$2/xcross-bin/xcross"; : > "$2/xcross-bin/xcrun"
+    : > "$2/lib/libdartaot.so"
+    systui_bt_config_set XCROSS_INSTALL_DIR "$2/xcross-bin"
+    systui_bt_remove_one xcross
+    [ ! -e "$2/xcross-bin/xcross" ] && [ ! -e "$2/xcross-bin/xcrun" ] && [ ! -e "$2/lib/libdartaot.so" ]
+' _ "$ROOT" "$tmp"
+
+check 'xcross and xtool expose all new config keys in their settings and reports' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    for key in XCROSS_INSTALL_DIR XCROSS_INSTALL_METHOD XCROSS_XCODE_XIP XCROSS_CACHE_DIR XCROSS_OFFLINE XCROSS_TUNNEL_MODE; do
+        case " $(systui_bt_row xcross | cut -d"|" -f12) " in *" $key "*) ;; *) echo "missing $key" >&2; exit 1 ;; esac
+    done
+    for key in XTOOL_VERSION XTOOL_INSTALL_DIR XTOOL_AUTH_MODE XTOOL_XCODE_XIP; do
+        case " $(systui_bt_row xtool | cut -d"|" -f12) " in *" $key "*) ;; *) echo "missing $key" >&2; exit 1 ;; esac
+    done
+    systui_bt_config_set XCROSS_OFFLINE 1
+    [ "$(systui_bt_config_get XCROSS_OFFLINE 0)" = 1 ]
+' _ "$ROOT"
+
+check 'xcross management menu covers setup, SDK, auth, config, cache, devices and frameworks' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    : > "$2/runs"
+    queue_set menu setup sdk install auth clean config validate cache devices list inspect bundle flutter doctor swift new back back back back back back back back back back back back back back back
+    INPUT_RC="$2/report.xip"
+    : > "$INPUT_RC"
+    systui_bt_xcross_menu
+    grep -Fq "xcross sdk install $2/report.xip" "$2/runs" || exit 1
+    grep -Fq "xcross auth clean" "$2/runs" || exit 1
+    grep -Fq "xcross config validate" "$2/runs" || exit 1
+    grep -Fq "xcross cache prune" "$2/runs" || exit 1
+    grep -Fq "xcross inspect devices" "$2/runs" || exit 1
+    grep -Fq "xcross inspect $2/report.xip" "$2/runs" || exit 1
+    grep -Fq "xcross flutter doctor" "$2/runs" || exit 1
+    grep -Fq "xcross swift new" "$2/runs"
+' _ "$ROOT" "$tmp"
+
+check 'xtool management menu covers setup, new, devices, install, uninstall, launch and ds' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    : > "$2/runs"
+    queue_set menu setup new devices install uninstall launch ds back back back back back back back back
+    INPUT_RC="com.example.app"
+    systui_bt_xtool_menu
+    grep -Fq "xtool setup" "$2/runs" || exit 1
+    grep -Fq "xtool new com.example.app" "$2/runs" || exit 1
+    grep -Fq "xtool devices" "$2/runs" || exit 1
+    grep -Fq "xtool install com.example.app" "$2/runs" || exit 1
+    grep -Fq "xtool uninstall com.example.app" "$2/runs" || exit 1
+    grep -Fq "xtool launch com.example.app" "$2/runs" || exit 1
+    grep -Fq "xtool ds" "$2/runs"
+' _ "$ROOT" "$tmp"
+
+check 'apple-ios preset wires both Linux-installable tools' bash -c '
+    . "$1/src/features/137-build-utilities.sh"
+    . "$1/src/features/137-apple-ios-build-tools.sh"
+    row=$(awk -F"|" "\$1==\"apple-ios\"" <<< "$SYSTUI_BT_PRESETS")
+    case "$row" in *xcross*xtool*) ;; *) exit 1 ;; esac
+    systui_bt_preset_pkgs apple-ios
+    case " $SYSTUI_BT_TOOLS " in *" xcross "*|*" xtool "*) ;; *) exit 1 ;; esac
+' _ "$ROOT"
+
+check 'manifest and CI wiring' bash -c '
+    grep -Fxq "137-apple-ios-build-tools.sh" "$1/src/features/.load-order"
+    grep -Fq "137-apple-ios-build-tools.sh" "$1/.github/workflows/ci.yml"
+' _ "$ROOT"
+
+printf 'apple iOS build tools: all checks passed\n'
