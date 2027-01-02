@@ -48,7 +48,6 @@ menu_sysconfig() {
             users        "Users, sudo, passwords and SSH keys" \
             storage      "Storage, mounts, filesystems and SMART" \
             desktop      "Desktop environments, display managers and utilities" \
-            touch        "Touch screens — drivers, calibration, gestures" \
             buildtools   "Build utilities — make, cmake, ninja, xcross, xtool" \
             ai           "AI software & tools — models, agents, services, config" \
             back         "Back to main menu" || return $?
@@ -66,11 +65,6 @@ menu_sysconfig() {
                               tui_call_menu menu_desktop_environments "Desktop Environments"
                           else
                               tui_msg "Unavailable" "Desktop environments module is not loaded."
-                          fi ;;
-            touch)        if declare -F menu_touch_screen >/dev/null 2>&1; then
-                              tui_call_menu menu_touch_screen "Touch Screen & Input"
-                          else
-                              tui_msg "Unavailable" "Touch screen module is not loaded."
                           fi ;;
             buildtools)   if declare -F menu_build_utilities >/dev/null 2>&1; then
                               tui_call_menu menu_build_utilities "Build Utilities"

@@ -58,7 +58,10 @@ check "feature is in the load order" contains "$ROOT/src/features/.load-order" '
 check "ARG_MAX cleanup still loads last" bash -c '
     z=$(grep -vE "^[[:space:]]*(#|$)" "$1" | tail -n1)
     case "$z" in *rootfs-ish-argmax-cleanup.sh) exit 0 ;; *) exit 1 ;; esac' _ "$ROOT/src/features/.load-order"
-check "System Configuration exposes touch" contains "$ROOT/src/features/101-menu-consolidation.sh" 'menu_touch_screen'
+check "touch is not in the System Configuration menu" bash -c '
+    ! grep -Fq "menu_touch_screen" "$1"' _ "$ROOT/src/features/101-menu-consolidation.sh"
+check "touch menu module is still defined" bash -c '
+    declare -F menu_touch_screen >/dev/null 2>&1'
 check "desktop utility catalog includes touch" contains "$ROOT/src/features/136-desktop-environments.sh" 'touch|Touch screen'
 check "CI checks the touch feature" contains "$ROOT/.github/workflows/ci.yml" '139-touch-screen.sh'
 

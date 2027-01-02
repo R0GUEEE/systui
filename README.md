@@ -241,7 +241,8 @@ Display-manager enable/disable uses the active init system via `svc`.
 
 ### Touch screens
 
-System Configuration → Touch screens detects touchscreens and touchpads
+The touch screen module (`139-touch-screen.sh`, not listed under System
+Configuration) detects touchscreens and touchpads
 (through `libinput` or `/proc/bus/input/devices`) and installs libinput, Xorg
 and Wayland driver stacks, `xinput-calibrator`/`tslib` calibration tools and
 `touchegg` multi-touch gestures with native package lists for APT, APK, Pacman,

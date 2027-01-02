@@ -139,8 +139,8 @@ It includes hardware/backend detection, 30 in-depth settings in
 management, stack presets, uninstall and a report. API key *variable names*
 (`AI_API_KEY_ENV`) are stored; secrets are never written to config or profile.
 
-`139-touch-screen.sh` adds **Touch screens** under System Configuration:
-libinput/procfs touch device detection, per-PM touch driver bundles, persistent
+`139-touch-screen.sh` provides touch screen capabilities (no System
+Configuration menu entry): libinput/procfs touch device detection, per-PM touch driver bundles, persistent
 Xorg `InputClass` and udev `LIBINPUT_CALIBRATION_MATRIX` configuration in
 `/etc/systui/touch.conf`, interactive calibration, and touchegg gestures.
 `SYSTUI_TOUCH_ROOT` / `SYSTUI_DESKTOP_ROOT` target a rootfs.

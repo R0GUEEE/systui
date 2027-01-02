@@ -3,6 +3,11 @@ Changelog
 
 ## 1.43.0 — 2027-01-02
 
+### Menu simplification
+
+- Removed the Touch screens entry from System Configuration; the
+  `139-touch-screen.sh` module and its desktop utility bundle remain loaded.
+
 ### Automatic PATH integration for package-manager installs
 
 - New `share/systui-pm-path.sh` helper (`/usr/local/bin/systui-pm-path`) mirrors
