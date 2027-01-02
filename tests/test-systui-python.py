@@ -28,7 +28,7 @@ dialog.chmod(0o755)
 assert sp.version() == (ROOT / "src/VERSION").read_text().strip()
 assert subprocess.run([sys.executable, sp.__file__, "--help"], capture_output=True).returncode == 0
 out = subprocess.run([sys.executable, sp.__file__, "--list"], capture_output=True, text=True, check=True).stdout
-for tag in ("health", "ish_aok", "rootfs", "config"):
+for tag in ("health", "ish_aok", "rootfs", "config", "touch"):
     assert any(line.startswith(tag + "\t") for line in out.splitlines()), tag
 
 # --- bridge ---
@@ -44,6 +44,7 @@ assert status.get("version") == sp.version(), status
 assert int(status.get("features", 0)) > 100, status
 menus = b.menus()
 assert len(menus) > 100 and "menu_health" in menus and "menu_ish_aok_tools" in menus, len(menus)
+assert "menu_touch_screen" in menus
 assert b.call("menu_ish_aok_tools", "iSH-AOK Tools") == 0
 try:
     b.call("bad;name", "evil")

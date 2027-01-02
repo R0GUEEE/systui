@@ -62,7 +62,9 @@ systui-python --version         # print the version
 ```
 
 The front door opens with a plain-language prompt and a numbered menu;
-press `1`–`5` to jump straight to a section, or use Up/Down (or j/k) and Enter.
+press `1`–`6` to jump straight to a section (System Health, iSH-AOK Tools,
+Root Filesystems, System Configuration, Touch Screens, All Menus), or use
+Up/Down (or j/k) and Enter.
 Single-click selects a row and double-click opens it. `/` filters menus and
 lists by name or description, `:` or Ctrl-P opens a
 quick-jump palette that searches all 142 loaded `menu_*` functions and opens

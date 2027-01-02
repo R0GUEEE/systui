@@ -5,8 +5,9 @@ Changelog
 
 ### Menu simplification
 
-- Removed the Touch screens entry from System Configuration; the
-  `139-touch-screen.sh` module and its desktop utility bundle remain loaded.
+- Removed the Touch screens entry from System Configuration and added it as
+  section 5 of the `systui-python` front door; the `139-touch-screen.sh`
+  module and its desktop utility bundle remain loaded.
 
 ### Automatic PATH integration for package-manager installs
 

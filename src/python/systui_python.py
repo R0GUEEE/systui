@@ -58,7 +58,7 @@ Choose a section below to open its menus. Everything is rendered in Python,
 while the commands and menus come from the same systui feature stack.
 
 Front door (this screen)
-  1 - 5               open a section directly by number
+  1 - 6               open a section directly by number
 
 Front door (this screen)
   Up / Down / j / k   move between sections
@@ -100,6 +100,7 @@ SECTIONS = (
     ("ish_aok", "iSH-AOK Tools", "Background services, device tools and quick setup", "menu_ish_aok_tools"),
     ("rootfs", "Root Filesystems", "Build, manage, enter or pack a guest Linux", "menu_rootfs"),
     ("config", "System Configuration", "Network, packages, services, users and storage", "menu_sysconfig"),
+    ("touch", "Touch Screens", "Detect, calibrate and configure touch input", "menu_touch_screen"),
     ("main", "All Menus (Classic)", "Open the complete classic main menu", "main_menu"),
 )
 
@@ -336,7 +337,7 @@ class FrontDoor:
                 f"Features: {status.get('features', '?')}",
                 "",
                 "Quick keys",
-                " [1-5]   open section",
+                " [1-6]   open section",
                 " [:]     jump to any menu",
                 " [?]     help",
                 " [q]     quit",
@@ -350,7 +351,7 @@ class FrontDoor:
             scr.put(h - 3, 2, " " + self.message[: w - 4], scr.warn())
         scr.put(h - 2, 0, " " * w)
         scr.put(h - 2, 1,
-                " [1-5] open  [/] filter  [:] jump  [?] help  [r] refresh  [q] quit",
+                " [1-6] open  [/] filter  [:] jump  [?] help  [r] refresh  [q] quit",
                 scr.muted())
         scr.refresh()
 
