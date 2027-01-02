@@ -142,6 +142,50 @@ sysconfig_pm_auto_github_binary() { # <description> <owner/repo> <asset-pattern>
     ' _ "$repo" "$pattern" "$binary" "$dest"
 }
 
+# --- system PATH integration ------------------------------------------------
+# Binaries installed by language package managers land in ~/.cargo/bin,
+# ~/.local/bin, /usr/local/go/bin, /nix/var/nix/profiles/default/bin, /snap/bin
+# and npm/gem global prefixes — none of which are on the default PATH. Mirror
+# them into /usr/local/bin (plus a guarded profile + rc hooks) after every
+# manager install so the new commands resolve immediately in login shells,
+# non-login shells, cron jobs and running TUI sessions.
+
+sysconfig_pm_auto_path_helper() { # -> prints the installed helper path
+    local helper="/usr/local/bin/systui-pm-path"
+    local src="${SYSTUI_LIBDIR:-}/share/systui-pm-path.sh"
+    if [ ! -x "$helper" ] && [ -r "$src" ] && [ "$(id -u)" -eq 0 ]; then
+        install -m 0755 -o root -g root "$src" "$helper" 2>/dev/null || true
+    fi
+    printf '%s\n' "$helper"
+}
+
+sysconfig_pm_auto_path_sync() {
+    local helper src dir
+    src="${SYSTUI_LIBDIR:-}/share/systui-pm-path.sh"
+    helper=$(sysconfig_pm_auto_path_helper)
+    if [ -r "$src" ]; then
+        if [ -x "$helper" ] && [ "$(id -u)" -eq 0 ]; then
+            run_cmd "Refresh system PATH for package managers" "$helper" --quiet
+        else
+            run_cmd "Refresh system PATH for package managers" bash "$src" --quiet
+        fi
+        # Extend this shell's PATH as well, so commands invoked later in the
+        # same TUI session resolve without a re-login.
+        local IFS=:
+        for dir in "${CARGO_HOME:-${HOME:-/root}/.cargo}/bin" "${HOME:-/root}/.local/bin" \
+                   /usr/local/go/bin /nix/var/nix/profiles/default/bin /snap/bin; do
+            [ -d "$dir" ] || continue
+            case ":$PATH:" in *":$dir:"*) ;; *) PATH="$PATH:$dir" ;; esac
+        done
+        export PATH
+    fi
+    # Homebrew has its own keg-only mirror helper; keep both layers in sync.
+    if declare -F brew_refresh_path >/dev/null 2>&1 && command -v brew >/dev/null 2>&1; then
+        brew_refresh_path --quiet >/dev/null 2>&1 || true
+    fi
+    return 0
+}
+
 # --- per-manager automatic strategies ---------------------------------------
 
 # --- distribution-native managers -------------------------------------------
@@ -449,18 +493,21 @@ sysconfig_pm_auto_custom() { # <tag> -> per-manager command override
 
 # Install one catalogue manager without any prompt.
 sysconfig_pm_auto_install() { # <tag>
-    local tag="$1" fn custom
+    local tag="$1" fn custom rc=0
     sysconfig_pm_auto_present "$tag" && return 0
     custom=$(sysconfig_pm_auto_custom "$tag")
     if [ -n "$custom" ]; then
         run_cmd "Install $tag (custom command)" bash -c "$custom" || true
+        sysconfig_pm_auto_path_sync
         sysconfig_pm_auto_present "$tag"
         return $?
     fi
     fn="sysconfig_pm_auto_${tag}"
     if declare -F "$fn" >/dev/null 2>&1; then
         "$fn"
-        return $?
+        rc=$?
+        sysconfig_pm_auto_path_sync
+        return "$rc"
     fi
     log "systui: no automatic installer is defined for '$tag'"
     return 1
@@ -544,6 +591,7 @@ sysconfig_pm_multi_install() {
     fi
     SYSTUI_PM_OPTION_PROMPT=0 SYSTUI_PM_OPTIONS_BYPASS=1 \
         _systui_pm_multi_before_auto "$@" || rc=$?
+    sysconfig_pm_auto_path_sync
     sysconfig_pm_auto_report
     if [ "$rc" -ne 0 ] && [ "${SYSTUI_PM_AUTO_STRICT:-0}" = 1 ]; then
         return "$rc"

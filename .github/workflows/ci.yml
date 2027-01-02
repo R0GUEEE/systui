@@ -127,6 +127,7 @@ jobs:
             src/features/137-rootfs-smart-desktop.sh
             src/features/137-apple-ios-build-tools.sh
             src/features/137-ai-tools.sh
+            src/features/139-touch-screen.sh
             src/features/138-rootfs-ish-argmax-cleanup.sh
           )
           shellcheck -S warning -x \
@@ -137,6 +138,7 @@ jobs:
             "${modern_features[@]}" \
             share/homebrew/install-homebrew-root.sh \
             share/homebrew/systui-brew-path.sh
+            share/systui-pm-path.sh
           shellcheck -S warning -e SC1090 -x src/provision/runtime.sh
           # These were only syntax-checked before. tests/*.sh is deliberately
           # excluded: dynamic `source "$VAR"` is intentional there (SC1090).
@@ -222,6 +224,7 @@ jobs:
             src/features/137-rootfs-smart-desktop.sh
             src/features/137-apple-ios-build-tools.sh
             src/features/137-ai-tools.sh
+            src/features/139-touch-screen.sh
             src/features/138-rootfs-ish-argmax-cleanup.sh
           )
           modern=(

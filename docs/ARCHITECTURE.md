@@ -139,6 +139,17 @@ It includes hardware/backend detection, 30 in-depth settings in
 management, stack presets, uninstall and a report. API key *variable names*
 (`AI_API_KEY_ENV`) are stored; secrets are never written to config or profile.
 
+`139-touch-screen.sh` adds **Touch screens** under System Configuration:
+libinput/procfs touch device detection, per-PM touch driver bundles, persistent
+Xorg `InputClass` and udev `LIBINPUT_CALIBRATION_MATRIX` configuration in
+`/etc/systui/touch.conf`, interactive calibration, and touchegg gestures.
+`SYSTUI_TOUCH_ROOT` / `SYSTUI_DESKTOP_ROOT` target a rootfs.
+
+`share/systui-pm-path.sh` (`systui-pm-path`) mirrors binaries installed by
+package managers into `/usr/local/bin` and `/usr/local/sbin` and writes a
+guarded `/etc/profile.d` + rc hooks, called automatically by the unattended and
+individual manager installers.
+
 ## Platform and capabilities
 
 Do not scatter runtime probes throughout feature code. Use:

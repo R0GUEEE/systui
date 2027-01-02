@@ -1,6 +1,33 @@
 Changelog
 =========
 
+## 1.43.0 — 2027-01-02
+
+### Automatic PATH integration for package-manager installs
+
+- New `share/systui-pm-path.sh` helper (`/usr/local/bin/systui-pm-path`) mirrors
+  executables from manager directories (`~/.cargo/bin`, `~/.local/bin`,
+  `/usr/local/go/bin`, `/nix/var/nix/profiles/default/bin`, `/snap/bin`, npm,
+  gem, pnpm, fnm, nvm, Composer, Flatpak, Homebrew keg-only `opt/*`) into
+  `/usr/local/bin` and `/usr/local/sbin`, and writes a guarded
+  `/etc/profile.d/systui-pm-path.sh` plus rc hooks.
+- Every unattended manager installer and every individual manager install menu
+  refreshes the system PATH automatically, so newly installed binaries resolve
+  immediately without a re-login. System commands keep priority by default;
+  `--prefer-manager`, `--prefer-system`, `--status` and `--remove` are available.
+- Added `tests/test-package-manager-path.sh`.
+
+### Touch screen capabilities
+
+- New System Configuration → Touch screens module (`139-touch-screen.sh`):
+  detects touch hardware via libinput and `/proc/bus/input/devices`, installs
+  per-distro libinput / Xorg / Wayland / calibration / gesture bundles, writes
+  persistent Xorg `30-systui-touch.conf` and udev `LIBINPUT_CALIBRATION_MATRIX`
+  rules, manages tap-to-click, natural scrolling, palm rejection, display
+  rotation and touchegg gestures, and offers interactive calibration.
+- Added a `touch` desktop utility bundle for rootfs smart-desktop integration
+  and `tests/test-touch-screen.sh`.
+
 ## 1.42.0 — 2026-12-27
 
 ### Full TUI progress panel for commands

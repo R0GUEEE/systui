@@ -239,6 +239,20 @@ The menu also manages display servers (Xorg/Wayland), display managers
 BlueZ, PipeWire, CUPS, fonts, terminals, file managers, screenshots and power).
 Display-manager enable/disable uses the active init system via `svc`.
 
+### Touch screens
+
+System Configuration → Touch screens detects touchscreens and touchpads
+(through `libinput` or `/proc/bus/input/devices`) and installs libinput, Xorg
+and Wayland driver stacks, `xinput-calibrator`/`tslib` calibration tools and
+`touchegg` multi-touch gestures with native package lists for APT, APK, Pacman,
+DNF, Zypper and XBPS. Tap-to-click, tap-and-drag, natural scrolling, palm
+rejection, disable-while-typing and a calibration matrix are stored in
+`/etc/systui/touch.conf` and written to `/etc/X11/xorg.conf.d/30-systui-touch.conf`
+and `/etc/udev/rules.d/99-systui-touch.rules` (so libinput picks up the same
+calibration under Wayland). `SYSTUI_TOUCH_ROOT` or `SYSTUI_DESKTOP_ROOT` targets
+a rootfs instead of the host. A `touch` utility bundle is also available under
+Desktop environments and rootfs smart desktop utilities.
+
 ### iSH-AOK Tools
 
 The main menu’s **iSH-AOK Tools** entry contains Ultimate Provision, Background
@@ -1272,6 +1286,21 @@ Other ecosystems are one action away rather than in the way:
   offer the alternates when it cannot provide the package.
 * `SYSTUI_PM_AUTO_<TAG>` / `SYSTUI_INSTALL_MANAGER=<manager>` still script a
   specific manager.
+
+## Automatic PATH integration for installed managers
+
+Installing any package manager from the checklist (or from its individual menu)
+automatically refreshes the system PATH through `systui-pm-path`:
+`share/systui-pm-path.sh` is installed to `/usr/local/bin/systui-pm-path` and
+mirrors executables from `~/.cargo/bin`, `~/.local/bin`, `/usr/local/go/bin`,
+`/nix/var/nix/profiles/default/bin`, `/snap/bin`, npm/gem/pnpm/fnm/nvm/Composer
+prefixes, Flatpak exports and Homebrew `opt/*` keg-only directories into
+`/usr/local/bin` and `/usr/local/sbin`. A guarded `/etc/profile.d/systui-pm-path.sh`
+plus marked rc hooks export those directories for login and non-login shells,
+including fish. Distributions keep priority by default; `systui-pm-path
+--status`, `--prefer-manager`, `--prefer-system` and `--remove` control the
+mirror policy. The Homebrew-specific `systui-brew-path` helper continues to
+handle keg-only formulae.
 
 ## Expanded package-manager configuration
 

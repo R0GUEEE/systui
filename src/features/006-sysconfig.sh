@@ -5706,6 +5706,10 @@ _dl_run_installer() { # <description> <url> <shell> [installer-args...]
     ' _ "$url" "$tmp" "$shell" "$@"
     local rc=$?
     rm -f "$tmp"
+    if [ "$rc" -eq 0 ]; then
+        declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+            sysconfig_pm_auto_path_sync 2>/dev/null || true
+    fi
     return $rc
 }
 
@@ -5724,6 +5728,8 @@ menu_nix_install() {
         pm)          pm_install nix ;;
         back|"")     return 0 ;;
     esac
+    declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+        sysconfig_pm_auto_path_sync 2>/dev/null || true
 }
 
 menu_yay_install() {
@@ -5752,6 +5758,8 @@ rm -rf "$tmp"' ;;
         esac ;;
         back|"") return 0 ;;
     esac
+    declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+        sysconfig_pm_auto_path_sync 2>/dev/null || true
 }
 
 menu_paru_install() {
@@ -5783,6 +5791,8 @@ rm -rf "$tmp"' ;;
         esac ;;
         back|"") return 0 ;;
     esac
+    declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+        sysconfig_pm_auto_path_sync 2>/dev/null || true
 }
 
 menu_cargo_install() {
@@ -5799,6 +5809,8 @@ menu_cargo_install() {
                 run_cmd "Install rustup via snap" snap install rustup --classic ;;
         back|"") return 0 ;;
     esac
+    declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+        sysconfig_pm_auto_path_sync 2>/dev/null || true
 }
 
 menu_npm_install() {
@@ -5821,6 +5833,8 @@ menu_npm_install() {
         pm) pm_install nodejs npm ;;
         back|"") return 0 ;;
     esac
+    declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+        sysconfig_pm_auto_path_sync 2>/dev/null || true
 }
 
 menu_pnpm_install() {
@@ -5840,6 +5854,8 @@ menu_pnpm_install() {
         pm)     pm_install pnpm ;;
         back|"") return 0 ;;
     esac
+    declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+        sysconfig_pm_auto_path_sync 2>/dev/null || true
 }
 
 menu_yarn_install() {
@@ -5860,6 +5876,8 @@ menu_yarn_install() {
         pm)       pm_install yarn ;;
         back|"")  return 0 ;;
     esac
+    declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+        sysconfig_pm_auto_path_sync 2>/dev/null || true
 }
 
 menu_gem_install() {
@@ -5878,6 +5896,8 @@ menu_gem_install() {
         pm)    pm_install ruby ;;
         back|"") return 0 ;;
     esac
+    declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+        sysconfig_pm_auto_path_sync 2>/dev/null || true
 }
 
 menu_composer_install() {
@@ -5901,6 +5921,8 @@ rm -f /tmp/composer-setup.php' ;;
         pm)      pm_install composer ;;
         back|"") return 0 ;;
     esac
+    declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+        sysconfig_pm_auto_path_sync 2>/dev/null || true
 }
 
 menu_go_install() {
@@ -5927,6 +5949,8 @@ ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt' ;;
         pm)       pm_install golang-go 2>/dev/null || pm_install go ;;
         back|"")  return 0 ;;
     esac
+    declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+        sysconfig_pm_auto_path_sync 2>/dev/null || true
 }
 
 menu_pipx_install() {
@@ -5944,6 +5968,8 @@ menu_pipx_install() {
         pm)   pm_install pipx ;;
         back|"") return 0 ;;
     esac
+    declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+        sysconfig_pm_auto_path_sync 2>/dev/null || true
 }
 
 menu_pip_install() {
@@ -5962,6 +5988,8 @@ menu_pip_install() {
         pm)        pm_install python3-pip 2>/dev/null || pm_install python-pip ;;
         back|"")   return 0 ;;
     esac
+    declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+        sysconfig_pm_auto_path_sync 2>/dev/null || true
 }
 
 menu_flatpak_install() {
@@ -5977,6 +6005,8 @@ menu_flatpak_install() {
                      run_cmd "Add Flathub remote" flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo ;;
         back|"") return 0 ;;
     esac
+    declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+        sysconfig_pm_auto_path_sync 2>/dev/null || true
 }
 
 menu_snap_install() {
@@ -5996,6 +6026,8 @@ menu_snap_install() {
                 ln -sf /var/lib/snapd/snap /snap 2>/dev/null || true ;;
         back|"") return 0 ;;
     esac
+    declare -F sysconfig_pm_auto_path_sync >/dev/null 2>&1 && \
+        sysconfig_pm_auto_path_sync 2>/dev/null || true
 }
 
 # Package-manager catalogue: one row per manager the

@@ -140,4 +140,5 @@
 137-rootfs-smart-desktop.sh
 137-apple-ios-build-tools.sh
 137-ai-tools.sh
+139-touch-screen.sh
 138-rootfs-ish-argmax-cleanup.sh

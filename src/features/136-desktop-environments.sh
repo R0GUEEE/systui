@@ -34,6 +34,7 @@ sway|Sway|Wayland tiling compositor|sway swaybg swayidle swaylock dmenu foot|swa
 # tag|title|apt|apk|pacman|dnf|zypper|xbps
 SYSTUI_DESKTOP_UTILITY_CATALOG='
 xorg|Xorg display server|xorg xserver-xorg-input-libinput xserver-xorg-video-fbdev|xorg-server xf86-input-libinput xf86-video-fbdev|xorg-server xf86-input-libinput xf86-video-fbdev|xorg-x11-server-Xorg xorg-x11-drv-libinput|xorg-x11-server xorg-x11-driver-input|xorg-server xf86-input-libinput
+touch|Touch screen & input stack|libinput-tools evtest xinput xserver-xorg-input-libinput xinput-calibrator|libinput libinput-tools evtest xinput xf86-input-libinput xinput-calibrator|libinput evtest xorg-xinput xf86-input-libinput xinput-calibrator|libinput evtest xorg-x11-utils xorg-x11-drv-libinput xinput-calibrator|libinput evtest xinput xorg-x11-driver-input xinput-calibrator|libinput evtest xinput xf86-input-libinput xinput-calibrator
 wayland|Wayland session support|wayland wayland-protocols xdg-desktop-portal|wayland wayland-protocols xdg-desktop-portal|wayland wayland-protocols xdg-desktop-portal|wayland wayland-protocols xdg-desktop-portal|wayland wayland-protocols xdg-desktop-portal|wayland wayland-protocols xdg-desktop-portal
 gdm|GDM display manager|gdm3|gdm|gdm|gdm|gdm|gdm
 sddm|SDDM display manager|sddm|sddm|sddm|sddm|sddm|sddm
